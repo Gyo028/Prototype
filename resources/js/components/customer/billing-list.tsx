@@ -131,7 +131,7 @@ export default function BillingList({ projects }: { projects: BillingProject[] }
     );
 }
 
-/** The type of the next bill to pay, e.g. "Down payment". */
+/** The type of the next bill to pay, e.g. "Final bill". */
 function billingType(p: BillingProject): string {
     if (!p.nextBill) return '—';
     // An additional charge's title is its reason; the column shows the type.

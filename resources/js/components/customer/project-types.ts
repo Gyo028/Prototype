@@ -260,7 +260,7 @@ export type ExecutionInfo = {
 
 /* ---------------- Billing & Payments ---------------- */
 
-export type BillKind = 'reservation_fee' | 'down_payment' | 'balance' | 'additional_charge';
+export type BillKind = 'reservation_fee' | 'final_bill' | 'additional_charge';
 export type BillState = 'unpaid' | 'under_review' | 'disputed' | 'paid' | 'overdue';
 
 /** A bill as a small card (project steps, Billing & Payments list). */
@@ -281,6 +281,9 @@ export type BillCard = {
 /** The reservation fee on the step after the consultation, until it is verified. */
 /** basis: what the fee is 10% of, "your initial quotation" (standard) or "your budget" (custom). */
 export type ReservationFeeCard = { bill: BillCard | null; expectedAmount: number; basis: string } | null;
+
+/** The final bill, from the contract's verification: the bar under the project header (verifiedAt: once paid). */
+export type FinalBillBar = (BillCard & { verifiedAt: string | null }) | null;
 
 /** The verified reservation fee, while the ocular visit is still to be booked ("Reservation fee paid" line). */
 export type PaidReservationFee = { amount: number; verifiedAt: string | null; url: string } | null;
@@ -337,17 +340,12 @@ export type ContractInfo = {
     summary: {
         quotationTotal: number;
         reservationFeePaid: number;
-        finalBilling: number;
-        downPercent: number;
-        downPayment: number;
-        balance: number;
-        downDueDays: number;
-        balanceDaysBeforeEvent: number;
+        finalBilling: number; // the contract price minus the reservation fee
+        dueBy: string; // the final bill's latest date: the event day (the last day for multi-day projects)
     } | null;
     upload: { maxMb: number; types: string[] };
     pad: { width: number; height: number };
-    downPayment: BillCard | null; // once the contract is verified; paid on Billing & Payments
-    balance: BillCard | null;
+    finalBill: BillCard | null; // once the contract is verified; paid on Billing & Payments
 };
 
 export type RequestDetail = {

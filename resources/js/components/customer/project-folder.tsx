@@ -9,11 +9,16 @@ import {
     CheckCircle2,
     Clock,
     FileCheck2,
+    FileSignature,
     FileText,
+    Hammer,
     Home,
     Lock,
     MapPin,
+    Palette,
+    Receipt,
     SkipForward,
+    Truck,
     Users,
     X,
     XCircle,
@@ -36,6 +41,7 @@ import type {
     ExecutionInfo,
     NextAction,
     OcularVisitInfo,
+    FinalBillBar,
     PaidReservationFee,
     ProjectDetail,
     ReservationFeeCard,
@@ -78,6 +84,7 @@ type Props = {
     nextAction: NextAction;
     reservationFee: ReservationFeeCard;
     paidReservationFee: PaidReservationFee;
+    finalBill: FinalBillBar;
     // Deferred unless it is the current step's: undefined until the second request arrives.
     consultation?: ConsultationInfo;
     ocularVisit?: OcularVisitInfo;
@@ -104,6 +111,7 @@ export default function ProjectFolder({
     consultation,
     reservationFee,
     paidReservationFee,
+    finalBill,
     ocularVisit,
     design,
     contract,
@@ -112,6 +120,16 @@ export default function ProjectFolder({
     rules,
 }: Props) {
     const [selected, setSelected] = useState<StepKey>(currentStep);
+    const containerRef = useRef<HTMLElement>(null);
+    const lastStep = useRef(currentStep);
+
+    // After an action moves the project on (e.g. approving the proposal), open the new step and bring it into view.
+    useEffect(() => {
+        if (lastStep.current === currentStep) return;
+        lastStep.current = currentStep;
+        setSelected(currentStep);
+        containerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, [currentStep]);
     const step = steps.find((s) => s.key === selected) ?? steps[0];
     const number = steps.indexOf(step) + 1;
     const current = steps.find((s) => s.key === currentStep) ?? steps[0];
@@ -126,7 +144,7 @@ export default function ProjectFolder({
             </Link>
 
             {/* One container: header, then the progress row, then the selected step. */}
-            <section className="overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm">
+            <section ref={containerRef} className="scroll-mt-4 overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm">
                 {/*
                  * Code · title · date (no time) · status, as on My Projects, with View project details (the request type and times).
                  * Beside it, the status band fills the rest of the row up to the container's edge: what to do now on the
@@ -161,6 +179,9 @@ export default function ProjectFolder({
                     />
                 </div>
 
+                {/* From the contract's verification until it is paid (then a slim "paid" line): on every step. */}
+                {finalBill && <FinalBillHeaderBar bill={finalBill} />}
+
                 <div className="border-b border-black/10 bg-black/[0.015]">
                     <TimelineStrip steps={steps} selected={step.key} onSelect={setSelected} />
                     <Stepper steps={steps} selected={step.key} onSelect={setSelected} />
@@ -171,7 +192,32 @@ export default function ProjectFolder({
                         step={step}
                         number={number}
                         // Ocular visit (booking, booked or held): where, whose venue and how long, in place of the description.
-                        meta={step.key === 'ocular_visit' ? ocularVisitMeta(project.venue, ocularVisit) : undefined}
+                        meta={
+                            step.key === 'ocular_visit' ? (
+                                ocularVisitMeta(project.venue, ocularVisit)
+                            ) : step.key === 'design' ? (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Palette className="size-4 shrink-0" /> Design and final quotation, prepared by our Design Specialist
+                                </span>
+                            ) : step.key === 'contract' ? (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <FileSignature className="size-4 shrink-0" /> Sign your contract; work starts once it is verified
+                                </span>
+                            ) : step.key === 'fabrication' ? (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <Hammer className="size-4 shrink-0" /> We build and prepare the pieces for your event
+                                </span>
+                            ) : step.key === 'installation' ? (
+                                <>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <MapPin className="size-4 shrink-0" /> {project.venue}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <Truck className="size-4 shrink-0" /> We set up at your venue
+                                    </span>
+                                </>
+                            ) : undefined
+                        }
                     />
 
                     {/*
@@ -214,13 +260,7 @@ export default function ProjectFolder({
                         </Deferred>
                     ) : step.key === 'contract' && step.state !== 'cancelled' ? (
                         <Deferred data="contract" fallback={<StepSkeleton />}>
-                            {() =>
-                                contract!.current ? (
-                                    <ContractPanel projectId={project.id} contract={contract!} stepState={step.state} />
-                                ) : (
-                                    <StepBody step={step} />
-                                )
-                            }
+                            {() => (contract!.current ? <ContractPanel projectId={project.id} contract={contract!} /> : <StepBody step={step} />)}
                         </Deferred>
                     ) : (step.key === 'fabrication' || step.key === 'installation') && (step.state === 'current' || step.state === 'done') ? (
                         <Deferred data="execution" fallback={<StepSkeleton />}>
@@ -646,6 +686,78 @@ function ReservationFeeGate({ fee, ocularRules }: { fee: NonNullable<Reservation
                 </div>
             </div>
         </section>
+    );
+}
+
+/**
+ * The final bill under the project header, on every step once the contract is verified,
+ * so it isn't forgotten: gold with Pay now while it is to be paid; grey while a payment
+ * is checked or a dispute is open; a slim green "paid" line once verified.
+ */
+function FinalBillHeaderBar({ bill }: { bill: NonNullable<FinalBillBar> }) {
+    const due = shortDay(bill.dueDate);
+
+    if (bill.state === 'paid') {
+        return (
+            <div className="flex flex-col gap-1 border-b border-green-200 bg-green-50 px-4 py-2 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-5 lg:px-6">
+                <p className="flex items-center gap-2">
+                    <CheckCircle2 className="size-4 shrink-0 text-green-700" />
+                    <span>
+                        <span className="font-bold text-ink">Final bill paid · {peso(bill.amount)}</span>
+                        {bill.verifiedAt && <span className="text-ink-soft"> · verified {shortDay(bill.verifiedAt)}</span>}
+                    </span>
+                </p>
+                <Link href={bill.url} className="inline-flex items-center gap-1 pl-6 text-xs font-bold text-gold-dark hover:underline sm:pl-0">
+                    View receipt <ArrowRight className="size-3.5" />
+                </Link>
+            </div>
+        );
+    }
+
+    const waiting = bill.state === 'under_review' || bill.state === 'disputed';
+    const line =
+        bill.state === 'under_review'
+            ? 'Payment sent, waiting for verification.'
+            : bill.state === 'disputed'
+              ? 'On hold while your dispute is reviewed.'
+              : bill.lastPaymentRejected
+                ? `Your last payment wasn't accepted. Please pay again before ${due}.`
+                : bill.pastDue
+                  ? `It was due ${due}. Please pay it so your project can be completed.`
+                  : `Pay any time before ${due}. Your project can be completed once it's paid.`;
+
+    return (
+        <div
+            className={cx(
+                'flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5 lg:px-6',
+                waiting ? 'border-black/10 bg-neutral-50' : 'border-gold/40 bg-gold/10',
+            )}
+        >
+            <div className="flex min-w-0 items-start gap-3">
+                <Receipt className={cx('mt-0.5 size-5 shrink-0', waiting ? 'text-ink-soft' : 'text-gold-dark')} />
+                <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 font-bold text-ink">
+                        Final bill · {peso(bill.amount)} <BillStatePill bill={bill} />
+                    </p>
+                    <p className={cx('text-xs', bill.lastPaymentRejected || bill.pastDue ? 'text-red-700' : 'text-ink-soft')}>{line}</p>
+                </div>
+            </div>
+            {bill.canPay ? (
+                <Link
+                    href={bill.url}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-sm font-bold whitespace-nowrap text-white hover:bg-gold-dark"
+                >
+                    {bill.lastPaymentRejected ? 'Pay again' : 'Pay now'} <ArrowRight className="size-4" />
+                </Link>
+            ) : (
+                <Link
+                    href={bill.url}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-black/20 bg-white px-3 py-2 text-sm font-bold whitespace-nowrap text-ink hover:border-gold"
+                >
+                    View bill <ArrowRight className="size-4" />
+                </Link>
+            )}
+        </div>
     );
 }
 

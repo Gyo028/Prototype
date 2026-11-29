@@ -26,9 +26,9 @@ import { Field, GoldButton, OutlineButton, Pill, cx, inputClass } from '@/compon
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 /*
- * Paying a bill, on its own page in Billing & Payments (reservation fee, down
- * payment, remaining balance, additional charge). Sits edge to edge inside the
- * bill's card, below the header, like the ocular visit booking:
+ * Paying a bill, on its own page in Billing & Payments (reservation fee, final
+ * bill, additional charge). Sits edge to edge inside the bill's card, below
+ * the header, like the ocular visit booking:
  *
  *  - can pay: the 3 steps across the top (scan, enter details, send), the
  *    QR Ph code with how to use it on the left and the details on the right

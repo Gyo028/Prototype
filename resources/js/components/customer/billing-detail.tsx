@@ -49,6 +49,8 @@ export type BillBasis = {
     percent: number;
     label: string; // "your initial quotation", "your budget", "your contract price"
     amount: number;
+    /** The final bill: the reservation fee already paid, taken off the contract price. */
+    deduction?: number | null;
     quotation: { title: string; source: string; items: QuotationItem[]; total: number; note: string | null } | null;
 } | null;
 
@@ -246,15 +248,26 @@ function BasisLine({ bill }: { bill: BillDetail }) {
         );
     }
 
-    const adjusted = Math.abs((b.amount * b.percent) / 100 - bill.amount) > 0.01;
+    const adjusted = Math.abs(expected(b) - bill.amount) > 0.01;
 
     return (
         <div className="min-w-0 text-sm">
             <p className="flex flex-wrap items-baseline gap-x-1.5">
-                <span className="text-ink-soft">
-                    {b.percent}% of {b.label}
-                </span>
-                <span className="font-semibold text-ink">{peso(b.amount)}</span>
+                {b.deduction != null ? (
+                    <>
+                        <span className="text-ink-soft">Contract price</span>
+                        <span className="font-semibold text-ink">{peso(b.amount)}</span>
+                        <span className="text-ink-soft">− reservation fee</span>
+                        <span className="font-semibold text-ink">{peso(b.deduction)}</span>
+                    </>
+                ) : (
+                    <>
+                        <span className="text-ink-soft">
+                            {b.percent}% of {b.label}
+                        </span>
+                        <span className="font-semibold text-ink">{peso(b.amount)}</span>
+                    </>
+                )}
                 <span className="text-ink-soft">=</span>
                 <span className="text-base font-bold text-ink sm:text-lg">{peso(bill.amount)}</span>
             </p>
@@ -262,6 +275,9 @@ function BasisLine({ bill }: { bill: BillDetail }) {
         </div>
     );
 }
+
+/** What the bill should be from its basis: a share of it, or (final bill) the contract price minus the reservation fee. */
+const expected = (b: NonNullable<BillBasis>) => (b.deduction != null ? Math.max(b.amount - b.deduction, 0) : (b.amount * b.percent) / 100);
 
 /** Under the amount in "Your payment": "10% of your budget ₱500,000", with View full quotation when there is one. */
 function BasisCaption({ bill, onQuotation }: { bill: BillDetail; onQuotation: () => void }) {
@@ -271,12 +287,14 @@ function BasisCaption({ bill, onQuotation }: { bill: BillDetail; onQuotation: ()
         return bill.description ? <span>For: {bill.description}</span> : null;
     }
 
-    const adjusted = Math.abs((b.amount * b.percent) / 100 - bill.amount) > 0.01;
+    const adjusted = Math.abs(expected(b) - bill.amount) > 0.01;
 
     return (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span>
-                {b.percent}% of {b.label} {peso(b.amount)}
+                {b.deduction != null
+                    ? `Contract price ${peso(b.amount)} − reservation fee ${peso(b.deduction)}`
+                    : `${b.percent}% of ${b.label} ${peso(b.amount)}`}
                 {adjusted && ' · adjusted after your dispute'}
             </span>
             {b.quotation && (
@@ -351,12 +369,23 @@ function QuotationDialog({
                                 </td>
                                 <td className="px-3 py-2 text-right font-bold whitespace-nowrap text-ink">{peso(q.total)}</td>
                             </tr>
+                            {basis.deduction != null && (
+                                <tr className="text-ink-soft">
+                                    <td className="px-3 py-2 sm:hidden">Reservation fee paid</td>
+                                    <td colSpan={3} className="hidden px-3 py-2 sm:table-cell">
+                                        Reservation fee paid
+                                    </td>
+                                    <td className="px-3 py-2 text-right whitespace-nowrap">− {peso(basis.deduction)}</td>
+                                </tr>
+                            )}
                             <tr className="bg-gold/10">
                                 <td className="px-3 py-2 font-bold text-gold-dark sm:hidden">
-                                    {billTitle} ({basis.percent}%)
+                                    {billTitle}
+                                    {basis.deduction == null && ` (${basis.percent}%)`}
                                 </td>
                                 <td colSpan={3} className="hidden px-3 py-2 font-bold text-gold-dark sm:table-cell">
-                                    {billTitle} ({basis.percent}%)
+                                    {billTitle}
+                                    {basis.deduction == null && ` (${basis.percent}%)`}
                                 </td>
                                 <td className="px-3 py-2 text-right font-bold whitespace-nowrap text-gold-dark">{peso(billAmount)}</td>
                             </tr>
@@ -511,7 +540,7 @@ function DisputeDialog({
                                 setDetails(e.target.value);
                                 setErrors((x) => ({ ...x, details: undefined }));
                             }}
-                            placeholder="e.g. The down payment should be based on the revised quotation of ₱200,000, not ₱210,400."
+                            placeholder="e.g. The final bill should be based on the revised quotation of ₱200,000, not ₱210,400."
                             className={cx(textareaClass, errors.details && 'border-red-500')}
                         />
                         <span className="mt-1 block text-right text-xs text-ink-soft">

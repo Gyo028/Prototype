@@ -201,11 +201,27 @@ test('fabrication marked done with photos moves the project to Installation; the
     $this->actingAs($otherUser)->get("/customer/projects/{$this->project->project_id}/work-photos/{$photo->outcome_file_id}")->assertNotFound();
 });
 
-test('installation marked done completes the project', function () {
+test('installation marked done completes the project, only once the final bill is paid', function () {
     $this->project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::INSTALLING)]);
     $install = $this->service->schedule($this->project, ProjectSchedule::TYPE_INSTALLATION, exDay('2026-11-19'), exDay('2026-11-20'));
+    $bill = $this->project->billings()->create([
+        'amount' => 195400,
+        'billing_type' => \App\Models\Billing::TYPE_FINAL_BILLING,
+        'issued_at' => '2026-11-01 10:00',
+        'due_date' => '2027-01-16',
+        'status' => \App\Models\Billing::STATUS_ISSUED,
+        'description' => 'Final bill (contract price minus the reservation fee)',
+    ]);
 
-    $this->service->markDone($install, exPhotos(1));
+    // Unpaid: the project can't be completed, and the PM screen can say why.
+    expect($this->service->completionBlockedReason($this->project))->toBe("The customer's final bill must be paid before the project can be completed.")
+        ->and(fn () => $this->service->markDone($install, exPhotos(1)))->toThrow(LogicException::class);
+    expect($this->project->refresh()->status->status_name)->toBe(ProjectStatus::INSTALLING);
+
+    $bill->update(['status' => \App\Models\Billing::STATUS_PAID]);
+    expect($this->service->completionBlockedReason($this->project))->toBeNull();
+
+    $this->service->markDone($install->refresh(), exPhotos(1));
 
     expect($this->project->refresh()->status->status_name)->toBe(ProjectStatus::COMPLETED)
         ->and($install->refresh()->outcome->notes)->toBeNull();

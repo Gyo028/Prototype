@@ -212,7 +212,7 @@ export const termsAndConditions: LegalDocument = {
                         `9.3. Customers will receive notifications regarding project rescheduling or cancellation through the platform or other available communication channels.`,
                         `9.4. Customers who wish to request changes to their project schedule or cancel an existing booking must coordinate directly with GR3AT A's through its official communication channels.`,
                         `9.5. Any applicable cancellation charges, refund arrangements, or financial obligations shall be governed by the approved project contract and the applicable agreement between the customer and GR3AT A's.`,
-                        `9.6. Project completion and payment settlement are tracked independently. A project may be marked as completed even when an outstanding balance remains, subject to the approved project arrangements.`,
+                        `9.6. Work on a project starts once the signed contract is verified. The final bill (the contract price less the reservation fee) may be paid in full at any time until the project is completed, and no later than the event date. A project is marked as completed only after the final bill is paid.`,
                     ],
                 },
             ],

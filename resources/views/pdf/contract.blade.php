@@ -153,25 +153,20 @@
         </tfoot>
     </table>
 
-    <h2>Payment schedule</h2>
+    <h2>Payment</h2>
     <table class="items">
         <thead>
             <tr><th>Payment</th><th>Due</th><th class="right" style="width: 18%;">Amount</th></tr>
         </thead>
         <tbody>
             <tr>
-                <td class="bold">Down payment ({{ $pay['downPercent'] }}%)</td>
-                <td>{{ $pay['downDueDays'] }} days after this contract is verified</td>
-                <td class="right">{{ $peso($pay['downPayment']) }}</td>
-            </tr>
-            <tr>
-                <td class="bold">Remaining balance ({{ 100 - $pay['downPercent'] }}%)</td>
-                <td>{{ $pay['balanceDaysBeforeEvent'] }} days before the event</td>
-                <td class="right">{{ $peso($pay['balance']) }}</td>
+                <td class="bold">Final bill</td>
+                <td>Any time after this contract is verified, and no later than {{ isset($pay['dueBy']) ? \Illuminate\Support\Carbon::parse($pay['dueBy'])->format('F j, Y') : 'the event date' }}</td>
+                <td class="right">{{ $peso($pay['finalBilling']) }}</td>
             </tr>
         </tbody>
     </table>
-    <p class="small muted" style="margin-top: 4px;">Payments are made by QR Ph (any bank or e-wallet app), cash or cheque. Work on the project starts once this contract and the down payment are verified.</p>
+    <p class="small muted" style="margin-top: 4px;">Paid in full in one payment by QR Ph (any bank or e-wallet app), cash or cheque. Work on the project starts once this contract is verified. The project is marked completed only after the final bill is paid.</p>
 
     <h2>Terms and conditions</h2>
     <ol class="terms">

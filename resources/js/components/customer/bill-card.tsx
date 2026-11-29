@@ -7,7 +7,7 @@ import { Pill, cx } from '@/components/dashboard/ui';
 /*
  * A bill as a small card with a link to its own page on Billing & Payments,
  * where it is paid or disputed. Used on the project page (reservation fee,
- * down payment, balance) and in the Billing & Payments list.
+ * final bill) and in the Billing & Payments list.
  */
 
 export const BILL_STATE: Record<BillState, { label: string; tone: 'yellow' | 'blue' | 'green' | 'red' | 'gray' }> = {

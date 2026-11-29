@@ -70,8 +70,10 @@ export type DashboardData = {
 };
 
 const card = 'rounded-2xl border border-black/10 bg-white shadow-sm';
-const goldLink = 'inline-flex items-center justify-center gap-2 rounded-lg bg-gold px-4 py-2 text-sm font-bold text-white transition hover:bg-gold-dark';
-const outlineLink = 'inline-flex items-center justify-center gap-2 rounded-lg border border-gold bg-white px-4 py-2 text-sm font-bold text-ink transition hover:bg-gold/10';
+const goldLink =
+    'inline-flex items-center justify-center gap-2 rounded-lg bg-gold px-4 py-2 text-sm font-bold text-white transition hover:bg-gold-dark';
+const outlineLink =
+    'inline-flex items-center justify-center gap-2 rounded-lg border border-gold bg-white px-4 py-2 text-sm font-bold text-ink transition hover:bg-gold/10';
 
 export default function CustomerDashboard(props: DashboardData) {
     const name = props.firstName ? `, ${props.firstName}` : '';
@@ -149,8 +151,8 @@ const HOW_IT_WORKS = [
     ['Send a service request', 'Your event details, budget and, for standard events, a layout of the decor you like.'],
     ['Consultation', 'Book a 1-hour meeting with our Project Manager, online or face to face.'],
     ['Ocular visit', 'Pay the reservation fee, then we visit the venue to check the space.'],
-    ['Design', 'Review the design and quotation. Approve it or ask for changes.'],
-    ['Contract', 'Sign the contract online and pay the down payment.'],
+    ['Proposal', 'Review the design and quotation. Approve it or ask for changes.'],
+    ['Contract', 'Sign the contract online. Work starts once it is verified; pay the final bill any time before completion.'],
     ['Fabrication and installation', 'We build your decor and set it up at the venue, with photos when each is done.'],
     ['Your event', 'Enjoy the day, then tell us how we did.'],
 ] as const;
@@ -160,7 +162,9 @@ function NewCustomer({ name, profileMissing }: { name: string; profileMissing: b
         <div className="space-y-5 md:space-y-6">
             <header>
                 <h1 className="text-2xl font-bold text-ink md:text-3xl">Welcome{name}</h1>
-                <p className="mt-1 text-sm text-ink-soft md:text-base">Thanks for joining GR3AT A&apos;s. Here&apos;s how we&apos;ll style your event together.</p>
+                <p className="mt-1 text-sm text-ink-soft md:text-base">
+                    Thanks for joining GR3AT A&apos;s. Here&apos;s how we&apos;ll style your event together.
+                </p>
             </header>
 
             {profileMissing && (
@@ -177,14 +181,17 @@ function NewCustomer({ name, profileMissing }: { name: string; profileMissing: b
             )}
 
             <section className="flex flex-col gap-4 rounded-2xl border border-gold-light bg-cream p-5 md:flex-row md:items-center md:gap-6 md:p-7">
-                <div aria-hidden className="hidden size-24 shrink-0 items-center justify-center rounded-2xl border border-gold-light bg-white text-gold-dark md:flex">
+                <div
+                    aria-hidden
+                    className="hidden size-24 shrink-0 items-center justify-center rounded-2xl border border-gold-light bg-white text-gold-dark md:flex"
+                >
                     <Sparkles className="size-10" strokeWidth={1.5} />
                 </div>
                 <div className="min-w-0 flex-1">
                     <h2 className="text-xl font-bold text-ink md:text-2xl">Start your first project</h2>
                     <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink md:text-[15px]">
-                        Tell us about your event: the date, venue and budget. You can also pick a design theme and arrange its decor in our layout tool to see an
-                        estimate. Our Project Manager reviews your request and contacts you to set up a consultation.
+                        Tell us about your event: the date, venue and budget. You can also pick a design theme and arrange its decor in our layout
+                        tool to see an estimate. Our Project Manager reviews your request and contacts you to set up a consultation.
                     </p>
                 </div>
                 {profileMissing ? (
@@ -203,12 +210,16 @@ function NewCustomer({ name, profileMissing }: { name: string; profileMissing: b
                     <h2 id="how-it-works" className="text-lg font-bold text-ink">
                         How it works
                     </h2>
-                    <p className="mt-0.5 text-sm text-ink-soft">Every project follows the same steps. You&apos;ll see where you are on each project&apos;s page.</p>
+                    <p className="mt-0.5 text-sm text-ink-soft">
+                        Every project follows the same steps. You&apos;ll see where you are on each project&apos;s page.
+                    </p>
                 </div>
                 <ol className="grid gap-x-8 gap-y-5 p-5 md:grid-cols-2">
                     {HOW_IT_WORKS.map(([title, text], i) => (
                         <li key={title} className="flex items-start gap-3.5">
-                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-cream text-sm font-bold text-gold-dark">{i + 1}</span>
+                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-cream text-sm font-bold text-gold-dark">
+                                {i + 1}
+                            </span>
                             <span className="min-w-0">
                                 <span className="block font-bold text-ink">{title}</span>
                                 <span className="mt-0.5 block text-sm leading-relaxed text-ink-soft">{text}</span>
@@ -226,17 +237,23 @@ function NewCustomer({ name, profileMissing }: { name: string; profileMissing: b
 function Countdown({ event }: { event: NonNullable<DashboardData['countdown']> }) {
     const d = fromISO(event.date);
     const days = event.daysLeft;
-    const headline = days === 0 ? `Your ${event.title} is today` : days === 1 ? `Your ${event.title} is tomorrow` : `Your ${event.title} is in ${days} days`;
+    const headline =
+        days === 0 ? `Your ${event.title} is today` : days === 1 ? `Your ${event.title} is tomorrow` : `Your ${event.title} is in ${days} days`;
     const longDate = d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
     const multiDay = event.endDate !== event.date;
 
     return (
-        <section aria-label="Your next event" className="flex flex-col gap-4 rounded-2xl border border-gold-light bg-cream p-5 md:flex-row md:items-center md:gap-6 md:p-6">
+        <section
+            aria-label="Your next event"
+            className="flex flex-col gap-4 rounded-2xl border border-gold-light bg-cream p-5 md:flex-row md:items-center md:gap-6 md:p-6"
+        >
             <div
                 aria-hidden
                 className="flex shrink-0 items-center gap-2 md:size-28 md:flex-col md:justify-center md:gap-0 md:rounded-2xl md:border md:border-gold-light md:bg-white"
             >
-                <span className="text-sm font-extrabold tracking-wide text-gold-dark uppercase">{d.toLocaleDateString('en-US', { month: 'short' })}</span>
+                <span className="text-sm font-extrabold tracking-wide text-gold-dark uppercase">
+                    {d.toLocaleDateString('en-US', { month: 'short' })}
+                </span>
                 <span className="text-2xl font-extrabold text-ink md:text-4xl md:leading-tight">{d.getDate()}</span>
                 <span className="text-sm font-bold text-gold-dark">{d.toLocaleDateString('en-US', { weekday: 'long' })}</span>
             </div>
@@ -245,7 +262,9 @@ function Countdown({ event }: { event: NonNullable<DashboardData['countdown']> }
                 <p className="text-xs font-bold tracking-wide text-gold-dark uppercase">Your next event</p>
                 <h2 className="mt-1 text-xl font-bold text-ink md:text-2xl">{headline}</h2>
                 <p className="mt-1 text-sm text-ink">
-                    {multiDay ? `${formatDate(event.date)} – ${formatDate(event.endDate)}` : `${longDate} · ${formatTime(event.startTime)} – ${formatTime(event.endTime)}`}
+                    {multiDay
+                        ? `${formatDate(event.date)} – ${formatDate(event.endDate)}`
+                        : `${longDate} · ${formatTime(event.startTime)} – ${formatTime(event.endTime)}`}
                     {event.venue && ` · ${event.venue}`}
                 </p>
 
@@ -265,8 +284,7 @@ function Countdown({ event }: { event: NonNullable<DashboardData['countdown']> }
                         ))}
                     </div>
                     <p className="mt-1.5 text-xs text-ink">
-                        {event.code} · Now at {event.currentStep} (step {event.currentNumber} of {event.steps.length})
-                        {event.onHold && ' · On hold'}
+                        {event.code} · Now at {event.currentStep} (step {event.currentNumber} of {event.steps.length}){event.onHold && ' · On hold'}
                     </p>
                 </div>
             </div>
@@ -285,7 +303,9 @@ function SectionHead({ id, title, count, aside }: { id: string; title: string; c
         <div className="flex items-center justify-between gap-3 border-b border-black/10 px-5 py-4">
             <h2 id={id} className="flex items-center gap-2.5 text-lg font-bold text-ink">
                 {title}
-                {count !== undefined && count > 0 && <span className="rounded-full bg-gold px-2 py-0.5 text-xs font-extrabold text-white">{count}</span>}
+                {count !== undefined && count > 0 && (
+                    <span className="rounded-full bg-gold px-2 py-0.5 text-xs font-extrabold text-white">{count}</span>
+                )}
             </h2>
             {aside}
         </div>
@@ -321,7 +341,10 @@ function ActionNeeded({ actions, pending }: { actions: NonNullable<DashboardData
                             <li key={`${a.projectCode}-${a.title}`} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:gap-4">
                                 {/* Icon beside the details on every screen; the button goes below on phones. */}
                                 <div className="flex min-w-0 flex-1 items-start gap-3.5">
-                                    <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-cream font-bold text-gold-dark">
+                                    <span
+                                        aria-hidden
+                                        className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-cream font-bold text-gold-dark"
+                                    >
                                         {a.payment ? '₱' : <ClipboardCheck className="size-5" />}
                                     </span>
                                     <div className="min-w-0">
@@ -366,7 +389,10 @@ function ActionNeeded({ actions, pending }: { actions: NonNullable<DashboardData
                     )}
                 </>
             ) : pending.length > 0 ? (
-                <Empty icon={<ClipboardCheck className="size-7" />} title={pending.length === 1 ? 'Your request is being reviewed' : 'Your requests are being reviewed'}>
+                <Empty
+                    icon={<ClipboardCheck className="size-7" />}
+                    title={pending.length === 1 ? 'Your request is being reviewed' : 'Your requests are being reviewed'}
+                >
                     {pending.map((r) => (
                         <p key={r.code}>
                             <Link href={r.url} className="font-semibold text-gold-dark hover:underline">
@@ -406,7 +432,9 @@ function Upcoming({ items }: { items: NonNullable<DashboardData['upcoming']> }) 
                             <li key={u.id}>
                                 <Link href={u.url} className="flex items-center gap-3.5 px-5 py-3.5 transition hover:bg-gold/5">
                                     <span className="w-12 shrink-0 rounded-xl border border-black/15 py-1 text-center">
-                                        <span className="block text-[11px] font-bold text-gold-dark uppercase">{d.toLocaleDateString('en-US', { month: 'short' })}</span>
+                                        <span className="block text-[11px] font-bold text-gold-dark uppercase">
+                                            {d.toLocaleDateString('en-US', { month: 'short' })}
+                                        </span>
                                         <span className="block text-lg leading-tight font-extrabold text-ink">{d.getDate()}</span>
                                     </span>
                                     <span className="min-w-0 flex-1">
@@ -415,7 +443,8 @@ function Upcoming({ items }: { items: NonNullable<DashboardData['upcoming']> }) 
                                             {u.pending && <span className="ml-2 text-xs font-semibold text-gold-dark">Pending</span>}
                                         </span>
                                         <span className="mt-0.5 block text-xs text-ink-soft">
-                                            {d.toLocaleDateString('en-US', { weekday: 'short' })} · {formatTime(u.startTime)} – {formatTime(u.endTime)} · {u.where}
+                                            {d.toLocaleDateString('en-US', { weekday: 'short' })} · {formatTime(u.startTime)} –{' '}
+                                            {formatTime(u.endTime)} · {u.where}
                                         </span>
                                         <span className="block truncate text-xs text-ink-soft">
                                             {u.code} · {u.title}

@@ -17,8 +17,9 @@ use Illuminate\Support\Facades\Storage;
  * Billing & Payments: every bill of a customer, how to pay
  * it, and billing disputes.
  *
- * Bills: the reservation fee, the down payment and the remaining balance (the
- * final billing, from the verified contract), and additional charges.
+ * Bills: the reservation fee, the final bill (from the verified contract: the
+ * contract price minus the reservation fee, paid any time until the project is
+ * completed), and additional charges.
  *
  * Paying: by QR Ph with the reference number and receipt, in full; one
  * payment waits for verification at a time (ReservationFees::submit).
@@ -44,9 +45,7 @@ class Billings
 
     public const KIND_RESERVATION_FEE = 'reservation_fee';
 
-    public const KIND_DOWN_PAYMENT = 'down_payment';
-
-    public const KIND_BALANCE = 'balance';
+    public const KIND_FINAL = 'final_bill';
 
     public const KIND_ADDITIONAL_CHARGE = 'additional_charge';
 
@@ -61,37 +60,24 @@ class Billings
 
     public const STATE_OVERDUE = 'overdue';
 
-    public function __construct(private ReservationFees $fees, private Contracts $contracts) {}
+    public function __construct(private ReservationFees $fees) {}
 
-    /** reservation_fee | down_payment | balance | additional_charge */
+    /** reservation_fee | final_bill | additional_charge */
     public function kind(Billing $billing): string
     {
-        if ($billing->billing_type === Billing::TYPE_RESERVATION_FEE) {
-            return self::KIND_RESERVATION_FEE;
-        }
-
-        if ($billing->billing_type === Billing::TYPE_ADDITIONAL_CHARGE) {
-            return self::KIND_ADDITIONAL_CHARGE;
-        }
-
-        // The final billing has two bills: the first is the down payment.
-        $first = $billing->relationLoaded('project') && $billing->project->relationLoaded('billings')
-            ? $billing->project->billings->where('billing_type', Billing::TYPE_FINAL_BILLING)->min('billing_id')
-            : Billing::query()
-                ->where('project_id', $billing->project_id)
-                ->where('billing_type', Billing::TYPE_FINAL_BILLING)
-                ->min('billing_id');
-
-        return (int) $first === (int) $billing->billing_id ? self::KIND_DOWN_PAYMENT : self::KIND_BALANCE;
+        return match ($billing->billing_type) {
+            Billing::TYPE_RESERVATION_FEE => self::KIND_RESERVATION_FEE,
+            Billing::TYPE_ADDITIONAL_CHARGE => self::KIND_ADDITIONAL_CHARGE,
+            default => self::KIND_FINAL,
+        };
     }
 
-    /** The bill's name, e.g. "Down payment". */
+    /** The bill's name, e.g. "Final bill". */
     public function title(Billing $billing, ?string $kind = null): string
     {
         return match ($kind ?? $this->kind($billing)) {
             self::KIND_RESERVATION_FEE => 'Reservation fee',
-            self::KIND_DOWN_PAYMENT => 'Down payment',
-            self::KIND_BALANCE => 'Remaining balance',
+            self::KIND_FINAL => 'Final bill',
             default => $billing->description ?: 'Additional charge',
         };
     }
@@ -229,16 +215,12 @@ class Billings
                 'due_date' => $newDueDate->toDateString(),
                 'status' => $amount <= 0 ? Billing::STATUS_PAID : Billing::STATUS_ISSUED,
             ]);
-
-            if ($amount <= 0 && $this->kind($billing) === self::KIND_DOWN_PAYMENT) {
-                $this->contracts->startFabricationIfReady($billing->project);
-            }
         });
     }
 
     /**
      * The bill as a small card for the project page (reservation fee on the
-     * Ocular Visit / Design step, down payment and balance on the Contract step).
+     * Ocular Visit / Proposal step, the final bill on the Contract step).
      *
      * @return array<string, mixed>
      */

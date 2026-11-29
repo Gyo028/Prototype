@@ -27,8 +27,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *   3. A rejection needs remarks (shown to the customer).
  *
  * Verifying the reservation fee moves the project from Consultation to Booked
- * (the customer can then book the ocular visit). Verifying the down payment lets
- * fabrication start once the contract is verified (Contracts::startFabricationIfReady).
+ * (the customer can then book the ocular visit). Work starts when the contract is
+ * verified; verifying the final bill lets the project be completed.
  */
 class PaymentController extends Controller
 {

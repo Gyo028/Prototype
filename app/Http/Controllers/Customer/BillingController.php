@@ -30,7 +30,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *            billing dispute.
  *
  * The project page links here ("Pay now") for the reservation fee and the
- * down payment.
+ * final bill.
  */
 class BillingController extends Controller
 {
@@ -78,7 +78,7 @@ class BillingController extends Controller
      *
      * Fully paid: the contract is verified and nothing remains. Before the
      * contract, paying every bill so far is "nothing due", not fully paid,
-     * since the down payment and balance are still to come.
+     * since the final bill is still to come.
      *
      * @return array<string, mixed>
      */
@@ -279,8 +279,8 @@ class BillingController extends Controller
      *  - reservation fee, standard: the initial quotation from the request
      *    (the services, then the layout assets, at the prices saved then)
      *  - reservation fee, custom (or no saved layout): the budget, no items
-     *  - down payment and remaining balance: the approved quotation in the
-     *    verified contract
+     *  - final bill: the approved quotation in the verified contract, minus the
+     *    reservation fee paid
      *  - additional charge: null (its description says what it is for)
      *
      * @return array<string, mixed>|null
@@ -334,7 +334,7 @@ class BillingController extends Controller
             ];
         }
 
-        if ($kind === Billings::KIND_DOWN_PAYMENT || $kind === Billings::KIND_BALANCE) {
+        if ($kind === Billings::KIND_FINAL) {
             $contract = $project->contracts->where('status', Contract::STATUS_VERIFIED)->sortByDesc('version_number')->first()
                 ?? $project->contracts->sortByDesc('version_number')->first();
             $quotation = $contract?->contract_data['quotation'] ?? null;
@@ -343,12 +343,12 @@ class BillingController extends Controller
                 return null;
             }
 
-            $down = (int) config('contract.payment.down_payment_percent', 50);
-
+            // "Contract price ₱210,400 − reservation fee ₱15,000 = ₱195,400"
             return [
-                'percent' => $kind === Billings::KIND_DOWN_PAYMENT ? $down : 100 - $down,
+                'percent' => 100,
                 'label' => 'your contract price',
                 'amount' => (float) $quotation['total'],
+                'deduction' => (float) ($contract->contract_data['payment']['reservationFeePaid'] ?? 0),
                 'quotation' => [
                     'title' => 'Approved quotation',
                     'source' => 'From your contract, design proposal version '.($quotation['version'] ?? 1),
@@ -371,22 +371,15 @@ class BillingController extends Controller
     /** Wording for the payment panel, per kind of bill. @return array<string, string> */
     private function texts(string $kind, string $feeBasis = 'your budget'): array
     {
-        $down = (int) config('contract.payment.down_payment_percent', 50);
-
         return match ($kind) {
             Billings::KIND_RESERVATION_FEE => [
                 'heading' => "Reservation fee · 10% of {$feeBasis}",
                 'dueNote' => 'Pay in full by the due date. If it is not paid by then, your project is cancelled and the date is released.',
                 'pendingNote' => 'Our Project Manager will check your payment. Your event date is confirmed once it is verified.',
             ],
-            Billings::KIND_DOWN_PAYMENT => [
-                'heading' => "Down payment · {$down}% of the final billing",
-                'dueNote' => 'Pay in full by the due date. Work on your project starts once your down payment is verified.',
-                'pendingNote' => 'Our Project Manager will check your payment. Work on your project starts once it is verified.',
-            ],
-            Billings::KIND_BALANCE => [
-                'heading' => 'Remaining balance · '.(100 - $down).'% of the final billing',
-                'dueNote' => 'Pay in full by the due date, before your event.',
+            Billings::KIND_FINAL => [
+                'heading' => 'Final bill · contract price minus the reservation fee',
+                'dueNote' => 'Pay it in full any time before your project is completed. Your project can only be completed once it is paid.',
                 'pendingNote' => 'Our Project Manager will check your payment.',
             ],
             default => [
