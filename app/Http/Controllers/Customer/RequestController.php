@@ -8,6 +8,7 @@ use App\Models\PreliminaryLayoutItem;
 use App\Models\ServiceRequest;
 use App\Models\ServiceRequestFile;
 use App\Models\ServiceRequestService;
+use App\Services\ProjectRecord;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
@@ -22,12 +23,16 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * theme and assets, the description and the reference files. Before approval
  * the page is "Request Details"; once approved it is "Project Details" and
  * links to the project's progress page.
+ *
+ * The page is view-only: each row shows its key facts, and "Details" opens
+ * the full information in a pop-up. Once approved, the project record
+ * (ProjectRecord) lists the steps and bills under the request.
  */
 class RequestController extends Controller
 {
     private const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
-    public function show(Request $request, ServiceRequest $serviceRequest): Response
+    public function show(Request $request, ServiceRequest $serviceRequest, ProjectRecord $record): Response
     {
         self::ensureOwned($request, $serviceRequest);
 
@@ -82,6 +87,8 @@ class RequestController extends Controller
                 'code' => ProjectController::projectCode($project),
                 'status' => ProjectController::statusOf($project),
             ] : null,
+            // The project record: finished, approved and in-progress steps and bills (view-only).
+            'record' => $project ? $record->for($project) : null,
         ]);
     }
 

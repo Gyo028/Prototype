@@ -477,3 +477,33 @@ export function statusText(item: { requestStatus?: string; status: ProjectStatus
     if (!item.status) return item.requestStatus === 'rejected' ? 'Not approved' : 'Pending review';
     return item.status.onHold && !item.status.terminal ? `On hold · ${item.status.name}` : item.status.name;
 }
+
+/* ---------- Project Details: the project record (App\Services\ProjectRecord) ---------- */
+
+export type RecordPill = 'green' | 'gold' | 'blue' | 'red' | 'gray';
+
+export type RecordFile = { name: string; url: string; isImage: boolean; isLink?: boolean };
+
+/** One part of a row's "Details" pop-up. */
+export type RecordBlock =
+    | { type: 'rows'; title: string | null; rows: { label: string; value: string }[] }
+    | { type: 'text'; title: string; text: string }
+    | { type: 'files'; title: string; files: RecordFile[] }
+    | {
+          type: 'table';
+          title: string;
+          items: { name: string; note: string | null; qty: string; amount: string }[];
+          total: { label: string; value: string };
+      };
+
+/** A finished, approved or in-progress step or bill: up to three key facts, the rest in its pop-up. */
+export type RecordRow = {
+    key: string;
+    label: string;
+    icon: 'messages' | 'map-pin' | 'palette' | 'file-certificate' | 'receipt' | 'cash' | 'hammer' | 'tools';
+    tone: 'done' | 'current' | 'attention' | 'skipped';
+    facts: { label: string; value: string; pill: RecordPill | null }[];
+    details: RecordBlock[];
+};
+
+export type ProjectRecordData = { rows: RecordRow[]; note: string | null };
