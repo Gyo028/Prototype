@@ -115,7 +115,8 @@ test('the project record lists the finished steps and bills, each with up to thr
     $r = $project->serviceRequest;
     $user = $r->customer->user;
 
-    $this->actingAs($user)->get("/customer/requests/{$r->service_request_id}")
+    // The record is deferred: load the page the way the browser does (both requests).
+    inertiaPage($this->actingAs($user), "/customer/requests/{$r->service_request_id}")
         ->assertInertia(function (Assert $page) {
             $rows = collect($page->toArray()['props']['record']['rows']);
             $keys = $rows->pluck('key');
@@ -132,6 +133,18 @@ test('the project record lists the finished steps and bills, each with up to thr
             $design = $rows->firstWhere('key', 'design');
             expect(collect($design['details'])->pluck('type'))->toContain('table');
         });
+});
+
+test('the request details come with the page; the project record is deferred', function () {
+    $r = rdApproved();
+
+    $this->actingAs($this->customer)->get("/customer/requests/{$r->service_request_id}")
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('customer/request-show')
+            ->has('request.code')
+            ->has('project.code')
+            ->missing('record')
+            ->loadDeferredProps('record', fn (Assert $deferred) => $deferred->has('record.rows')));
 });
 
 test('the project page links back to its details page', function () {

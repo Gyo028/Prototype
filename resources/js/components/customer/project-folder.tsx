@@ -559,7 +559,7 @@ function StepHeader({ step, number, meta }: { step: Step; number: number; meta?:
         );
 
     return (
-        <div className={cx('mb-4', meta && 'flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between')}>
+        <div className={cx('mb-4', !!meta && 'flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between')}>
             <h2 className="flex flex-wrap items-center gap-2 text-lg font-bold text-ink sm:text-xl">
                 {number}. {step.label} {tag}
             </h2>

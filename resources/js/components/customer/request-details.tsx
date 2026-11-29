@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Deferred, Link } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
@@ -40,6 +40,7 @@ import type {
 import { Pill, cx } from '@/components/dashboard/ui';
 import type { PillTone } from '@/components/dashboard/ui';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/skeleton';
 
 /*
  * Customer > My Projects > Request Details / Project Details. View-only.
@@ -65,7 +66,8 @@ type Props = {
     request: RequestDetail;
     layout: RequestLayout | null;
     project: { id: number; code: string; status: ProjectStatusInfo } | null;
-    record: ProjectRecordData | null;
+    // Deferred: undefined until it arrives right after the page (null before approval).
+    record?: ProjectRecordData | null;
 };
 
 type Fact = { label: string; value: string; pill?: RecordPill | null };
@@ -153,19 +155,28 @@ export default function RequestDetails({ request: r, layout, project, record }: 
                     {custom ? <CustomRequestRows request={r} /> : <StandardRequestRows request={r} layout={layout} />}
                 </div>
 
-                {record && (
+                {/* The record reads every step and bill, so it comes right after the page (skeleton until then). */}
+                {project && (
                     <>
                         <SectionHead title="Project record" aside="Finished, approved and in-progress steps" />
                         <div className="px-4 pb-2 sm:px-5 lg:px-6">
-                            {record.rows.map((row) => (
-                                <RecordRowView key={row.key} row={row} />
-                            ))}
-                            {record.note && (
-                                <p className="flex items-start gap-1.5 border-t border-black/10 py-3 text-xs text-ink-soft">
-                                    <Lock className="mt-px size-3.5 shrink-0" />
-                                    {record.note}
-                                </p>
-                            )}
+                            <Deferred data="record" fallback={<RecordSkeleton />}>
+                                {() =>
+                                    record ? (
+                                        <>
+                                            {record.rows.map((row) => (
+                                                <RecordRowView key={row.key} row={row} />
+                                            ))}
+                                            {record.note && (
+                                                <p className="flex items-start gap-1.5 border-t border-black/10 py-3 text-xs text-ink-soft">
+                                                    <Lock className="mt-px size-3.5 shrink-0" />
+                                                    {record.note}
+                                                </p>
+                                            )}
+                                        </>
+                                    ) : null
+                                }
+                            </Deferred>
                         </div>
                     </>
                 )}
@@ -466,6 +477,33 @@ function VenueRow({ request: r }: { request: RequestDetail }) {
 }
 
 /* ---------------- Project record ---------------- */
+
+/** Grey rows shaped like the record's rows (icon, name, three facts, Details), while it loads. */
+function RecordSkeleton() {
+    return (
+        <div aria-busy="true" aria-label="Loading the project record">
+            {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="border-t border-black/10 py-3 first:border-t-0">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 md:grid-cols-[13rem_repeat(3,minmax(0,1fr))_auto]">
+                        <div className="flex min-w-0 items-center gap-3">
+                            <Skeleton className="size-8 shrink-0 rounded-lg" />
+                            <Skeleton className="h-4 w-28" />
+                        </div>
+                        <Skeleton className="h-4 w-12 md:hidden" />
+                        <Skeleton className="col-span-2 ml-11 h-3 w-2/3 md:hidden" />
+                        {[0, 1, 2].map((f) => (
+                            <div key={f} className="hidden space-y-1.5 md:block">
+                                <Skeleton className="h-3 w-16" />
+                                <Skeleton className="h-4 w-24" />
+                            </div>
+                        ))}
+                        <Skeleton className="hidden h-4 w-12 md:block" />
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
 
 function RecordRowView({ row }: { row: RecordRow }) {
     return (

@@ -11,6 +11,7 @@ use App\Models\Payment;
 use App\Models\Project;
 use App\Models\ProjectSchedule;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 
 /**
  * The "Project record" on the customer's Project Details page: one row per
@@ -46,10 +47,11 @@ class ProjectRecord
     /** @return array{rows: list<array<string, mixed>>, note: string|null} */
     public function for(Project $project): array
     {
-        $project->loadMissing([
-            'status', 'serviceRequest', 'schedules.outcome.files', 'billings.payments',
-            'designProposals.items', 'designProposals.files', 'contracts',
-        ]);
+        // What the step states read (ProjectProgress), with the reservation fee and the
+        // final bill picked out of the project's bills instead of queried again; then
+        // the files, items and photos the rows show.
+        $this->progress->preload(new EloquentCollection([$project]));
+        $project->loadMissing(['schedules.outcome.files', 'designProposals.items', 'designProposals.files']);
 
         $states = collect($this->progress->for($project)['steps'])->pluck('state', 'key');
         $base = "/customer/projects/{$project->project_id}";
@@ -71,7 +73,10 @@ class ProjectRecord
         }
 
         foreach ([ProjectSchedule::TYPE_FABRICATION => 'Fabrication', ProjectSchedule::TYPE_INSTALLATION => 'Installation'] as $type => $label) {
-            $rows[] = $this->work($project, $type, $label, $base);
+            // A step that hasn't started isn't listed, even when it's already scheduled
+            // (e.g. installation booked while fabrication is under way): the note says
+            // it shows here once it starts.
+            $rows[] = ($states[$type] ?? null) === ProjectProgress::LOCKED ? null : $this->work($project, $type, $label, $base);
         }
 
         $rows = array_values(array_filter($rows));

@@ -16,6 +16,8 @@ export const COMPANY = {
     address: `Altezza, Deparo, Caloocan City, Philippines`,
     email: `gr3ataseventsstyling@gmail.com`,
     phone: `09175352156`,
+    /** The "Data Protection Officer / Privacy Contact" line (Privacy Policy contact block). */
+    privacyContact: `gr3ataseventsstyling@gmail.com`,
 };
 
 // ---------------------------------------------------------------------------
