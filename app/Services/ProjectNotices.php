@@ -203,4 +203,25 @@ class ProjectNotices
             ],
         ));
     }
+
+        /** Capstone Scope #11 + leader (Nov 30): the Head is reminded 2 days before the target completion date. */
+    public static function deadlineReminder(ProjectSchedule $schedule): bool
+    {
+        $head = $schedule->assignedEmployee;
+        $title = $schedule->schedule_type === ProjectSchedule::TYPE_INSTALLATION ? 'Installation' : 'Fabrication';
+        $code = (string) $schedule->project->project_code;
+
+        return self::send($head?->email, new NoticeMail(
+            subjectLine: "Reminder: {$title} is due in ".DeadlineReminders::DAYS_BEFORE." days · {$code}",
+            heading: "{$title} is due in ".DeadlineReminders::DAYS_BEFORE.' days',
+            greeting: 'Hi '.($head?->full_name ?? 'Team Leader').',',
+            lines: ["This is a reminder that the {$title} work for this project should be finished by the target date below."],
+            details: [
+                'Project' => $code,
+                'Activity' => $schedule->activity ?? $title,
+                'Start date' => $schedule->start_datetime->format('M j, Y'),
+                'Target date' => $schedule->end_datetime->format('M j, Y'),
+            ],
+        ));
+    }
 }

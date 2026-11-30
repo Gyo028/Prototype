@@ -8,8 +8,10 @@ use App\Models\DesignProposalFile;
 use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Services\DesignProposals;
+use App\Services\QuotationPdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -99,6 +101,20 @@ class DesignProposalController extends Controller
             : Storage::response($file->file_path, $file->file_name);
     }
 
+        /**
+     * Capstone Scope #14: download the finalized quotation as a PDF.
+     * Available once the Project Manager has approved the newest version (#24).
+     */
+    public function quotation(Project $project, QuotationPdf $pdf): Response
+    {
+        $proposal = self::latest($project);
+        abort_unless($proposal !== null && $proposal->pm_review_decision === DesignProposal::APPROVED, 404);
+
+        return response($pdf->render($proposal), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$pdf->filename($proposal).'"',
+        ]);
+    }
     /** The newest submitted version, or null (drafts are the designer's own). */
     public static function latest(Project $project): ?DesignProposal
     {

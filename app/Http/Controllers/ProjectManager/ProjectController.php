@@ -299,6 +299,8 @@ class ProjectController extends Controller
                 'discount' => 0,
             ],
             'review' => $review,
+                        // Capstone Scope #14: once the PM approved this version
+            'quotationPdfUrl' => $d->pm_review_decision === DesignProposal::APPROVED ? "/project-manager/projects/{$p->project_id}/design-proposal/quotation" : null,
         ];
     }
     /** The site assessment recorded on the held ocular visit, or null. */

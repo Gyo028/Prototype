@@ -107,6 +107,7 @@ export type DesignProposal = {
     quotation: Quotation | null; // finalized by the Project Manager when approving
     files?: (StoredFile & { category: string })[]; // backend only: the designer's files (2D design, 3D visualization, other)
     externalLink?: string | null; // backend only: e.g. a shared folder with large 3D files
+    quotationPdfUrl?: string | null; // backend only: the finalized quotation PDF, once the PM approved (Scope #14)
     review: {
         decision: 'approve' | 'return';
         remarks: string | null; // required when returned for revision
