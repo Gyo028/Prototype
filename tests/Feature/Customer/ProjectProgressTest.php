@@ -140,8 +140,9 @@ test('the pages send the steps, and My Projects flags the project that needs act
         ->assertInertia(fn (Assert $page) => $page
             ->component('customer/projects')
             ->has('items', 13) // 12 projects + 1 pending request
-            // Book the consultation, pay the reservation fee, book the ocular visit, review the design, and sign the contract.
-            ->where('nextActions', fn ($actions) => collect($actions)->where('actionNeeded', true)->count() === 5
+            // Book the consultation, pay the reservation fee, book the ocular visit, review the design, sign the contract,
+            // and pay the final bill (the Fabricating sample).
+            ->where('nextActions', fn ($actions) => collect($actions)->where('actionNeeded', true)->count() === 6
                 && collect($actions)->contains(fn ($a) => ($a['title'] ?? null) === 'Waiting for review')));
 });
 

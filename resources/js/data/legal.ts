@@ -16,6 +16,8 @@ export const COMPANY = {
     address: `Altezza, Deparo, Caloocan City, Philippines`,
     email: `gr3ataseventsstyling@gmail.com`,
     phone: `09175352156`,
+    /** The "Data Protection Officer / Privacy Contact" line (Privacy Policy contact block). */
+    privacyContact: `gr3ataseventsstyling@gmail.com`,
 };
 
 // ---------------------------------------------------------------------------
@@ -188,7 +190,7 @@ export const termsAndConditions: LegalDocument = {
                 {
                     type: 'clauses',
                     items: [
-                        `8.1. Customers may submit payments through the GCash QR Code provided by GR3AT A's and upload the corresponding proof of payment through the system.`,
+                        `8.1. Customers may submit payments through the QR Ph code provided by GR3AT A's (scannable with any bank or e-wallet app) and upload the corresponding proof of payment through the system.`,
                         `8.2. Payments made through cash or cheque must be coordinated with the Project Manager for proper recording.`,
                         `8.3. All submitted payment receipts are subject to verification by the authorized personnel.`,
                         `8.4. Uploading proof of payment does not automatically mean that the transaction has been verified or accepted.`,
@@ -212,7 +214,7 @@ export const termsAndConditions: LegalDocument = {
                         `9.3. Customers will receive notifications regarding project rescheduling or cancellation through the platform or other available communication channels.`,
                         `9.4. Customers who wish to request changes to their project schedule or cancel an existing booking must coordinate directly with GR3AT A's through its official communication channels.`,
                         `9.5. Any applicable cancellation charges, refund arrangements, or financial obligations shall be governed by the approved project contract and the applicable agreement between the customer and GR3AT A's.`,
-                        `9.6. Project completion and payment settlement are tracked independently. A project may be marked as completed even when an outstanding balance remains, subject to the approved project arrangements.`,
+                        `9.6. Work on a project starts once the signed contract is verified. The final bill (the contract price less the reservation fee) may be paid in full at any time until the project is completed, and no later than the event date. A project is marked as completed only after the final bill is paid.`,
                     ],
                 },
             ],

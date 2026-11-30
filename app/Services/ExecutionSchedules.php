@@ -25,7 +25,8 @@ use Illuminate\Support\Facades\Storage;
  * is the project's progress update for that stage.
  *
  * Marking done moves the project on: fabrication → Installing, installation
- * → Completed.
+ * → Completed. Installation can only be marked done (completing the project)
+ * once the final bill is paid; completionBlockedReason() says why it can't.
  *
  * The completion photos and note are stored like the site assessment:
  * appointment_outcomes (note, recorded_by, recorded_at) and
@@ -36,6 +37,19 @@ use Illuminate\Support\Facades\Storage;
  */
 class ExecutionSchedules
 {
+    public function __construct(private Contracts $contracts) {}
+
+    /**
+     * Why the project can't be completed yet (marking installation done), or null.
+     * The Project Manager screen can show this before the "mark done" form.
+     */
+    public function completionBlockedReason(Project $project): ?string
+    {
+        return $this->contracts->finalBillPaid($project)
+            ? null
+            : "The customer's final bill must be paid before the project can be completed.";
+    }
+
     public const TYPES = [ProjectSchedule::TYPE_FABRICATION, ProjectSchedule::TYPE_INSTALLATION];
 
     public const PHOTOS_MIN = 1;
@@ -183,6 +197,11 @@ class ExecutionSchedules
 
         if (count($photos) < self::PHOTOS_MIN || count($photos) > self::PHOTOS_MAX) {
             throw new \InvalidArgumentException('Add 1 to 10 photos of the finished work.');
+        }
+
+        // Installation done completes the project: only once the final bill is paid.
+        if ($schedule->schedule_type === ProjectSchedule::TYPE_INSTALLATION && ($reason = $this->completionBlockedReason($schedule->project))) {
+            throw new \LogicException($reason);
         }
 
         $completedAt ??= Carbon::now(ConsultationScheduler::TIMEZONE);

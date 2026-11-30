@@ -70,8 +70,8 @@ export type MeetingMode = 'online' | 'face_to_face';
 export type VenueOwnership = 'own_property' | 'third_party';
 
 export const VENUE_OWNERSHIPS: { value: VenueOwnership; label: string; hint: string }[] = [
-    { value: 'own_property', label: 'My own property', hint: 'Your home or a place you own. No documents needed.' },
-    { value: 'third_party', label: 'Rented or third-party venue', hint: 'Hotel, mall, events place or any venue you rent.' },
+    { value: 'own_property', label: 'My own property', hint: 'Your home or a place you own. No documents needed; confirmed right away.' },
+    { value: 'third_party', label: 'Rented or third-party venue', hint: 'Hotel, mall, events place or any venue you rent. Confirmed once your documents are approved.' },
 ];
 
 /** A booked, held or earlier consultation or ocular visit. */
@@ -236,7 +236,7 @@ export type ReservationPayment = {
     reference: string;
     paymentDate: string;
     submittedAt: string; // 'YYYY-MM-DD HH:mm'
-    method: 'gcash' | 'cash' | 'cheque';
+    method: 'qr_ph' | 'cash' | 'cheque';
     status: 'submitted' | 'verified' | 'rejected';
     remarks: string | null; // the reason, when rejected
     verifiedAt: string | null;
@@ -260,7 +260,7 @@ export type ExecutionInfo = {
 
 /* ---------------- Billing & Payments ---------------- */
 
-export type BillKind = 'reservation_fee' | 'down_payment' | 'balance' | 'additional_charge';
+export type BillKind = 'reservation_fee' | 'final_bill' | 'additional_charge';
 export type BillState = 'unpaid' | 'under_review' | 'disputed' | 'paid' | 'overdue';
 
 /** A bill as a small card (project steps, Billing & Payments list). */
@@ -282,6 +282,12 @@ export type BillCard = {
 /** basis: what the fee is 10% of, "your initial quotation" (standard) or "your budget" (custom). */
 export type ReservationFeeCard = { bill: BillCard | null; expectedAmount: number; basis: string } | null;
 
+/** The final bill, from the contract's verification: the bar under the project header (verifiedAt: once paid). */
+export type FinalBillBar = (BillCard & { verifiedAt: string | null }) | null;
+
+/** The verified reservation fee, while the ocular visit is still to be booked ("Reservation fee paid" line). */
+export type PaidReservationFee = { amount: number; verifiedAt: string | null; url: string } | null;
+
 /** A bill's payment form and history (the bill's own page). */
 export type ReservationFeeInfo = {
     billing: {
@@ -297,7 +303,8 @@ export type ReservationFeeInfo = {
     payBlockedReason: string | null;
     expectedAmount: number; // 10% of the initial quotation or budget, shown before the bill is issued
     dueDays: number;
-    gcash: { account_name: string; account_number: string; qr_image: string; is_sample: boolean };
+    /** The business's QR Ph code (any bank or e-wallet app); is_sample while it is the placeholder. */
+    qrPh: { account_name: string; qr_image: string; is_sample: boolean };
     receipt: { maxMb: number; types: string[] };
 };
 
@@ -333,17 +340,12 @@ export type ContractInfo = {
     summary: {
         quotationTotal: number;
         reservationFeePaid: number;
-        finalBilling: number;
-        downPercent: number;
-        downPayment: number;
-        balance: number;
-        downDueDays: number;
-        balanceDaysBeforeEvent: number;
+        finalBilling: number; // the contract price minus the reservation fee
+        dueBy: string; // the final bill's latest date: the event day (the last day for multi-day projects)
     } | null;
     upload: { maxMb: number; types: string[] };
     pad: { width: number; height: number };
-    downPayment: BillCard | null; // once the contract is verified; paid on Billing & Payments
-    balance: BillCard | null;
+    finalBill: BillCard | null; // once the contract is verified; paid on Billing & Payments
 };
 
 export type RequestDetail = {
@@ -450,7 +452,9 @@ export function formatDay(p: { startDate: string; endDate: string }) {
     return formatWhen({ ...p, startTime: null, endTime: null });
 }
 
-export const peso = (n: number) => `₱${n.toLocaleString('en-PH')}`;
+/** "₱68,075" for whole pesos, "₱6,807.50" when there are centavos (never "₱6,807.5"). */
+export const peso = (n: number) =>
+    `₱${n.toLocaleString('en-PH', Number.isInteger(Math.round(n * 100) / 100) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** A range ("₱100,000 – ₱250,000", "Below …", "Above …"), or an exact budget saved as one amount ("₱180,000"). */
 export const budgetLabel = (min: number, max: number | null) =>
@@ -473,3 +477,33 @@ export function statusText(item: { requestStatus?: string; status: ProjectStatus
     if (!item.status) return item.requestStatus === 'rejected' ? 'Not approved' : 'Pending review';
     return item.status.onHold && !item.status.terminal ? `On hold · ${item.status.name}` : item.status.name;
 }
+
+/* ---------- Project Details: the project record (App\Services\ProjectRecord) ---------- */
+
+export type RecordPill = 'green' | 'gold' | 'blue' | 'red' | 'gray';
+
+export type RecordFile = { name: string; url: string; isImage: boolean; isLink?: boolean };
+
+/** One part of a row's "Details" pop-up. */
+export type RecordBlock =
+    | { type: 'rows'; title: string | null; rows: { label: string; value: string }[] }
+    | { type: 'text'; title: string; text: string }
+    | { type: 'files'; title: string; files: RecordFile[] }
+    | {
+          type: 'table';
+          title: string;
+          items: { name: string; note: string | null; qty: string; amount: string }[];
+          total: { label: string; value: string };
+      };
+
+/** A finished, approved or in-progress step or bill: up to three key facts, the rest in its pop-up. */
+export type RecordRow = {
+    key: string;
+    label: string;
+    icon: 'messages' | 'map-pin' | 'palette' | 'file-certificate' | 'receipt' | 'cash' | 'hammer' | 'tools';
+    tone: 'done' | 'current' | 'attention' | 'skipped';
+    facts: { label: string; value: string; pill: RecordPill | null }[];
+    details: RecordBlock[];
+};
+
+export type ProjectRecordData = { rows: RecordRow[]; note: string | null };

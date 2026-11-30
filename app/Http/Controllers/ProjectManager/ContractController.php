@@ -21,9 +21,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *   1. The decision is saved.
  *   2. A rejection needs remarks.
  *
- * Uses the group's Contracts::review(): verifying makes the fully signed PDF and issues the
- * down payment and balance bills; rejecting issues the next version for the customer to sign.
- * The project moves to Fabricating once the down payment is also verified.
+ * Uses the group's Contracts::review(): verifying makes the fully signed PDF, issues the
+ * final bill and moves the project to Fabricating; rejecting issues the next version for
+ * the customer to sign. The final bill must be paid before the project can be completed.
  */
 class ContractController extends Controller
 {

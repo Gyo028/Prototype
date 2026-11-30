@@ -8,6 +8,8 @@ import type {
     ExecutionInfo,
     NextAction,
     OcularVisitInfo,
+    FinalBillBar,
+    PaidReservationFee,
     ProjectDetail,
     ReservationFeeCard,
     Step,
@@ -21,6 +23,8 @@ type Props = {
     currentStep: StepKey;
     nextAction: NextAction;
     reservationFee: ReservationFeeCard;
+    paidReservationFee: PaidReservationFee;
+    finalBill: FinalBillBar;
     // Deferred unless it is the current step's (see ProjectController::show).
     consultation?: ConsultationInfo;
     ocularVisit?: OcularVisitInfo;

@@ -2,6 +2,8 @@
 
 use App\Enums\Role;
 use App\Models\Customer;
+use App\Models\Project;
+use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -98,6 +100,51 @@ test('an approved request shows as Project Details, linked to its project', func
             ->where('project.id', $r->project->project_id)
             ->where('project.code', $r->project->project_code)
             ->has('project.status.name'));
+});
+
+test('a request without a project has no project record', function () {
+    $r = rdPending();
+
+    $this->actingAs($this->customer)->get("/customer/requests/{$r->service_request_id}")
+        ->assertInertia(fn (Assert $page) => $page->where('record', null));
+});
+
+test('the project record lists the finished steps and bills, each with up to three facts and its details', function () {
+    // Sample data: a Fabricating project has an approved proposal, a verified contract and an unpaid final bill.
+    $project = Project::whereHas('status', fn ($q) => $q->where('status_name', ProjectStatus::FABRICATING))->firstOrFail();
+    $r = $project->serviceRequest;
+    $user = $r->customer->user;
+
+    // The record is deferred: load the page the way the browser does (both requests).
+    inertiaPage($this->actingAs($user), "/customer/requests/{$r->service_request_id}")
+        ->assertInertia(function (Assert $page) {
+            $rows = collect($page->toArray()['props']['record']['rows']);
+            $keys = $rows->pluck('key');
+
+            expect($keys)->toContain('design', 'contract', 'final_bill', 'fabrication')
+                ->and($keys)->not->toContain('installation')
+                ->and($keys->search('design'))->toBeLessThan($keys->search('contract'));
+
+            $rows->each(fn ($row) => expect(count($row['facts']))->toBeLessThanOrEqual(3)->and($row['details'])->not->toBeEmpty());
+
+            $final = $rows->firstWhere('key', 'final_bill');
+            expect(collect($final['facts'])->firstWhere('label', 'Status')['value'])->toBe('Unpaid');
+
+            $design = $rows->firstWhere('key', 'design');
+            expect(collect($design['details'])->pluck('type'))->toContain('table');
+        });
+});
+
+test('the request details come with the page; the project record is deferred', function () {
+    $r = rdApproved();
+
+    $this->actingAs($this->customer)->get("/customer/requests/{$r->service_request_id}")
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('customer/request-show')
+            ->has('request.code')
+            ->has('project.code')
+            ->missing('record')
+            ->loadDeferredProps('record', fn (Assert $deferred) => $deferred->has('record.rows')));
 });
 
 test('the project page links back to its details page', function () {

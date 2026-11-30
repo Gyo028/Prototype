@@ -6,7 +6,9 @@ use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth'])->group(function () {
-    Route::redirect('settings', '/settings/profile');
+    // A GET route, not Route::redirect(): that one answers every HTTP verb (QUERY too, since
+    // Laravel 13), which Wayfinder's TypeScript types can't express (tsc fails on RedirectController.ts).
+    Route::get('settings', fn () => redirect('/settings/profile'));
 
     Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');

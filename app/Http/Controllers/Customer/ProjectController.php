@@ -13,6 +13,7 @@ use App\Models\DesignProposalFile;
 use App\Models\Payment;
 use App\Models\Project;
 use App\Models\ProjectSchedule;
+use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
 use App\Models\SiteAccessDocument;
 use App\Http\Requests\Customer\ContractUploadRequest;
@@ -156,9 +157,14 @@ class ProjectController extends Controller
             'project' => fn () => $this->projectData($project),
             'steps' => fn () => $progressOf()['steps'],
             'currentStep' => fn () => $progressOf()['currentStep'],
-            'nextAction' => fn () => $progressOf()['nextAction'],
+            // The band: the step's own message (the final bill has its own bar, below).
+            'nextAction' => fn () => $progressOf()['stepAction'],
             // Shown on the current step after the consultation until the fee is verified.
             'reservationFee' => fn () => $this->reservationFeeData($project),
+            // Once it is verified: a "paid" line on the ocular visit until the visit is booked.
+            'paidReservationFee' => fn () => $this->paidReservationFeeData($project),
+            // From the contract's verification: the final bill, as a bar under the header on every step.
+            'finalBill' => fn () => $this->finalBillData($project),
             'consultation' => $step(['consultation'], fn () => $consultationOf()['consultation']),
             'availableSlots' => $step(['consultation'], fn () => $consultationOf()['availableSlots']),
             'rules' => $step(['consultation'], fn () => $consultationOf()['rules']),
@@ -213,6 +219,51 @@ class ProjectController extends Controller
     }
 
     /**
+     * The final bill for the header bar, once the contract is verified (null before):
+     * the bill card, plus when its payment was verified (for the "paid" line).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function finalBillData(Project $project): ?array
+    {
+        $project->loadMissing(['status', 'finalBill.payments']);
+        $bill = $project->finalBill;
+
+        if ($bill === null || $project->status->status_name === ProjectStatus::CANCELLED) {
+            return null;
+        }
+
+        $bill->setRelation('project', $project);
+        $verified = $bill->payments->firstWhere('status', Payment::STATUS_VERIFIED);
+
+        return $this->billings->card($bill) + ['verifiedAt' => $verified?->verified_at?->toDateString()];
+    }
+
+    /**
+     * The verified reservation fee, while the project is Booked (paid, ocular visit
+     * not booked yet), for the "Reservation fee paid" line above the booking form.
+     *
+     * @return array{amount: float, verifiedAt: string|null, url: string}|null
+     */
+    private function paidReservationFeeData(Project $project): ?array
+    {
+        $project->loadMissing(['status', 'reservationFee.payments']);
+        $bill = $project->reservationFee;
+
+        if ($project->status->status_name !== ProjectStatus::BOOKED || $bill === null) {
+            return null;
+        }
+
+        $payment = $bill->payments->firstWhere('status', Payment::STATUS_VERIFIED);
+
+        return $payment === null ? null : [
+            'amount' => (float) $bill->amount,
+            'verifiedAt' => $payment->verified_at?->toDateString(),
+            'url' => "/customer/billing/{$bill->billing_id}",
+        ];
+    }
+
+    /**
      * The consultation (Plan Project step 1): the booking, its history, and the open
      * slots and booking rules.
      *
@@ -249,7 +300,7 @@ class ProjectController extends Controller
     /** The bills shown as cards belong to this project: attach it so each card doesn't load the project and its status again. */
     private function attachToBills(Project $project): void
     {
-        foreach (['reservationFee', 'downPayment', 'balanceBill'] as $bill) {
+        foreach (['reservationFee', 'finalBill'] as $bill) {
             if ($project->relationLoaded($bill)) {
                 $project->{$bill}?->setRelation('project', $project);
             }
@@ -311,14 +362,14 @@ class ProjectController extends Controller
 
     /**
      * The contract (Plan Project step 5): the current version and how to sign
-     * it, earlier versions, the payment summary and, once verified, the down
-     * payment.
+     * it, earlier versions, the payment summary and, once verified, the final
+     * bill.
      *
      * @return array<string, mixed>
      */
     private function contractData(Project $project): array
     {
-        $project->loadMissing(['serviceRequest.customer', 'status', 'contracts', 'downPayment.payments', 'balanceBill.payments']);
+        $project->loadMissing(['serviceRequest.customer', 'status', 'contracts', 'finalBill.payments']);
         $this->attachToBills($project);
         $current = $this->contracts->current($project);
         $blocked = $this->contracts->signBlockedReason($project, $current);
@@ -351,8 +402,7 @@ class ProjectController extends Controller
         ];
 
         $payment = $current?->contract_data['payment'] ?? null;
-        $down = $project->downPayment;
-        $balance = $project->balanceBill;
+        $final = $project->finalBill;
 
         return [
             'current' => $current ? $version($current) : null,
@@ -364,17 +414,13 @@ class ProjectController extends Controller
                 'quotationTotal' => (float) $current->contract_data['quotation']['total'],
                 'reservationFeePaid' => (float) $payment['reservationFeePaid'],
                 'finalBilling' => (float) $payment['finalBilling'],
-                'downPercent' => (int) $payment['downPercent'],
-                'downPayment' => (float) $payment['downPayment'],
-                'balance' => (float) $payment['balance'],
-                'downDueDays' => (int) $payment['downDueDays'],
-                'balanceDaysBeforeEvent' => (int) $payment['balanceDaysBeforeEvent'],
+                // The final bill's latest date (the event day); older contracts didn't save it.
+                'dueBy' => $payment['dueBy'] ?? $this->contracts->finalDueDate($project)->toDateString(),
             ] : null,
             'upload' => ['maxMb' => ContractUploadRequest::maxMb(), 'types' => config('contract.upload.mimes')],
             'pad' => ['width' => Contracts::PAD_WIDTH, 'height' => Contracts::PAD_HEIGHT],
-            // Paid on Billing & Payments; the Contract step shows them as cards with "Pay now".
-            'downPayment' => $down ? $this->billings->card($down) : null,
-            'balance' => $balance && $down && $balance->billing_id !== $down->billing_id ? $this->billings->card($balance) : null,
+            // Paid on Billing & Payments; the Contract step shows it with "Pay now".
+            'finalBill' => $final ? $this->billings->card($final) : null,
         ];
     }
 

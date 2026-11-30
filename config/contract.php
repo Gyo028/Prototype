@@ -38,17 +38,12 @@ return [
     'logo' => public_path('images/contract-logo.jpg'),
 
     /*
-     * Final billing: the approved quotation minus the reservation fee, in two
-     * parts. To be confirmed with the client at the Sprint 3 demo.
+     * Final billing: one final bill for the approved quotation minus the
+     * reservation fee, issued when the contract is verified. It is paid in full,
+     * any time until the project is completed; its latest date is the event day
+     * (the last day for multi-day projects). Work starts once the contract is
+     * verified, and the project can't be marked completed until it is paid.
      */
-    'payment' => [
-        // Share of the final billing paid as the down payment (the rest is the balance).
-        'down_payment_percent' => 50,
-        // The down payment is due this many days after the contract is verified.
-        'down_payment_due_days' => 7,
-        // The balance is due this many days before the event (never before the down payment).
-        'balance_due_days_before_event' => 14,
-    ],
 
     /*
      * Tests only: skip dompdf and save a tiny placeholder PDF instead (the
@@ -65,12 +60,11 @@ return [
 
     /*
      * The clauses, in order: heading => text. Add, remove or reorder freely.
-     * These placeholders can be used in the text:
-     *   :down_percent  :balance_percent  :down_due_days  :balance_due_days
+     * This placeholder can be used in the text:  :due_by  (the final bill's latest date)
      */
     'terms' => [
         'Scope of services' => 'The Service Provider will provide the event styling services and items listed in the approved quotation attached to this contract. Changes to the scope after signing are treated as additional charges and are billed separately.',
-        'Payment' => 'The Client pays the final billing in two parts: a :down_percent% down payment due :down_due_days days after this contract is verified, and the remaining :balance_percent% balance due :balance_due_days days before the event. The reservation fee already paid is deducted from the final billing.',
+        'Payment' => 'The Client pays the final billing (the approved quotation less the reservation fee already paid) in full, in one payment, any time after this contract is verified and no later than :due_by. Work on the project starts once this contract is verified. The project is marked completed only after the final billing is paid.',
         'Reservation fee' => 'The reservation fee secures the event date and is non-refundable.',
         'Cancellation' => 'If the Client cancels after signing, payments made for items already fabricated or purchased are non-refundable. The Service Provider will discuss any refund of the remaining amount with the Client.',
         'Venue access' => 'The Client makes sure the Service Provider can enter the venue for ingress and egress on the scheduled dates, including any permits the venue requires.',

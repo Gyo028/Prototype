@@ -131,14 +131,14 @@ test('sample contracts: one to sign, and signed, verified and paid ones after', 
     $toSign = \App\Models\Contract::where('project_id', $inStatus(\App\Models\ProjectStatus::CONTRACT)->project_id)->get();
     expect($toSign->pluck('status')->all())->toBe(['issued']);
 
-    foreach ([\App\Models\ProjectStatus::FABRICATING => false, \App\Models\ProjectStatus::INSTALLING => true, \App\Models\ProjectStatus::COMPLETED => true] as $status => $balancePaid) {
+    foreach ([\App\Models\ProjectStatus::FABRICATING => false, \App\Models\ProjectStatus::INSTALLING => true, \App\Models\ProjectStatus::COMPLETED => true] as $status => $finalPaid) {
         $project = $inStatus($status);
         $contract = \App\Models\Contract::where('project_id', $project->project_id)->sole();
 
         expect($contract->status)->toBe('verified')
             ->and($contract->sign_method)->toBe('electronic')
-            ->and($project->downPayment->status)->toBe('paid')
-            ->and($project->balanceBill->status)->toBe($balancePaid ? 'paid' : 'issued');
+            ->and($project->finalBill->status)->toBe($finalPaid ? 'paid' : 'issued')
+            ->and($project->billings()->where('billing_type', 'final_billing')->count())->toBe(1);
 
         Storage::assertExists($contract->contract_file_path);
         Storage::assertExists($contract->signed_contract_path);

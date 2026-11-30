@@ -24,10 +24,11 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 /*
  * The customer reviews and signs the project contract (e-sign or
- * upload), the Project Manager verifies it, and the customer pays the down payment.
+ * upload), the Project Manager verifies it (work starts), and the customer pays
+ * the final bill any time before the project is completed.
  *
  * The sample quotation is ₱380,000 and the reservation fee paid is ₱50,000,
- * so the final billing is ₱330,000: ₱165,000 down and ₱165,000 balance.
+ * so the final bill is ₱330,000, at the latest on the event day (Jan 16, 2027).
  */
 
 beforeEach(function () {
@@ -113,7 +114,7 @@ function ctProject(Customer $customer, string $eventDate = '2027-01-16'): Projec
         'payment_reference' => '1234567890',
         'payment_date' => '2026-10-11 10:00',
         'submitted_at' => '2026-10-11 10:05',
-        'payment_method' => Payment::METHOD_GCASH,
+        'payment_method' => Payment::METHOD_QR_PH,
         'status' => Payment::STATUS_VERIFIED,
         'verified_at' => '2026-10-12 09:00',
     ]);
@@ -181,7 +182,7 @@ test('approving the design issues contract version 1 with its PDF, and signing i
         ->and($contract->version_number)->toBe(1)
         ->and($contract->design_proposal_id)->toBe($this->proposal->design_proposal_id)
         ->and($contract->contract_data['payment'])->toMatchArray([
-            'reservationFeePaid' => 50000, 'finalBilling' => 330000, 'downPercent' => 50, 'downPayment' => 165000, 'balance' => 165000,
+            'reservationFeePaid' => 50000, 'finalBilling' => 330000, 'dueBy' => '2027-01-16',
         ])
         ->and($contract->contract_data['terms'])->not->toBeEmpty();
     Storage::assertExists($contract->contract_file_path);
@@ -195,8 +196,8 @@ test('approving the design issues contract version 1 with its PDF, and signing i
         ->where('contract.canSign', true)
         ->where('contract.signerName', 'Andrea Santos')
         ->where('contract.summary.finalBilling', fn ($v) => (float) $v === 330000.0)
-        ->where('contract.summary.downPayment', fn ($v) => (float) $v === 165000.0)
-        ->where('contract.downPayment', null));
+        ->where('contract.summary.dueBy', '2027-01-16')
+        ->where('contract.finalBill', null));
 });
 
 test('a real PDF is made from the template: unsigned, e-signed and fully signed', function () {
@@ -220,8 +221,10 @@ test('a project in Contract without a contract gets one when the page opens (sam
     expect(Contract::where('project_id', $this->project->project_id)->count())->toBe(1);
 });
 
-test('the final billing is split with the extra centavo on the balance', function () {
-    expect(app(Contracts::class)->split(100000.01))->toBe([100000.01, 50000.0, 50000.01]);
+test('the final bill is the quotation minus the reservation fee, never below zero', function () {
+    expect(app(Contracts::class)->finalAmount(380000, 50000))->toBe(330000.0)
+        ->and(app(Contracts::class)->finalAmount(100000.01, 0))->toBe(100000.01)
+        ->and(app(Contracts::class)->finalAmount(10000, 15000))->toBe(0.0);
 });
 
 /* ---------------- E-signing ---------------- */
@@ -348,7 +351,7 @@ test('a rejected contract comes back as the next version, with the remarks shown
     expect($v2->refresh()->status)->toBe(Contract::STATUS_SIGNED);
 });
 
-test('verifying creates the down payment and balance bills', function () {
+test('verifying creates the final bill and starts the work', function () {
     $contract = ctIssue($this);
     ctSign($this);
 
@@ -363,24 +366,37 @@ test('verifying creates the down payment and balance bills', function () {
     Storage::assertExists($contract->executed_contract_path);
     expect(basename($contract->executed_contract_path))->toBe(Contract::codeFor($this->project).'_v1_Fully-Signed-Contract.pdf');
 
+    // One final bill, due at the latest on the event day; work starts without waiting for it.
     $project = $this->project->refresh();
-    expect((float) $project->downPayment->amount)->toBe(165000.0)
-        ->and($project->downPayment->due_date->toDateString())->toBe('2026-11-27') // 7 days after verifying
-        ->and($project->downPayment->description)->toBe('Down payment (50% of the final billing)')
-        ->and((float) $project->balanceBill->amount)->toBe(165000.0)
-        ->and($project->balanceBill->due_date->toDateString())->toBe('2027-01-02') // 14 days before the event
-        ->and($project->status->status_name)->toBe(ProjectStatus::CONTRACT); // not until the down payment is verified
+    expect($project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->count())->toBe(1)
+        ->and((float) $project->finalBill->amount)->toBe(330000.0)
+        ->and($project->finalBill->due_date->toDateString())->toBe('2027-01-16')
+        ->and($project->finalBill->description)->toBe('Final bill (contract price minus the reservation fee)')
+        ->and($project->status->status_name)->toBe(ProjectStatus::FABRICATING);
 
+    // My Projects and the dashboard ask to pay it…
+    $next = app(\App\Services\ProjectProgress::class)->for($project)['nextAction'];
+    expect($next['title'])->toBe('Pay your final bill')
+        ->and($next['actionNeeded'])->toBeTrue()
+        ->and($next['billId'])->toBe($project->finalBill->billing_id);
+
+    // …while the project page's band says where the work is, and the bill has its own bar under the header.
+    // Now on Fabrication: the contract step's details are deferred (opened from the timeline).
     ctPage($this)->assertInertia(fn (Assert $page) => $page
-        ->where('nextAction.title', 'Pay your down payment')
-        ->where('nextAction.actionNeeded', true)
-        ->where('contract.downPayment.amount', fn ($v) => (float) $v === 165000.0)
-        ->where('contract.downPayment.title', 'Down payment')
-        ->where('contract.downPayment.canPay', true)
-        ->where('contract.downPayment.url', "/customer/billing/{$project->downPayment->billing_id}")
-        ->where('contract.balance.title', 'Remaining balance')
-        ->where('contract.balance.dueDate', '2027-01-02')
-        ->where('contract.current.executedFile.name', Contract::codeFor($this->project).'_v1_Fully-Signed-Contract.pdf'));
+        ->where('currentStep', 'fabrication')
+        ->where('nextAction.title', 'Nothing needed from you')
+        ->where('nextAction.actionNeeded', false)
+        ->where('finalBill.amount', fn ($v) => (float) $v === 330000.0)
+        ->where('finalBill.canPay', true)
+        ->where('finalBill.dueDate', '2027-01-16')
+        ->where('finalBill.verifiedAt', null)
+        ->loadDeferredProps('steps', fn (Assert $deferred) => $deferred
+            ->where('contract.finalBill.amount', fn ($v) => (float) $v === 330000.0)
+            ->where('contract.finalBill.title', 'Final bill')
+            ->where('contract.finalBill.canPay', true)
+            ->where('contract.finalBill.url', "/customer/billing/{$project->finalBill->billing_id}")
+            ->where('contract.finalBill.dueDate', '2027-01-16')
+            ->where('contract.current.executedFile.name', Contract::codeFor($this->project).'_v1_Fully-Signed-Contract.pdf')));
 
     // Billing & Payments: remaining is the contract price minus what is paid (the reservation fee).
     $this->actingAs($this->user)->get('/customer/billing')
@@ -388,8 +404,8 @@ test('verifying creates the down payment and balance bills', function () {
             ->where('projects.0.contractPrice', fn ($v) => (float) $v === 380000.0)
             ->where('projects.0.paid', fn ($v) => (float) $v === 50000.0)
             ->where('projects.0.remaining', fn ($v) => (float) $v === 330000.0)
-            ->where('projects.0.nextBill.title', 'Down payment')
-            ->where('projects.0.nextBill.kind', 'down_payment')
+            ->where('projects.0.nextBill.title', 'Final bill')
+            ->where('projects.0.nextBill.kind', 'final_bill')
             ->where('projects.0.fullyPaid', false));
 });
 
@@ -429,14 +445,14 @@ test('an uploaded paper copy is also made into a fully signed contract when veri
         ->assertDownload(Contract::codeFor($this->project).'_v1_Fully-Signed-Contract.pdf');
 });
 
-test('when the event is close, the balance is due with the down payment', function () {
-    $this->project->serviceRequest->update(['start_date' => '2026-12-01', 'end_date' => '2026-12-01']);
+test('for a multi-day project, the final bill is due on the last day', function () {
+    $this->project->serviceRequest->update(['start_date' => '2027-01-16', 'end_date' => '2027-01-18']);
     $contract = ctIssue($this);
     ctSign($this);
 
     app(Contracts::class)->review($contract->refresh(), true, $this->manager);
 
-    expect($this->project->refresh()->balanceBill->due_date->toDateString())->toBe('2026-11-27');
+    expect($this->project->refresh()->finalBill->due_date->toDateString())->toBe('2027-01-18');
 });
 
 test('only a signed contract can be reviewed', function () {
@@ -445,41 +461,43 @@ test('only a signed contract can be reviewed', function () {
     expect(fn () => app(Contracts::class)->review($contract, true, $this->manager))->toThrow(LogicException::class);
 });
 
-/* ---------------- Down payment ---------------- */
+/* ---------------- Final bill ---------------- */
 
-test('the down payment is paid in full by GCash on its bill page, then the project moves to Fabricating once verified', function () {
+test('the final bill is paid in full by QR Ph on its bill page, while the work goes on', function () {
     $contract = ctIssue($this);
     ctSign($this);
     $receipt = fn () => UploadedFile::fake()->create('receipt.pdf', 100, 'application/pdf');
 
     // No bill before the contract is verified.
-    ctPage($this)->assertInertia(fn (Assert $page) => $page->where('contract.downPayment', null));
+    ctPage($this)->assertInertia(fn (Assert $page) => $page->where('contract.finalBill', null));
 
     app(Contracts::class)->review($contract->refresh(), true, $this->manager);
-    $url = "/customer/billing/{$this->project->refresh()->downPayment->billing_id}/payments";
+    $url = "/customer/billing/{$this->project->refresh()->finalBill->billing_id}/payments";
 
+    // Only the full amount.
     $this->actingAs($this->user)->post($url, ['reference' => '1029384756', 'paymentDate' => '2026-11-20', 'amount' => '100000', 'receipt' => $receipt()])
         ->assertSessionHasErrors('amount');
 
-    $this->actingAs($this->user)->post($url, ['reference' => '1029 384 756', 'paymentDate' => '2026-11-20', 'amount' => '165000', 'receipt' => $receipt()])
+    $this->actingAs($this->user)->post($url, ['reference' => '1029 384 756', 'paymentDate' => '2026-11-20', 'amount' => '330000', 'receipt' => $receipt()])
         ->assertSessionHasNoErrors();
 
-    $bill = $this->project->refresh()->downPayment;
+    $bill = $this->project->refresh()->finalBill;
     $payment = $bill->payments()->sole();
     expect($payment->status)->toBe(Payment::STATUS_SUBMITTED)
         ->and($payment->payment_reference)->toBe('1029384756');
 
-    ctPage($this)->assertInertia(fn (Assert $page) => $page->where('nextAction.title', 'Waiting for payment verification'));
+    // Sent: back to the work message (nothing needed from the customer).
+    ctPage($this)->assertInertia(fn (Assert $page) => $page
+        ->where('currentStep', 'fabrication')
+        ->where('nextAction.actionNeeded', false));
 
-    // The Project Manager verifies the payment (their side), then:
+    // The Project Manager verifies the payment (their side): the bar shows it paid, and the project can now be completed.
     $payment->update(['status' => Payment::STATUS_VERIFIED, 'verified_at' => now()]);
-    expect(app(Contracts::class)->startFabricationIfReady($this->project))->toBeTrue();
+    ctPage($this)->assertInertia(fn (Assert $page) => $page->where('finalBill.verifiedAt', '2026-11-20'));
+    expect(app(Contracts::class)->finalBillPaid($this->project))->toBeTrue()
+        ->and(app(\App\Services\ExecutionSchedules::class)->completionBlockedReason($this->project))->toBeNull();
 
-    $this->project->refresh();
-    expect($this->project->status->status_name)->toBe(ProjectStatus::FABRICATING)
-        ->and($this->project->downPayment->status)->toBe(Billing::STATUS_PAID);
-
-    $steps = collect(app(\App\Services\ProjectProgress::class)->for($this->project)['steps'])->keyBy('key');
+    $steps = collect(app(\App\Services\ProjectProgress::class)->for($this->project->refresh())['steps'])->keyBy('key');
     expect($steps['contract']['state'])->toBe('done')
         ->and($steps['contract']['note'])->toBe('Verified Nov 20');
 });

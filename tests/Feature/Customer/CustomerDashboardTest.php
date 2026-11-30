@@ -33,8 +33,9 @@ test('the dashboard lists what needs the customer, the same actions as My Projec
             ->component('customer/dashboard')
             ->where('hasRequests', true)
             ->where('firstName', 'Sample')
-            // Book the consultation, pay the reservation fee, book the ocular visit, review the design, sign the contract.
-            ->has('actions', 5)
+            // Book the consultation, pay the reservation fee, book the ocular visit, review the design, sign the contract,
+            // and pay the final bill (the Fabricating sample).
+            ->has('actions', 6)
             ->where('actions', fn ($actions) => collect($actions)->every(fn ($a) => $a['button'] !== '' && $a['note'] !== '' && str_starts_with($a['url'], '/customer/'))
                 // A payment's line under the project is its amount and due date.
                 && collect($actions)->where('payment', true)->every(fn ($a) => preg_match('/^₱[\d,.]+ · Due [A-Z][a-z]{2} \d{1,2}, \d{4}$/u', $a['note']) === 1)
@@ -100,7 +101,7 @@ test('the welcome line comes with the page; the countdown and both cards are def
             ->missing('upcoming')
             ->loadDeferredProps('dashboard', fn (Assert $deferred) => $deferred
                 ->has('countdown')
-                ->has('actions', 5)
+                ->has('actions', 6)
                 ->has('pending', 1)
                 ->has('upcoming')));
 });

@@ -17,8 +17,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * Customer > My Projects > Contract.
  *
  * The customer reads the contract PDF, then signs it electronically or uploads
- * a signed copy. After the Project Manager verifies it, the down payment is
- * paid on Billing & Payments.
+ * a signed copy. After the Project Manager verifies it, work starts and the final
+ * bill is paid on Billing & Payments, any time before the project is completed.
  */
 class ContractController extends Controller
 {

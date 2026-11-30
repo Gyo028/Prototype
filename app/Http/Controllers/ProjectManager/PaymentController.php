@@ -21,7 +21,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Backlog #27: Verify online payments.
- * The customer pays a bill by GCash and uploads the receipt; the Project Manager
+ * The customer pays a bill by QR Ph and uploads the receipt; the Project Manager
  * verifies or rejects the payment.
  *   1. The decision and the payment status are saved; the bill is marked paid once
  *      its verified payments cover the amount.
@@ -29,8 +29,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *   3. A rejection needs remarks (shown to the customer).
  *
  * Verifying the reservation fee moves the project from Consultation to Booked
- * (the customer can then book the ocular visit). Verifying the down payment lets
- * fabrication start once the contract is verified (Contracts::startFabricationIfReady).
+ * (the customer can then book the ocular visit). Work starts when the contract is
+ * verified; verifying the final bill lets the project be completed.
  */
 class PaymentController extends Controller
 {

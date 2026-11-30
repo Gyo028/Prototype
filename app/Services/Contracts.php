@@ -31,15 +31,14 @@ use Illuminate\Support\Facades\Storage;
  *  - The Project Manager verifies it, or rejects it with remarks; a rejection
  *    issues the next version for the customer to sign again. Verifying makes
  *    the fully signed PDF, with the Owner's signature from config/contract.php.
- *  - Verifying creates the final billing in two parts: the down payment
- *    (50%, due 7 days later) and the balance (50%, due 14 days before the
- *    event). The amounts and days come from config/contract.php.
- *  - Once the contract and the down payment are both verified, the project
- *    moves to Fabricating.
+ *  - Verifying creates one final bill: the approved quotation minus the
+ *    reservation fee, paid in full any time until the project is completed
+ *    (its latest date is the event day), and moves the project to Fabricating.
+ *  - The project can't be marked completed until the final bill is paid
+ *    (finalBillPaid(), checked by ExecutionSchedules).
  *
- * The customer side uses signElectronically(), upload() and the down payment.
- * The Project Manager side can use review() and, after verifying a down
- * payment, startFabricationIfReady().
+ * The customer side uses signElectronically() and upload(), then pays the final
+ * bill on Billing & Payments. The Project Manager side uses review().
  */
 class Contracts
 {
@@ -176,15 +175,10 @@ class Contracts
 
         $quotation = round((float) $proposal->quotation_amount, 2);
         $feePaid = $this->reservationFeePaid($project);
-        [$total, $down, $balance] = $this->split($quotation - $feePaid);
+        $total = $this->finalAmount($quotation, $feePaid);
+        $dueBy = $this->finalDueDate($project);
 
-        $percent = $this->downPercent();
-        $replace = [
-            ':down_percent' => $this->number($percent),
-            ':balance_percent' => $this->number(100 - $percent),
-            ':down_due_days' => (string) $this->downDueDays(),
-            ':balance_due_days' => (string) $this->balanceDaysBeforeEvent(),
-        ];
+        $replace = [':due_by' => $dueBy->format('F j, Y')];
 
         $time = fn (?string $t) => $t ? Carbon::createFromFormat('H:i', substr($t, 0, 5))->format('g:i A') : null;
         $start = $request->start_date;
@@ -227,11 +221,8 @@ class Contracts
             'payment' => [
                 'reservationFeePaid' => $feePaid,
                 'finalBilling' => $total,
-                'downPercent' => $percent,
-                'downPayment' => $down,
-                'balance' => $balance,
-                'downDueDays' => $this->downDueDays(),
-                'balanceDaysBeforeEvent' => $this->balanceDaysBeforeEvent(),
+                // The final bill's latest date: the event day (the last day for multi-day projects).
+                'dueBy' => $dueBy->toDateString(),
             ],
             'terms' => collect(config('contract.terms', []))
                 ->map(fn (string $text, string $heading) => ['heading' => $heading, 'text' => strtr($text, $replace)])
@@ -459,7 +450,7 @@ class Contracts
 
             if ($approve) {
                 $this->execute($contract, $now);
-                $this->issueFinalBills($contract->project, $contract, $now);
+                $this->issueFinalBill($contract->project, $contract, $now);
                 $this->startFabricationIfReady($contract->project);
 
                 return null;
@@ -490,102 +481,69 @@ class Contracts
     /* ------------------------------------------------------------------ */
 
     /**
-     * The down payment and balance bills, from the verified contract's amounts.
-     *
-     * @return array{0: Billing, 1: Billing}
+     * The final bill, from the verified contract's amount: paid in full, any time
+     * until the project is completed, at the latest on the event day.
      */
-    public function issueFinalBills(Project $project, Contract $contract, CarbonInterface $verifiedAt): array
+    public function issueFinalBill(Project $project, Contract $contract, CarbonInterface $verifiedAt): Billing
     {
-        $existing = $project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->orderBy('billing_id')->get();
+        $existing = $project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->orderBy('billing_id')->first();
 
-        if ($existing->count() >= 2) {
-            return [$existing[0], $existing[1]];
+        if ($existing !== null) {
+            return $existing;
         }
 
         $payment = $contract->contract_data['payment'];
-        [$downDue, $balanceDue] = $this->dueDates($project, $verifiedAt);
-        $percent = $payment['downPercent'];
 
-        $down = $project->billings()->create([
-            'amount' => $payment['downPayment'],
+        $bill = $project->billings()->create([
+            'amount' => $payment['finalBilling'],
             'billing_type' => Billing::TYPE_FINAL_BILLING,
             'issued_at' => $verifiedAt,
-            'due_date' => $downDue->toDateString(),
+            'due_date' => $this->finalDueDate($project)->toDateString(),
             'status' => Billing::STATUS_ISSUED,
-            'description' => 'Down payment ('.$this->number($percent).'% of the final billing)',
+            'description' => 'Final bill (contract price minus the reservation fee)',
         ]);
 
-        $balance = $project->billings()->create([
-            'amount' => $payment['balance'],
-            'billing_type' => Billing::TYPE_FINAL_BILLING,
-            'issued_at' => $verifiedAt,
-            'due_date' => $balanceDue->toDateString(),
-            'status' => Billing::STATUS_ISSUED,
-            'description' => 'Remaining balance ('.$this->number(100 - $percent).'% of the final billing)',
-        ]);
+        $project->unsetRelation('finalBill');
 
-        $project->unsetRelation('downPayment');
-        $project->unsetRelation('balanceBill');
-
-        return [$down, $balance];
+        return $bill;
     }
 
-    /**
-     * Down payment: N days after verification. Balance: N days before the event,
-     * but never before the down payment's due date.
-     *
-     * @return array{0: Carbon, 1: Carbon}
-     */
-    public function dueDates(Project $project, CarbonInterface $verifiedAt): array
+    /** The final bill's latest date: the event day (the last day for multi-day projects). */
+    public function finalDueDate(Project $project): Carbon
     {
-        $down = Carbon::parse($verifiedAt->toDateString(), ConsultationScheduler::TIMEZONE)->addDays($this->downDueDays());
-        $event = Carbon::parse($project->serviceRequest->start_date->toDateString(), ConsultationScheduler::TIMEZONE);
-        $balance = $event->copy()->subDays($this->balanceDaysBeforeEvent());
+        $request = $project->serviceRequest;
 
-        return [$down, $balance->lt($down) ? $down->copy() : $balance];
+        return Carbon::parse(($request->end_date ?? $request->start_date)->toDateString(), ConsultationScheduler::TIMEZONE);
     }
 
-    /**
-     * The final billing (quotation minus the reservation fee) and its two parts.
-     * The down payment is rounded down to the centavo; the balance takes the rest.
-     *
-     * @return array{0: float, 1: float, 2: float}
-     */
-    public function split(float $finalBilling): array
+    /** The final billing: the quotation minus the reservation fee, never below zero. */
+    public function finalAmount(float $quotation, float $feePaid): float
     {
-        $totalCents = max((int) round($finalBilling * 100), 0);
-        $downCents = intdiv($totalCents * $this->downPercent(), 100);
-
-        return [(float) ($totalCents / 100), (float) ($downCents / 100), (float) (($totalCents - $downCents) / 100)];
+        return max(round($quotation - $feePaid, 2), 0.0);
     }
 
-    /** True once the down payment has a verified payment (or the bill is marked paid). */
-    public function downPaymentPaid(Project $project): bool
+    /** True once the final bill has a verified payment (or is marked paid). False when there is no final bill yet. */
+    public function finalBillPaid(Project $project): bool
     {
-        $bill = $project->downPayment()->with('payments')->first();
+        $bill = $project->finalBill()->with('payments')->first();
 
         return $bill !== null && ($bill->status === Billing::STATUS_PAID || $this->fees->verified($bill) !== null);
     }
 
     /**
-     * Moves the project to Fabricating once the contract and the down payment
-     * are both verified. The Project Manager side calls this after verifying
-     * the down payment. Returns true when the project moved.
+     * Moves the project to Fabricating once its contract is verified. Called when
+     * the Project Manager verifies the contract. Returns true when the project moved.
      */
     public function startFabricationIfReady(Project $project): bool
     {
         $project->refresh()->load('status');
 
         if ($project->status->status_name !== ProjectStatus::CONTRACT
-            || $project->contracts()->where('status', Contract::STATUS_VERIFIED)->doesntExist()
-            || ! $this->downPaymentPaid($project)) {
+            || $project->contracts()->where('status', Contract::STATUS_VERIFIED)->doesntExist()) {
             return false;
         }
 
-        DB::transaction(function () use ($project) {
-            $project->downPayment()->first()?->update(['status' => Billing::STATUS_PAID]);
-            $project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::FABRICATING)]);
-        });
+        $project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::FABRICATING)]);
 
         return true;
     }
@@ -593,21 +551,6 @@ class Contracts
     /* ------------------------------------------------------------------ */
     /*  Helpers                                                            */
     /* ------------------------------------------------------------------ */
-
-    public function downPercent(): int
-    {
-        return (int) config('contract.payment.down_payment_percent', 50);
-    }
-
-    public function downDueDays(): int
-    {
-        return (int) config('contract.payment.down_payment_due_days', 7);
-    }
-
-    public function balanceDaysBeforeEvent(): int
-    {
-        return (int) config('contract.payment.balance_due_days_before_event', 14);
-    }
 
     /** The verified reservation fee amount, or 0. */
     public function reservationFeePaid(Project $project): float
@@ -624,10 +567,5 @@ class Contracts
         $customerId = $project->serviceRequest()->value('customer_id');
 
         return sprintf('customers/%d/projects/%d/contract/v%d', $customerId, $project->project_id, $version);
-    }
-
-    private function number(int|float $n): string
-    {
-        return $n == floor($n) ? (string) (int) $n : (string) $n;
     }
 }

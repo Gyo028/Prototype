@@ -41,7 +41,8 @@ class ProjectProgress
     public const STEPS = [
         'consultation' => ['Consultation', 'planning', 'Meet our Project Manager to talk through your event and requirements.'],
         'ocular_visit' => ['Ocular Visit', 'planning', 'Our team visits your venue to take measurements and check the site.'],
-        'design' => ['Design', 'planning', 'Our Design Specialist prepares your design proposal and final quotation for your approval.'],
+        // The step is "Proposal" for the customer; the project status during it stays "Designing".
+        'design' => ['Proposal', 'planning', 'Our Design Specialist prepares your design proposal and final quotation for your approval.'],
         'contract' => ['Contract', 'planning', 'Review and sign your project contract.'],
         'fabrication' => ['Fabrication', 'execution', 'We build and prepare the pieces for your event.'],
         'installation' => ['Installation', 'execution', 'We set up at your venue, ready for your event.'],
@@ -60,9 +61,9 @@ class ProjectProgress
 
     /**
      * Loads what for() reads, for many projects at once: one query per relation for
-     * the whole list, not per project. The reservation fee and down payment are picked
+     * the whole list, not per project. The reservation fee and final bill are picked
      * out of the project's bills (same rule as Project::reservationFee() and
-     * downPayment()) instead of being queried again.
+     * finalBill()) instead of being queried again.
      *
      * @param  EloquentCollection<int, Project>  $projects
      */
@@ -73,7 +74,7 @@ class ProjectProgress
         foreach ($projects as $project) {
             $bills = $project->billings->sortBy('billing_id');
             $project->setRelation('reservationFee', $bills->where('billing_type', Billing::TYPE_RESERVATION_FEE)->last());
-            $project->setRelation('downPayment', $bills->where('billing_type', Billing::TYPE_FINAL_BILLING)->first());
+            $project->setRelation('finalBill', $bills->where('billing_type', Billing::TYPE_FINAL_BILLING)->first());
         }
     }
 
@@ -81,16 +82,22 @@ class ProjectProgress
      * @return array{
      *     steps: list<array{key: string, label: string, phase: string, description: string, state: string, note: string|null, summary: string|null, details: list<array{label: string, value: string}>}>,
      *     currentStep: string,
-     *     nextAction: array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null}
+     *     nextAction: array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null},
+     *     stepAction: array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null}
      * }
      *
      * nextAction.button: the label of the button that does the action ("Pay now",
      * "Review design"…) when the customer has something to do; billId: the bill,
      * for a payment. The dashboard's "Action needed" list uses both.
+     *
+     * stepAction: the same, minus the final bill (its own bar in the project page
+     * header): what the project page's band says. On every other step it equals
+     * nextAction; on Fabrication and Installation it says what the work is at, while
+     * nextAction asks to pay the final bill until it is paid.
      */
     public function for(Project $project): array
     {
-        $project->loadMissing(['status', 'serviceRequest', 'schedules.outcome', 'reservationFee.payments', 'siteAccessDocuments', 'designProposals', 'contracts', 'downPayment.payments']);
+        $project->loadMissing(['status', 'serviceRequest', 'schedules.outcome', 'reservationFee.payments', 'siteAccessDocuments', 'designProposals', 'contracts', 'finalBill.payments']);
         $schedules = $project->schedules;
         $keys = array_keys(self::STEPS);
 
@@ -135,6 +142,7 @@ class ProjectProgress
             'steps' => $steps,
             'currentStep' => $keys[$current],
             'nextAction' => $this->nextAction($keys[$current], $project, $schedules),
+            'stepAction' => $this->nextAction($keys[$current], $project, $schedules, finalBill: false),
         ];
     }
 
@@ -246,7 +254,7 @@ class ProjectProgress
         return $project->contracts->sortBy('version_number')->last();
     }
 
-    /** Timeline note for the contract: ready to sign, sent, verified, down payment. */
+    /** Timeline note for the contract: ready to sign, sent, verified. */
     private function contractNote(Project $project, bool $done): ?string
     {
         $contract = $this->latestContract($project);
@@ -262,15 +270,7 @@ class ProjectProgress
         }
 
         if ($contract->status === Contract::STATUS_VERIFIED) {
-            $bill = $project->downPayment;
-
-            return match (true) {
-                $bill === null => 'Verified',
-                $bill->payments->contains('status', Payment::STATUS_VERIFIED) => 'Down payment paid',
-                $bill->hasOpenDispute() => 'Down payment disputed',
-                $bill->payments->contains('status', Payment::STATUS_SUBMITTED) => 'Down payment sent',
-                default => 'Down payment due '.$this->day($bill->due_date),
-            };
+            return 'Verified';
         }
 
         return match ($contract->status) {
@@ -371,14 +371,14 @@ class ProjectProgress
                     return $done ? [$row('Status', 'Contract signed and verified')] : [];
                 }
 
-                $down = $project->downPayment;
-                $paid = $down?->payments->firstWhere('status', Payment::STATUS_VERIFIED);
+                $final = $project->finalBill;
+                $paid = $final?->payments->firstWhere('status', Payment::STATUS_VERIFIED);
 
                 return array_values(array_filter([
                     $row('Contract', $contract->code().' · version '.$contract->version_number),
                     $contract->signed_at ? $row('Signed on', $this->day($contract->signed_at, true).($contract->sign_method === Contract::METHOD_ELECTRONIC ? ' · e-signed' : ' · signed copy uploaded')) : null,
                     $contract->verified_at ? $row('Verified on', $this->day($contract->verified_at, true)) : null,
-                    $down ? $row('Down payment', $this->peso((float) $down->amount).($paid ? ' · paid '.$this->day($paid->payment_date, true) : ' · due '.$this->day($down->due_date, true))) : null,
+                    $final ? $row('Final bill', $this->peso((float) $final->amount).($paid ? ' · paid '.$this->day($paid->payment_date, true) : ' · pay by '.$this->day($final->due_date, true))) : null,
                 ]));
 
             case 'fabrication':
@@ -419,7 +419,7 @@ class ProjectProgress
     }
 
     /** @return array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null} */
-    private function nextAction(string $step, Project $project, Collection $schedules): array
+    private function nextAction(string $step, Project $project, Collection $schedules, bool $finalBill = true): array
     {
         $action = fn (string $title, string $detail, bool $needed = false, ?string $button = null, ?int $billId = null) => ['title' => $title, 'detail' => $detail, 'actionNeeded' => $needed, 'button' => $button, 'billId' => $billId];
 
@@ -510,10 +510,14 @@ class ProjectProgress
                 );
 
             case 'contract':
-                return $this->contractAction($project);
+                return $this->contractAction($project, $finalBill);
 
             case 'fabrication':
                 $work = $this->work($schedules, ProjectSchedule::TYPE_FABRICATION);
+
+                if ($finalBill && ($pay = $this->finalBillAction($project))) {
+                    return $pay;
+                }
 
                 return $work
                     ? $action('Nothing needed from you', "We're making the pieces for your event: ".$this->range($work, true).'. You will see photos here once it is done.')
@@ -522,6 +526,10 @@ class ProjectProgress
             case 'installation':
                 $work = $this->work($schedules, ProjectSchedule::TYPE_INSTALLATION);
                 $event = $this->latest($schedules, ProjectSchedule::TYPE_EVENT);
+
+                if ($finalBill && ($pay = $this->finalBillAction($project))) {
+                    return $pay;
+                }
 
                 return $work
                     ? $action('Nothing needed from you', "We're setting up at your venue: ".$this->range($work, true).'.'.($event ? ' Your event: '.$this->day($event->start_datetime, true).'.' : ''))
@@ -563,16 +571,16 @@ class ProjectProgress
                 'Pay now',
                 $bill->billing_id,
             ),
-            default => $action('Pay your reservation fee', $this->peso((float) $bill->amount)." by GCash, due {$due}. {$next}", true, 'Pay now', $bill->billing_id),
+            default => $action('Pay your reservation fee', $this->peso((float) $bill->amount)." by QR Ph, due {$due}. {$next}", true, 'Pay now', $bill->billing_id),
         };
     }
 
     /**
-     * The contract step: sign, wait for verification, then pay the down payment.
+     * The contract step: sign, then wait for verification (the project then moves to Fabrication).
      *
      * @return array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null}
      */
-    private function contractAction(Project $project): array
+    private function contractAction(Project $project, bool $finalBill = true): array
     {
         $action = fn (string $title, string $detail, bool $needed = false, ?string $button = null, ?int $billId = null) => ['title' => $title, 'detail' => $detail, 'actionNeeded' => $needed, 'button' => $button, 'billId' => $billId];
         $contract = $this->latestContract($project);
@@ -600,28 +608,47 @@ class ProjectProgress
             return $action('Waiting for contract verification', 'Our Project Manager is checking your signed contract.');
         }
 
-        $bill = $project->downPayment;
+        // Verified: the project moves on to Fabrication; the final bill is asked for there.
+        return ($finalBill ? $this->finalBillAction($project) : null) ?? $action('Your contract is verified', 'We will start making the pieces for your event.');
+    }
 
-        if ($bill === null) {
-            return $action('Your contract is verified', 'Your down payment bill is being prepared.');
+    /**
+     * The final bill while it isn't paid yet (Fabrication and Installation): pay it
+     * any time before the project is completed. Null once it is paid, or before
+     * it exists.
+     *
+     * @return array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null}|null
+     */
+    private function finalBillAction(Project $project): ?array
+    {
+        $action = fn (string $title, string $detail, bool $needed = false, ?string $button = null, ?int $billId = null) => ['title' => $title, 'detail' => $detail, 'actionNeeded' => $needed, 'button' => $button, 'billId' => $billId];
+        $bill = $project->finalBill;
+
+        if ($bill === null || $bill->status === Billing::STATUS_PAID) {
+            return null;
         }
 
         $latest = $bill->payments->sortByDesc('payment_id')->first();
-        $due = $this->day($bill->due_date, true);
+        $by = $this->day($bill->due_date, true);
 
-        return match ($latest?->status) {
-            Payment::STATUS_VERIFIED => $action('Getting ready for fabrication', 'Your contract and down payment are verified. We will start making the pieces for your event.'),
-            Payment::STATUS_SUBMITTED => $action('Waiting for payment verification', 'We received your down payment. Our Project Manager will verify it soon.'),
-            Payment::STATUS_REJECTED => $action(
+        return match (true) {
+            $latest?->status === Payment::STATUS_VERIFIED => null,
+            $latest?->status === Payment::STATUS_SUBMITTED => null, // the work message shows; the bill page says it is being checked
+            $bill->hasOpenDispute() => $action('Your final bill is disputed', 'Our Project Manager is reviewing your dispute. The bill is on hold until then.'),
+            $latest?->status === Payment::STATUS_REJECTED => $action(
                 'Your payment was not accepted',
-                ($latest->remarks ? "Reason: {$latest->remarks}. " : '').'Please submit your down payment again by '.$due.'.',
+                ($latest->remarks ? 'Reason: '.rtrim($latest->remarks, '. ').'. ' : '').'Please pay your final bill again, any time before '.$by.'.',
                 true,
                 'Pay now',
                 $bill->billing_id,
             ),
-            default => $bill->hasOpenDispute()
-                ? $action('Your down payment is disputed', 'Our Project Manager is reviewing your dispute. The bill is on hold until then.')
-                : $action('Pay your down payment', $this->peso((float) $bill->amount)." by GCash, due {$due}. Work starts once it is verified.", true, 'Pay now', $bill->billing_id),
+            default => $action(
+                'Pay your final bill',
+                $this->peso((float) $bill->amount).' by QR Ph, any time before '.$by.'. We are already working on your project; it can be completed once this is paid.',
+                true,
+                'Pay now',
+                $bill->billing_id,
+            ),
         };
     }
 

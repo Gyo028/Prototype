@@ -139,18 +139,11 @@ class Project extends Model
         return $this->hasMany(Contract::class, 'project_id')->orderBy('version_number');
     }
 
-    /** The 50% down payment bill, once the contract is verified. @return HasOne<Billing, $this> */
-    public function downPayment(): HasOne
+    /** The final bill (contract price minus the reservation fee), once the contract is verified. @return HasOne<Billing, $this> */
+    public function finalBill(): HasOne
     {
         return $this->hasOne(Billing::class, 'project_id')
             ->ofMany(['billing_id' => 'min'], fn ($q) => $q->where('billing_type', Billing::TYPE_FINAL_BILLING));
-    }
-
-    /** The remaining balance bill (the second final billing). @return HasOne<Billing, $this> */
-    public function balanceBill(): HasOne
-    {
-        return $this->hasOne(Billing::class, 'project_id')
-            ->ofMany(['billing_id' => 'max'], fn ($q) => $q->where('billing_type', Billing::TYPE_FINAL_BILLING));
     }
 
     /** Design proposal versions, oldest first. @return HasMany<DesignProposal, $this> */
