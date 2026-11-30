@@ -9,6 +9,7 @@ use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Services\ConsultationScheduler;
 use App\Services\ExecutionSchedules;
+use App\Services\ProjectNotices;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -81,11 +82,14 @@ class ExecutionScheduleController extends Controller
             throw ValidationException::withMessages(['schedule' => self::PHASES[$phase]['title'].' is already done.']);
         }
 
-        DB::transaction(function () use ($data, $current, $execution, $request) {
-            [$start, $end] = self::dates($data);
+        [$start, $end] = self::dates($data);
+        DB::transaction(function () use ($data, $current, $execution, $request, $start, $end) {
             $new = $execution->reschedule($current, $start, $end, $data['reason'], $request->user());
             $new->update(['assigned_employee_id' => (int) $data['headId'], 'activity' => trim($data['activity'])]);
         });
+
+        // Use Case Table 8 step 7: the customer is told the phase was rescheduled.
+        ProjectNotices::phaseRescheduled($project, $phase, $start, $end, trim($data['reason']));
 
         return back();
     }
@@ -170,6 +174,8 @@ class ExecutionScheduleController extends Controller
             ];
         }
 
+        // Nov 30 (group's update): installation can be marked done only once the final bill is paid.
+        $page['completionBlocked'] = $execution->completionBlockedReason($project);
         return $page;
     }
 
@@ -230,7 +236,7 @@ class ExecutionScheduleController extends Controller
         $status = $project->status->status_name;
 
         if ($required !== null && $status !== $required) {
-            throw ValidationException::withMessages(['schedule' => 'Fabrication can be scheduled once the contract is verified and the down payment is paid.']);
+            throw ValidationException::withMessages(['schedule' => 'Fabrication can be scheduled once the contract is verified.']);
         }
         if (in_array($status, [ProjectStatus::COMPLETED, ProjectStatus::CANCELLED], true)) {
             throw ValidationException::withMessages(['schedule' => 'This project is '.strtolower($status).'.']);

@@ -79,12 +79,10 @@ beforeEach(function () {
         'description' => $description,
     ]);
 
-    $this->down = $bill(Billing::TYPE_FINAL_BILLING, 87500, 'Down payment (50% of the final billing)', Billing::STATUS_PAID);
-    $this->balance = $bill(Billing::TYPE_FINAL_BILLING, 87500, 'Remaining balance (50% of the final billing)', Billing::STATUS_ISSUED);
+    $this->final = $bill(Billing::TYPE_FINAL_BILLING, 175000, 'Final bill (contract price minus the reservation fee)', Billing::STATUS_ISSUED);
     $this->extra = $bill(Billing::TYPE_ADDITIONAL_CHARGE, 6000, 'Extra lighting', Billing::STATUS_ISSUED);
 
-    bpPayment($this->down, $this->customerUser, Payment::STATUS_VERIFIED);
-    $this->payment = bpPayment($this->balance, $this->customerUser, Payment::STATUS_SUBMITTED);
+    $this->payment = bpPayment($this->final, $this->customerUser, Payment::STATUS_SUBMITTED);
 });
 function bpPayment(Billing $bill, User $customerUser, string $status): Payment
 {
@@ -98,7 +96,7 @@ function bpPayment(Billing $bill, User $customerUser, string $status): Payment
         'receipt_file_name' => 'gcash.jpg',
         'receipt_file_path' => $path,
         'submitted_at' => now()->subDay(),
-        'payment_method' => Payment::METHOD_GCASH,
+        'payment_method' => Payment::METHOD_QR_PH,
         'status' => $status,
         'verified_at' => $status === Payment::STATUS_VERIFIED ? now()->subDay() : null,
         'recorded_by' => $customerUser->id,
@@ -122,12 +120,12 @@ function bpPage($test): array
 test('the project page lists the bills after the contract and their payments', function () {
     $project = bpPage($this);
 
-    expect(collect($project['billings'])->pluck('type')->all())->toBe(['Down Payment', 'Final Payment', 'Additional Charge'])
-        ->and($project['billings'][2]['description'])->toBe('Extra lighting')
-        ->and($project['billings'][1]['amount'])->toEqual(87500)
-        ->and(collect($project['payments'])->pluck('type')->all())->toBe(['Down Payment', 'Final Payment'])
-        ->and($project['payments'][1]['billingId'])->toBe($this->balance->billing_id)
-        ->and($project['payments'][1]['status'])->toBe('For Verification');
+        expect(collect($project['billings'])->pluck('type')->all())->toBe(['Final Bill', 'Additional Charge'])
+        ->and($project['billings'][1]['description'])->toBe('Extra lighting')
+        ->and($project['billings'][0]['amount'])->toEqual(175000)
+        ->and(collect($project['payments'])->pluck('type')->all())->toBe(['Final Bill'])
+        ->and($project['payments'][0]['billingId'])->toBe($this->final->billing_id)
+        ->and($project['payments'][0]['status'])->toBe('For Verification');
 });
 
 test('verifying the balance payment marks the bill paid', function () {
@@ -136,7 +134,7 @@ test('verifying the balance payment marks the bill paid', function () {
         ->assertSessionHasNoErrors();
 
     expect($this->payment->refresh()->status)->toBe(Payment::STATUS_VERIFIED)
-        ->and($this->balance->refresh()->status)->toBe(Billing::STATUS_PAID)
+        ->and($this->final->refresh()->status)->toBe(Billing::STATUS_PAID)
         ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::FABRICATING);
 });
 
@@ -159,5 +157,5 @@ test('rejecting a bill payment needs remarks', function () {
         ->assertSessionHasNoErrors();
 
     expect($this->payment->refresh()->status)->toBe(Payment::STATUS_REJECTED)
-        ->and($this->balance->refresh()->status)->toBe(Billing::STATUS_ISSUED);
+        ->and($this->final->refresh()->status)->toBe(Billing::STATUS_ISSUED);
 });

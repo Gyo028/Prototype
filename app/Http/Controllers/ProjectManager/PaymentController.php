@@ -158,7 +158,7 @@ class PaymentController extends Controller
         $method = match ($payment->payment_method) {
             Payment::METHOD_CASH => 'Cash',
             Payment::METHOD_CHEQUE => 'Cheque no. '.$payment->payment_reference,
-            default => 'GCash (ref. '.$payment->payment_reference.')',
+            default => 'QR Ph (ref. '.$payment->payment_reference.')',
         };
         $bill = $billing->billing_type === Billing::TYPE_RESERVATION_FEE ? 'Reservation Fee' : ($billing->description ?: 'Project bill');
 

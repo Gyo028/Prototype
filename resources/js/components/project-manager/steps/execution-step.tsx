@@ -135,7 +135,7 @@ export default function ExecutionStep({ project, usingSample, managerName, onSav
             // Work orders (#33) are still sample data only, so the real page doesn't mention them yet.
             toast.success(
                 mode === 'reschedule'
-                    ? `${info.title} rescheduled.${usingSample ? ` Send the updated work order to ${draft[phaseKey].headName} below.` : ''}`
+                    ? `${info.title} rescheduled. The customer was notified.${usingSample ? ` Send the updated work order to ${draft[phaseKey].headName} below.` : ''}`
                     : `Schedule saved.${usingSample ? ` Send the work order to ${draft.fabrication.headName} below.` : ''}`,
             );
             setMode(null);

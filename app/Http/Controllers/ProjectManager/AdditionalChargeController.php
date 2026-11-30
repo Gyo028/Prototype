@@ -30,6 +30,9 @@ class AdditionalChargeController extends Controller
     /** Separates the details from the reason inside billings.description. */
     public const REASON_MARKER = ' — Reason: ';
 
+        /** Decided with the user (Nov 26): an additional charge is due 7 days after it is issued. */
+    public const DUE_DAYS = 7;
+
     public function store(Request $request, Project $project, Contracts $contracts): RedirectResponse
     {
         $data = $request->validate([
@@ -63,7 +66,7 @@ class AdditionalChargeController extends Controller
             'amount' => round((float) $data['amount'], 2),
             'billing_type' => Billing::TYPE_ADDITIONAL_CHARGE,
             'issued_at' => $now,
-            'due_date' => $now->copy()->addDays($contracts->downDueDays())->toDateString(),
+            'due_date' => $now->copy()->addDays(self::DUE_DAYS)->toDateString(),
             'status' => Billing::STATUS_ISSUED,
             'description' => self::combine($details, $reason),
         ]);

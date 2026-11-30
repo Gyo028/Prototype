@@ -11,6 +11,8 @@ use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
 use App\Models\User;
+use App\Mail\NoticeMail;
+use Illuminate\Support\Facades\Mail;
 use Database\Seeders\ServiceAssetSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -221,4 +223,16 @@ test('each head shows how many open schedules they have', function () {
     $heads = collect(exPage($this)['setUpHeads'])->keyBy('name');
     expect($heads['Mark Cruz']['activeAssignments'])->toBe(1)
         ->and($heads['Jun Cruz']['activeAssignments'])->toBe(1);
+});
+
+test('rescheduling emails the customer the new dates and the reason', function () {
+    Mail::fake();
+    exSave($this, exForm($this));
+    $move = ['headId' => $this->fabHead->employee_id, 'activity' => 'Build the stage backdrop and floral arch', 'startDate' => '2027-01-13', 'targetDate' => '2027-01-23'];
+
+    exReschedule($this, 'fabrication', $move + ['reason' => 'The supplier delivered late.'])->assertSessionHasNoErrors();
+
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === "Your project's Fabrication was rescheduled"
+        && $m->details['Reason'] === 'The supplier delivered late.'
+        && $m->details['New start date'] === 'Jan 13, 2027');
 });

@@ -59,6 +59,7 @@ export type ScheduleChange = {
 export type ExecutionSchedule = Record<PhaseKey, PhaseSchedule> & {
     savedBy: string;
     savedAt: string | null; // ISO date-time (not stored in the backend)
+    completionBlocked?: string | null; // why installation can't be marked done yet (the final bill is unpaid)
 };
 
 /* ---------- validation (acceptance criterion 2) ---------- */

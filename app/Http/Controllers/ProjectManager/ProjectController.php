@@ -367,15 +367,11 @@ class ProjectController extends Controller
      */
     private static function bills(Project $p): array
     {
-        $finals = 0;
-
         return $p->billings
             ->whereIn('billing_type', [Billing::TYPE_FINAL_BILLING, Billing::TYPE_ADDITIONAL_CHARGE])
             ->sortBy('billing_id')
-            ->map(function (Billing $b) use (&$finals) {
-                $type = $b->billing_type === Billing::TYPE_ADDITIONAL_CHARGE
-                    ? 'Additional Charge'
-                    : (++$finals === 1 ? 'Down Payment' : 'Final Payment');
+            ->map(function (Billing $b) {
+                $type = $b->billing_type === Billing::TYPE_ADDITIONAL_CHARGE ? 'Additional Charge' : 'Final Bill';
 
             // Additional charges keep the details and the reason together in description (backlog #29).
                 [$details, $reason] = $type === 'Additional Charge'
@@ -456,7 +452,7 @@ class ProjectController extends Controller
             'status' => self::PAYMENT_STATUSES[$pay->status] ?? $pay->status,
             'review' => $decided ? [
                 'remarks' => $pay->remarks,
-                'reviewedBy' => $pay->payment_method !== Payment::METHOD_GCASH ? ($pay->recordedBy?->name ?? 'Project Manager') : 'Project Manager', // cash / cheque: who recorded it
+                'reviewedBy' => $pay->payment_method !== Payment::METHOD_QR_PH ? ($pay->recordedBy?->name ?? 'Project Manager') : 'Project Manager', // cash / cheque: who recorded it
                 'reviewedAt' => $pay->verified_at?->toIso8601String(),
             ] : null,
         ];

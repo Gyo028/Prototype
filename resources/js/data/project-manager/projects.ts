@@ -231,10 +231,6 @@ export const isCancelled = (p: Project) => executionStatus(p) === 'Cancelled' ||
 
 const ocularRequired = (p: Project) => p.consultation?.ocularVisit.required ?? true;
 
-/** Fabrication can start once the contract is approved AND the down payment is paid (revision, Nov 19). */
-export const downPaymentPaid = (p: Project) =>
-    p.billings.some((b) => b.type === 'Down Payment' && billingStatus(b, p.payments) === 'Paid');
-
 /** Whether one piece of the planning work is finished. */
 export function isStepComplete(p: Project, key: PartKey): boolean {
     switch (key) {
@@ -318,7 +314,7 @@ const partsOf = (key: StepKey): readonly PartKey[] => STEPS.find((s) => s.key ==
 
 /**
  * Whether a whole wizard step is finished.
- * Contract: the contract is approved and the down payment is paid. The other bills are
+ * You can change it to "the contract is verified.
  * still collected inside the Contract step (completion and payment are tracked separately).
  */
 export function isWizardStepComplete(p: Project, key: StepKey): boolean {
@@ -331,7 +327,8 @@ export function isWizardStepComplete(p: Project, key: StepKey): boolean {
         if (index < stageIndex) return true;
         if (index > stageIndex) return false;
     }
-    if (key === 'contract') return isStepComplete(p, 'contract') && downPaymentPaid(p);
+    // Nov 30 (group's update): fabrication starts once the contract is verified; the final bill is paid before completion.
+    if (key === 'contract') return isStepComplete(p, 'contract');
     return partsOf(key).every((part) => isStepComplete(p, part));
 }
 

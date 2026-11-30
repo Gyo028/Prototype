@@ -2,6 +2,7 @@
 
 use App\Enums\Role;
 use App\Models\Contract;
+use App\Models\Billing;
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\EmployeePosition;
@@ -140,6 +141,15 @@ test('marking fabrication done needs photos, then opens installation and notifie
 
 test('marking installation done completes the project with the note as remarks', function () {
     psDone($this, 'fabrication');
+        // Nov 30 (group's update): the final bill is paid before the project can be completed.
+    $this->project->billings()->create([
+        'amount' => 175000,
+        'billing_type' => Billing::TYPE_FINAL_BILLING,
+        'issued_at' => now()->subDays(8),
+        'due_date' => now()->addMonths(3)->toDateString(),
+        'status' => Billing::STATUS_PAID,
+        'description' => 'Final bill (contract price minus the reservation fee)',
+    ]);
     psDone($this, 'installation')->assertSessionHasNoErrors();
 
     $project = $this->project->fresh();

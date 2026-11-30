@@ -125,6 +125,15 @@ export function PhaseCompletion({ project, usingSample, managerName, onSaved, ph
     // The work order goes out before the work is done, and a cancelled project takes no more updates.
     if (!phase.workOrder || executionStatus(project) !== null) return null;
 
+        // Nov 30 (group's update): the project is completed only after the customer's final bill is paid.
+    if (phaseKey === 'installation' && execution.completionBlocked) {
+        return (
+            <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-ink">
+                <b>Installation can't be marked as completed yet.</b> {execution.completionBlocked}
+            </p>
+        );
+    }
+
     const finish = () => {
         toast.success(
             phaseKey === 'fabrication'

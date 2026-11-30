@@ -6,6 +6,7 @@ use App\Mail\NoticeMail;
 use App\Models\Billing;
 use App\Models\ProjectSchedule;
 use App\Models\Project;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
@@ -179,6 +180,27 @@ class ProjectNotices
             greeting: 'Hi '.($project->serviceRequest?->customer?->full_name ?? 'there').',',
             lines: ['Your project was cancelled. Please see the remarks below.'],
             details: $details,
+        ));
+    }
+
+        /** Use Case Table 8 step 7 / Workflow 7: the customer is told when a phase is rescheduled. */
+    public static function phaseRescheduled(Project $project, string $phase, CarbonInterface $start, CarbonInterface $end, string $reason): void
+    {
+        $project->loadMissing('serviceRequest.customer');
+        $title = $phase === ProjectSchedule::TYPE_INSTALLATION ? 'Installation' : 'Fabrication';
+
+        self::toCustomer($project, new NoticeMail(
+            subjectLine: "{$title} rescheduled · {$project->project_code}",
+            heading: "Your project's {$title} was rescheduled",
+            greeting: 'Hi '.($project->serviceRequest?->customer?->full_name ?? 'there').',',
+            lines: ["The {$title} of your project has new dates. Please see the details below."],
+            details: [
+                'Project' => (string) $project->project_code,
+                'Phase' => $title,
+                'New start date' => $start->format('M j, Y'),
+                'New target date' => $end->format('M j, Y'),
+                'Reason' => $reason,
+            ],
         ));
     }
 }

@@ -151,8 +151,8 @@ test('approving verifies the contract and issues the down payment and balance', 
         ->and($this->contract->checklist)->toBe(Contracts::CHECKLIST)
         ->and($this->contract->executed_contract_path)->not->toBeNull()
         ->and($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->pluck('amount')->map(fn ($a) => (float) $a)->all())
-        ->toBe([87500.0, 87500.0]) // (₱200,000 − ₱25,000) split 50 / 50
-        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::CONTRACT); // fabrication waits for the down payment
+        ->toBe([175000.0]) // Nov 30: one final bill (₱200,000 − ₱25,000)
+        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::FABRICATING); // work starts when the contract is verified
 
     $page = pmCtPage($this)['contract'];
     expect($page['status'])->toBe('Approved')

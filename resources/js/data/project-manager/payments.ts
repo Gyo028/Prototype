@@ -10,9 +10,9 @@
  * (what the system issued after the contract). Both live on the Project type in projects.ts.
  */
 
-export type PaymentType = 'Reservation Fee' | 'Down Payment' | 'Final Payment' | 'Additional Charge';
+export type PaymentType = 'Reservation Fee' | 'Final Bill' | 'Down Payment' | 'Final Payment' | 'Additional Charge';
 export type BillingType = Exclude<PaymentType, 'Reservation Fee'>;
-export type PaymentMethod = 'GCash' | 'Maya' | 'Bank Transfer' | 'Cash' | 'Cheque';
+export type PaymentMethod = 'QR Ph' | 'GCash' | 'Maya' | 'Bank Transfer' | 'Cash' | 'Cheque';
 
 /** Paid in person: recorded by the Project Manager and saved as verified right away (backlog #28). */
 export const RECORDED_METHODS = ['Cash', 'Cheque'] as const;
