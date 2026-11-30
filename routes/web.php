@@ -33,6 +33,7 @@ use App\Http\Controllers\ProjectExpenseRecordController;
 use App\Http\Controllers\ProjectManager\ServiceRequestController as PmServiceRequestController;
 use App\Http\Controllers\ProjectManager\ProjectController as PmProjectController;
 use App\Http\Controllers\ProjectManager\ProjectStatusController as PmProjectStatusController;
+use App\Http\Controllers\Owner\DesignProposalController as OwnerDesignProposalController;
 use App\Http\Controllers\ProjectManager\ConsultationController as PmConsultationController;
 use App\Http\Controllers\ProjectManager\PaymentController as PmPaymentController;
 use App\Http\Controllers\ProjectManager\SiteAssessmentController as PmSiteAssessmentController;
@@ -238,6 +239,12 @@ Route::middleware(['auth', 'verified', 'role:owner'])
     ->name('owner.')
     ->group(function () {
         Route::inertia('/', 'owner/dashboard')->name('dashboard');
+                // Owner review of the design proposal (leader, Nov 30: PM → Owner → customer)
+        Route::get('design-proposals', [OwnerDesignProposalController::class, 'index'])->name('design-proposals.index');
+        Route::get('design-proposals/{project}', [OwnerDesignProposalController::class, 'show'])->name('design-proposals.show');
+        Route::patch('design-proposals/{project}/approve', [OwnerDesignProposalController::class, 'approve'])->name('design-proposals.approve');
+        Route::patch('design-proposals/{project}/return', [OwnerDesignProposalController::class, 'returnForRevision'])->name('design-proposals.return');
+        Route::get('design-proposals/{project}/files/{file}', [OwnerDesignProposalController::class, 'file'])->name('design-proposals.file');
     });
 
 Route::middleware(['auth', 'verified', 'role:bookkeeper'])

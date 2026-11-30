@@ -49,7 +49,10 @@ export const designSpecialistNav: NavGroup[] = [
 export const ownerNav: NavGroup[] = [
     {
         label: 'Main',
-        items: [{ title: 'Dashboard', href: '/owner' }],
+        items: [
+            { title: 'Dashboard', href: '/owner' },
+            { title: 'Design Proposals', href: '/owner/design-proposals' },
+        ],
     },
     {
         label: 'Management',

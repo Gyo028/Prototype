@@ -118,7 +118,7 @@ class ProjectNotices
     }
 
     /** #24: the Project Manager returned the design proposal for revision (a new revision cycle). */
-    public static function revisionRequested(Project $project, string $remarks): void
+    public static function revisionRequested(Project $project, string $remarks, string $by = 'The Project Manager'): void
     {
         $project->loadMissing('designSpecialist.user');
         $designer = $project->designSpecialist;
@@ -127,7 +127,7 @@ class ProjectNotices
             subjectLine: "Design revision requested · {$project->project_code}",
             heading: 'A new revision cycle has begun',
             greeting: 'Hi '.($designer?->full_name ?? 'Design Specialist').',',
-            lines: ['The Project Manager returned your design proposal for revision. Please revise and resubmit it.'],
+            lines: ["{$by} returned your design proposal for revision. Please revise and resubmit it."],
             details: ['Project' => (string) $project->project_code, 'Revision remarks' => $remarks],
         ));
     }
