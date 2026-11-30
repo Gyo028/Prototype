@@ -142,6 +142,24 @@ test('a customer without a contact number is sent to My Profile and cannot submi
     expect(ServiceRequest::count())->toBe(0);
 });
 
+test('after sending, the form gets the new request for the "Request submitted" pop-up, once', function () {
+    $this->actingAs($this->user)
+        ->post(route('customer.new-request.store'), srStandard(['eventDate' => now()->addMonths(2)->toDateString()]))
+        ->assertRedirect(route('customer.new-request'))
+        ->assertSessionHas('submittedRequest');
+
+    $request = ServiceRequest::firstOrFail();
+
+    $this->actingAs($this->user)->get(route('customer.new-request'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('submittedRequest.id', $request->service_request_id)
+            ->where('submittedRequest.code', $request->request_code));
+
+    // Flashed: opening the form again later shows no pop-up.
+    $this->actingAs($this->user)->get(route('customer.new-request'))
+        ->assertInertia(fn (Assert $page) => $page->where('submittedRequest', null));
+});
+
 /* ---------------- Standard Event Styling ---------------- */
 
 test('a standard request is saved with the styling fee, the services and their prices', function () {

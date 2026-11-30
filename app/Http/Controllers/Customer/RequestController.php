@@ -66,6 +66,24 @@ class RequestController extends Controller
         ]);
     }
 
+    /**
+     * The full request on its own page ("View full request" on Project Details):
+     * everything that was submitted, read-only, with a print button.
+     */
+    public function summary(Request $request, ServiceRequest $serviceRequest): Response
+    {
+        self::ensureOwned($request, $serviceRequest);
+
+        $r = $serviceRequest;
+        $r->loadMissing(['preliminaryLayout.theme', 'preliminaryLayout.items.asset']);
+
+        return Inertia::render('customer/request-summary', [
+            'request' => $this->requestData($r),
+            'layout' => $this->layoutOf($r),
+            'isProject' => $r->project()->exists(),
+        ]);
+    }
+
     /** What the customer submitted: the event, venue, budget, services and files. @return array<string, mixed> */
     private function requestData(ServiceRequest $r): array
     {

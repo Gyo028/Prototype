@@ -382,7 +382,9 @@ test('verifying creates the final bill and starts the work', function () {
 
     // …while the project page's band says where the work is, and the bill has its own bar under the header.
     // Now on Fabrication: the contract step's details are deferred (opened from the timeline).
-    ctPage($this)->assertInertia(fn (Assert $page) => $page
+    // A plain GET (not ctPage, which already fetches the deferred props too), so
+    // loadDeferredProps can check that the contract arrives in the second request.
+    $this->actingAs($this->user)->get("/customer/projects/{$this->project->project_id}")->assertInertia(fn (Assert $page) => $page
         ->where('currentStep', 'fabrication')
         ->where('nextAction.title', 'Nothing needed from you')
         ->where('nextAction.actionNeeded', false)

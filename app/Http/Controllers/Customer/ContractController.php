@@ -8,6 +8,7 @@ use App\Http\Requests\Customer\ContractUploadRequest;
 use App\Models\Contract;
 use App\Models\Project;
 use App\Services\Contracts;
+use App\Services\StaffNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -19,10 +20,14 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * The customer reads the contract PDF, then signs it electronically or uploads
  * a signed copy. After the Project Manager verifies it, work starts and the final
  * bill is paid on Billing & Payments, any time before the project is completed.
+ * Signing or uploading emails the Project Manager to verify it (StaffNotifier).
  */
 class ContractController extends Controller
 {
-    public function __construct(private Contracts $contracts) {}
+    public function __construct(
+        private Contracts $contracts,
+        private StaffNotifier $notifier,
+    ) {}
 
     public function sign(ContractSignRequest $request, Project $project): RedirectResponse
     {
@@ -36,6 +41,7 @@ class ContractController extends Controller
 
         // The name under the signature is the customer's name on their account.
         $this->contracts->signElectronically($contract, $request->strokes(), $project->serviceRequest->customer->full_name);
+        $this->notifier->contractSigned($project, $contract);
 
         return back();
     }
@@ -51,6 +57,7 @@ class ContractController extends Controller
         }
 
         $this->contracts->upload($contract, $request->file('file'));
+        $this->notifier->contractSigned($project, $contract);
 
         return back();
     }

@@ -4,7 +4,6 @@ import {
     ArrowLeft,
     ArrowRight,
     Banknote,
-    CalendarDays,
     Clock,
     Download,
     ExternalLink,
@@ -13,12 +12,10 @@ import {
     FileText,
     Hammer,
     Info,
-    LayoutTemplate,
     Lock,
     MapPin,
     MessagesSquare,
     Palette,
-    Paperclip,
     Receipt,
     Wrench,
     XCircle,
@@ -26,7 +23,7 @@ import {
 import { useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import LayoutPreview from '@/components/customer/layout-preview';
-import { budgetLabel, formatDate, formatTime, formatWhen, peso, statusText, statusTone } from '@/components/customer/project-types';
+import { formatDate, formatTime, formatWhen, peso, statusText, statusTone } from '@/components/customer/project-types';
 import type {
     ProjectRecordData,
     ProjectStatusInfo,
@@ -49,9 +46,11 @@ import { Skeleton } from '@/components/ui/skeleton';
  *  - Header: code, title, submitted date and status, with "Project progress"
  *    once approved; beside it a band ("at a glance", or the review status
  *    before approval).
- *  - Your request: one row each (Event · Venue and budget · Layout and
- *    quotation; custom: Project · Venue and budget · Reference files), each
- *    with three key facts. "Details" opens everything else in a pop-up.
+ *  - Your request: one row with three key facts (date and time, venue and
+ *    guests, initial total; custom: dates, venue, files). "View full request"
+ *    opens everything that was submitted on its own page (request-summary).
+ *    LayoutAndQuotation, RequestFiles and the other pieces it uses are
+ *    exported from here.
  *  - Project record (once approved): the finished, approved and in-progress
  *    steps and bills from App\Services\ProjectRecord, in the same rows.
  *    Steps that haven't started aren't listed; the note under the rows says
@@ -83,7 +82,7 @@ function assetUnit(item: LayoutItem) {
 }
 
 /** Days from the first to the last day, counting both. */
-function spanDays(start: string, end: string) {
+export function spanDays(start: string, end: string) {
     const [ys, ms, ds] = start.split('-').map(Number);
     const [ye, me, de] = end.split('-').map(Number);
     return Math.round((Date.UTC(ye, me - 1, de) - Date.UTC(ys, ms - 1, ds)) / 86_400_000) + 1;
@@ -152,7 +151,7 @@ export default function RequestDetails({ request: r, layout, project, record }: 
 
                 <SectionHead title="Your request" aside={`Sent ${formatDate(r.requestDate)}`} first />
                 <div className="px-4 pb-2 sm:px-5 lg:px-6">
-                    {custom ? <CustomRequestRows request={r} /> : <StandardRequestRows request={r} layout={layout} />}
+                    <RequestRow request={r} layout={layout} />
                 </div>
 
                 {/* The record reads every step and bill, so it comes right after the page (skeleton until then). */}
@@ -222,73 +221,63 @@ function HeaderBand({ request: r, isProject }: { request: RequestDetail; isProje
     );
 }
 
-/* ---------------- Your request: Standard Event Styling ---------------- */
+/* ---------------- Your request: one row ---------------- */
 
-function StandardRequestRows({ request: r, layout }: { request: RequestDetail; layout: RequestLayout | null }) {
+/** What was submitted, in one row; "View full request" opens everything on its own page. */
+function RequestRow({ request: r, layout }: { request: RequestDetail; layout: RequestLayout | null }) {
+    const href = `/customer/requests/${r.id}/summary`;
+
+    if (r.requestType === 'custom') {
+        const days = spanDays(r.startDate, r.endDate);
+
+        return (
+            <InfoRow
+                icon={FileText}
+                tone="request"
+                label="Custom project"
+                facts={[
+                    { label: days === 1 ? 'Date' : `Dates · ${days} days`, value: formatWhen(r) },
+                    { label: 'Venue or mall', value: r.venue },
+                    { label: 'Reference files', value: String(r.files.length) },
+                ]}
+                href={href}
+                linkLabel="View full request"
+            />
+        );
+    }
+
     const time = r.startTime && r.endTime ? ` · ${formatTime(r.startTime)} – ${formatTime(r.endTime)}` : '';
-    const total = layout?.total ?? r.servicesTotal;
-    const itemCount = r.services.length + (layout?.items.length ?? 0);
 
     return (
-        <>
-            <InfoRow
-                icon={CalendarDays}
-                tone="request"
-                label="Event"
-                facts={[
-                    { label: 'Type', value: r.eventType ?? '—' },
-                    { label: 'Date and time', value: formatDate(r.startDate) + time },
-                    { label: 'Guests', value: r.guests === null ? '—' : String(r.guests) },
-                ]}
-                dialogTitle="Event"
-                dialogDescription="What you told us about your event."
-            >
-                <Block title={null}>
-                    <Pairs
-                        rows={[
-                            ['Event type', r.eventType ?? '—'],
-                            ['Date', formatDate(r.startDate)],
-                            ...(r.startTime && r.endTime ? ([['Time', `${formatTime(r.startTime)} – ${formatTime(r.endTime)}`]] as [string, string][]) : []),
-                            ['Guests', r.guests === null ? '—' : String(r.guests)],
-                        ]}
-                    />
-                </Block>
-                <Block title="Description">
-                    <Description text={r.description} />
-                </Block>
-                <Block title={`Reference files (${r.files.length})`}>
-                    <RequestFiles files={r.files} />
-                </Block>
-            </InfoRow>
-
-            <VenueRow request={r} />
-
-            <InfoRow
-                icon={LayoutTemplate}
-                tone="request"
-                label="Layout and quotation"
-                facts={[
-                    { label: 'Theme', value: layout?.theme?.name ?? 'None chosen' },
-                    { label: 'Initial total', value: peso(total) },
-                    { label: 'Items', value: String(itemCount) },
-                ]}
-                dialogTitle="Initial layout and quotation"
-                dialogDescription={`Prices as of ${formatDate(r.requestDate)}, the day you sent the request.`}
-                wide
-            >
-                <LayoutAndQuotation request={r} layout={layout} />
-            </InfoRow>
-        </>
+        <InfoRow
+            icon={FileText}
+            tone="request"
+            label={r.eventType ?? 'Event'}
+            facts={[
+                { label: 'Date and time', value: formatDate(r.startDate) + time },
+                { label: 'Venue · guests', value: r.guests === null ? r.venue : `${r.venue} · ${r.guests} guests` },
+                { label: 'Initial total', value: peso(layout?.total ?? r.servicesTotal) },
+            ]}
+            href={href}
+            linkLabel="View full request"
+        />
     );
 }
 
-/** The layout pop-up: the "initial only" notice, the canvas, the theme and assets, then the full list. */
-function LayoutAndQuotation({ request: r, layout }: { request: RequestDetail; layout: RequestLayout | null }) {
+/**
+ * The initial layout and quotation (full request page): the reminder, then the
+ * layout and a short quotation side by side (stacked on phones). The full item
+ * list opens in a pop-up.
+ */
+export function LayoutAndQuotation({ request: r, layout }: { request: RequestDetail; layout: RequestLayout | null }) {
+    const [open, setOpen] = useState(false);
     const items = layout?.items ?? [];
     const toBePriced = layout?.toBePriced ?? 0;
     const total = layout?.total ?? r.servicesTotal;
     const t = layout?.theme ?? null;
     const others = items.filter((it) => it.isCustom);
+    const servicesTotal = r.services.reduce((sum, s) => sum + s.subtotal, 0);
+    const assetsTotal = items.reduce((sum, it) => sum + (it.subtotal ?? 0), 0);
 
     const previewItems = [
         // The Event Styling fee is the whole job, not a spot in the room.
@@ -298,181 +287,163 @@ function LayoutAndQuotation({ request: r, layout }: { request: RequestDetail; la
         ...items.map((it) => ({ key: `item-${it.id}`, name: it.name, category: it.category, kind: 'asset' as const })),
     ];
 
+    const fullList = (
+        <ItemTable
+            groups={[
+                {
+                    label: 'Services',
+                    items: r.services.map((s, i) => ({
+                        key: `s-${i}`,
+                        name: s.name,
+                        note: `${peso(s.unitPrice)}${s.unit ? ` / ${s.unit}` : ''}`,
+                        qty: s.unit ? `${s.quantity} ${s.unit}` : String(s.quantity),
+                        amount: peso(s.subtotal),
+                    })),
+                },
+                {
+                    label: 'Design assets',
+                    items: items.map((it) => ({
+                        key: `a-${it.id}`,
+                        name: it.name,
+                        note: it.isCustom ? (it.description ?? 'Other item') : assetUnit(it),
+                        qty: String(it.quantity),
+                        amount: it.subtotal === null ? 'To be priced' : peso(it.subtotal),
+                    })),
+                },
+            ]}
+            total={{
+                label: 'Initial total',
+                value: peso(total),
+                note: toBePriced > 0 ? `Plus ${toBePriced} ${toBePriced === 1 ? 'item' : 'items'} to be priced` : null,
+            }}
+        />
+    );
+
     return (
         <>
             <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                 <p>
-                    <span className="font-bold">Initial estimate only.</span> Your final design and quotation come with the design proposal.
+                    <span className="font-bold">Initial estimate only.</span> The layout is a preview for viewing, not the final design, and the
+                    prices may change. Your final design and quotation come with the design proposal.
                 </p>
             </div>
 
-            {layout ? (
-                <div className="flex h-56 flex-col sm:h-64">
-                    <LayoutPreview themeName={t?.name ?? null} items={previewItems} expandable />
-                </div>
-            ) : (
-                <p className="rounded-lg border border-dashed border-black/15 p-4 text-center text-sm text-ink-soft">No layout was saved with this request.</p>
-            )}
-
-            {layout && (
-                <Block title="Theme and layout assets">
-                    <p className="text-sm text-ink">
-                        {t ? (
-                            <>
-                                <span className="font-semibold">{t.name}</span>
-                                <span className="text-ink-soft">
-                                    {' '}
-                                    · {t.venue.charAt(0).toUpperCase() + t.venue.slice(1)} · {t.style} ·{' '}
-                                    {t.minGuests ? `${t.minGuests}–${t.maxGuests}` : `up to ${t.maxGuests}`} guests
-                                </span>
-                            </>
+            {/* Side by side whenever this section itself is wide enough (a container query, not the
+                screen width: with the sidebar or browser zoom, the screen can be "wide" while the page is not). */}
+            <div className="@container">
+                <div className="grid gap-5 @2xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+                    {/* Left: the layout, then its theme and assets. */}
+                    <div className="grid min-w-0 content-start gap-3">
+                        {layout ? (
+                            <div className="flex h-56 flex-col @2xl:h-80">
+                                <LayoutPreview themeName={t?.name ?? null} items={previewItems} expandable />
+                            </div>
                         ) : (
-                            <span className="text-ink-soft">No theme was chosen. Our team will suggest one.</span>
+                            <p className="rounded-lg border border-dashed border-black/15 p-4 text-center text-sm text-ink-soft">
+                                No layout was saved with this request.
+                            </p>
                         )}
-                    </p>
-                    {items.length > 0 && (
-                        <ul className="mt-2 flex flex-wrap gap-1.5">
-                            {items.map((it) => (
-                                <li key={it.id} className="rounded-full bg-cream px-2.5 py-0.5 text-xs font-semibold text-gold-dark">
-                                    {it.name}
-                                    {it.isDefault && <span className="font-normal text-ink-soft"> · default</span>}
-                                    {it.isCustom && <span className="font-normal text-ink-soft"> · other</span>}
-                                </li>
-                            ))}
-                        </ul>
+
+                        {layout && (
+                            <div>
+                                <p className="text-sm text-ink">
+                                    {t ? (
+                                        <>
+                                            <span className="font-semibold">{t.name}</span>
+                                            <span className="text-ink-soft">
+                                                {' '}
+                                                · {t.venue.charAt(0).toUpperCase() + t.venue.slice(1)} · {t.style} ·{' '}
+                                                {t.minGuests ? `${t.minGuests}–${t.maxGuests}` : `up to ${t.maxGuests}`} guests
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <span className="text-ink-soft">No theme was chosen. Our team will suggest one.</span>
+                                    )}
+                                </p>
+                                {items.length > 0 && (
+                                    <ul className="mt-2 flex flex-wrap gap-1.5">
+                                        {items.map((it) => (
+                                            <li key={it.id} className="rounded-full bg-cream px-2.5 py-0.5 text-xs font-semibold text-gold-dark">
+                                                {it.name}
+                                                {it.isDefault && <span className="font-normal text-ink-soft"> · default</span>}
+                                                {it.isCustom && <span className="font-normal text-ink-soft"> · other</span>}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                                {others.length > 0 && (
+                                    <ul className="mt-2 space-y-0.5 text-xs text-ink-soft">
+                                        {others.map((it) => (
+                                            <li key={it.id}>
+                                                <span className="font-semibold text-ink">{it.name}</span> ({it.category}): {it.description}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Right: the quotation in short; the full list in a pop-up. */}
+                    <div className="flex min-w-0 flex-col rounded-xl border border-black/10 p-4">
+                        <h3 className="text-xs font-bold tracking-wide text-ink-soft uppercase">Initial quotation</h3>
+                        <dl className="mt-3 grid gap-2 text-sm">
+                            <div className="flex justify-between gap-3">
+                                <dt className="text-ink-soft">
+                                    Services <span className="text-xs">({r.services.length})</span>
+                                </dt>
+                                <dd className="font-semibold text-ink">{peso(servicesTotal)}</dd>
+                            </div>
+                            <div className="flex justify-between gap-3">
+                                <dt className="text-ink-soft">
+                                    Design assets <span className="text-xs">({items.length})</span>
+                                </dt>
+                                <dd className="font-semibold text-ink">{peso(assetsTotal)}</dd>
+                            </div>
+                            {toBePriced > 0 && (
+                                <div className="flex justify-between gap-3">
+                                    <dt className="text-ink-soft">Other items</dt>
+                                    <dd className="text-ink-soft">{toBePriced} to be priced</dd>
+                                </div>
+                            )}
+                            <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-black/10 pt-3">
+                                <dt className="font-bold text-ink">Initial total</dt>
+                                <dd className="text-xl font-bold text-ink">{peso(total)}</dd>
+                            </div>
+                        </dl>
+                        <p className="mt-2 text-xs text-ink-soft">Prices as of {formatDate(r.requestDate)}, the day you sent the request.</p>
+                        <button
+                            type="button"
+                            onClick={() => setOpen(true)}
+                            className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-gold px-3 py-2 text-sm font-bold text-gold-dark hover:bg-gold/5 @2xl:mt-auto"
+                        >
+                            <Receipt className="size-4" /> View full quotation
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogContent
+                    className={cx(
+                        'flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl',
+                        // Phones: a full-screen sheet, like the Details pop-ups.
+                        'max-sm:inset-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-screen max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:data-[state=closed]:zoom-out-100 max-sm:data-[state=open]:zoom-in-100',
                     )}
-                    {others.length > 0 && (
-                        <ul className="mt-2 space-y-0.5 text-xs text-ink-soft">
-                            {others.map((it) => (
-                                <li key={it.id}>
-                                    <span className="font-semibold text-ink">{it.name}</span> ({it.category}): {it.description}
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </Block>
-            )}
-
-            <Block title="Initial quotation">
-                <ItemTable
-                    groups={[
-                        {
-                            label: 'Services',
-                            items: r.services.map((s, i) => ({
-                                key: `s-${i}`,
-                                name: s.name,
-                                note: `${peso(s.unitPrice)}${s.unit ? ` / ${s.unit}` : ''}`,
-                                qty: s.unit ? `${s.quantity} ${s.unit}` : String(s.quantity),
-                                amount: peso(s.subtotal),
-                            })),
-                        },
-                        {
-                            label: 'Design assets',
-                            items: items.map((it) => ({
-                                key: `a-${it.id}`,
-                                name: it.name,
-                                note: it.isCustom ? (it.description ?? 'Other item') : assetUnit(it),
-                                qty: String(it.quantity),
-                                amount: it.subtotal === null ? 'To be priced' : peso(it.subtotal),
-                            })),
-                        },
-                    ]}
-                    total={{
-                        label: 'Total',
-                        value: peso(total),
-                        note: toBePriced > 0 ? `Plus ${toBePriced} ${toBePriced === 1 ? 'item' : 'items'} to be priced` : null,
-                    }}
-                />
-            </Block>
+                >
+                    <DialogHeader className="shrink-0 border-b border-black/10 px-4 py-4 pr-12 text-left sm:px-6">
+                        <DialogTitle>Initial quotation</DialogTitle>
+                        <DialogDescription>
+                            Prices as of {formatDate(r.requestDate)}. An estimate only: your final quotation comes with the design proposal.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5">
+                        {fullList}
+                    </div>
+                </DialogContent>
+            </Dialog>
         </>
-    );
-}
-
-/* ---------------- Your request: Custom Project ---------------- */
-
-function CustomRequestRows({ request: r }: { request: RequestDetail }) {
-    const days = spanDays(r.startDate, r.endDate);
-    const images = r.files.filter((f) => f.isImage).length;
-
-    return (
-        <>
-            <InfoRow
-                icon={CalendarDays}
-                tone="request"
-                label="Project"
-                facts={[
-                    { label: 'Title', value: r.projectTitle ?? '—' },
-                    { label: 'Dates', value: formatWhen(r) },
-                    { label: 'Length', value: `${days} ${days === 1 ? 'day' : 'days'}` },
-                ]}
-                dialogTitle="Project"
-                dialogDescription="What you told us about your project."
-            >
-                <Block title={null}>
-                    <Pairs
-                        rows={[
-                            ['Project title', r.projectTitle ?? '—'],
-                            ['Project dates', formatWhen(r)],
-                            ['Length', `${days} ${days === 1 ? 'day' : 'days'}`],
-                        ]}
-                    />
-                </Block>
-                <Block title="Description">
-                    <Description text={r.description} />
-                </Block>
-            </InfoRow>
-
-            <VenueRow request={r} />
-
-            <InfoRow
-                icon={Paperclip}
-                tone="request"
-                label="Reference files"
-                facts={[
-                    { label: 'Files', value: String(r.files.length) },
-                    { label: 'Images', value: String(images) },
-                    { label: 'Quotation', value: 'With the proposal' },
-                ]}
-                dialogTitle="Reference files"
-                dialogDescription="The files you sent with your request. Your quotation comes with the design proposal."
-                wide
-            >
-                <RequestFiles files={r.files} />
-            </InfoRow>
-        </>
-    );
-}
-
-function VenueRow({ request: r }: { request: RequestDetail }) {
-    const custom = r.requestType === 'custom';
-
-    return (
-        <InfoRow
-            icon={MapPin}
-            tone="request"
-            label="Venue and budget"
-            facts={[
-                { label: custom ? 'Venue or mall' : 'Venue', value: r.venue },
-                { label: r.exactBudget ? 'Budget' : 'Budget range', value: budgetLabel(r.budgetMin, r.budgetMax) },
-                { label: 'Reservation fee', value: peso(r.reservationFee) },
-            ]}
-            dialogTitle="Venue and budget"
-        >
-            <Block title={null}>
-                <Pairs
-                    rows={[
-                        [custom ? 'Venue or mall location' : 'Venue', r.venue],
-                        [r.exactBudget ? 'Budget' : 'Budget range', budgetLabel(r.budgetMin, r.budgetMax)],
-                        ['Reservation fee', peso(r.reservationFee)],
-                    ]}
-                />
-            </Block>
-            <p className="text-xs text-ink-soft">
-                The reservation fee is 10% of {r.reservationFeeBasis}, billed after your consultation once you decide to proceed. It reserves your date
-                and is deducted from your final bill.
-            </p>
-        </InfoRow>
     );
 }
 
@@ -561,21 +532,30 @@ function InfoRow({
     dialogTitle,
     dialogDescription,
     wide = false,
+    href,
+    linkLabel,
     children,
 }: {
     icon: ComponentType<{ className?: string }>;
     tone: keyof typeof ICON_TONES;
     label: string;
     facts: Fact[];
-    dialogTitle: string;
+    dialogTitle?: string;
     dialogDescription?: string;
     /** A wider pop-up (tables, the layout). */
     wide?: boolean;
-    children: ReactNode;
+    /** A page to open instead of a pop-up (e.g. the full request), with its link text. */
+    href?: string;
+    linkLabel?: string;
+    children?: ReactNode;
 }) {
     const [open, setOpen] = useState(false);
 
-    const details = (
+    const details = href ? (
+        <Link href={href} className="inline-flex items-center gap-1 text-sm font-bold whitespace-nowrap text-gold-dark hover:underline">
+            {linkLabel ?? 'Open'} <ArrowRight className="size-4" />
+        </Link>
+    ) : (
         <button type="button" onClick={() => setOpen(true)} className="text-sm font-bold whitespace-nowrap text-gold-dark hover:underline">
             Details
         </button>
@@ -623,27 +603,32 @@ function InfoRow({
                 <div className="hidden text-right md:block">{details}</div>
             </div>
 
-            <Dialog open={open} onOpenChange={setOpen}>
-                <DialogContent
-                    className={cx(
-                        'flex max-h-[90vh] flex-col gap-0 p-0',
-                        wide ? 'sm:max-w-2xl' : 'sm:max-w-lg',
-                        // Phones: a full-screen sheet.
-                        'max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0',
-                    )}
-                >
-                    <DialogHeader className="border-b border-black/10 px-4 py-4 pr-12 text-left sm:px-6">
-                        <DialogTitle className="flex items-center gap-2.5">
-                            <span className={cx('inline-flex size-7 shrink-0 items-center justify-center rounded-lg', ICON_TONES[tone])}>
-                                <Icon className="size-4" />
-                            </span>
-                            {dialogTitle}
-                        </DialogTitle>
-                        {dialogDescription && <DialogDescription>{dialogDescription}</DialogDescription>}
-                    </DialogHeader>
-                    <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">{children}</div>
-                </DialogContent>
-            </Dialog>
+            {!href && (
+                <Dialog open={open} onOpenChange={setOpen}>
+                    <DialogContent
+                        className={cx(
+                            'flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0',
+                            wide ? 'sm:max-w-2xl' : 'sm:max-w-lg',
+                            // Phones: a full-screen sheet (no zoom-in from the centre, no side gaps).
+                            'max-sm:inset-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-screen max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:data-[state=closed]:zoom-out-100 max-sm:data-[state=open]:zoom-in-100',
+                        )}
+                    >
+                        <DialogHeader className="shrink-0 border-b border-black/10 px-4 py-4 pr-12 text-left sm:px-6">
+                            <DialogTitle className="flex min-w-0 items-center gap-2.5 leading-snug">
+                                <span className={cx('inline-flex size-7 shrink-0 items-center justify-center rounded-lg', ICON_TONES[tone])}>
+                                    <Icon className="size-4" />
+                                </span>
+                                {dialogTitle}
+                            </DialogTitle>
+                            {dialogDescription && <DialogDescription>{dialogDescription}</DialogDescription>}
+                        </DialogHeader>
+                        {/* grid-cols-1: an auto column would grow to the widest child (a table) and push past the screen. */}
+                        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5">
+                            {children}
+                        </div>
+                    </DialogContent>
+                </Dialog>
+            )}
         </div>
     );
 }
@@ -673,7 +658,7 @@ function SectionHead({ title, aside, first = false }: { title: string; aside: st
 }
 
 /** A titled part of a pop-up. */
-function Block({ title, children }: { title: string | null; children: ReactNode }) {
+export function Block({ title, children }: { title: string | null; children: ReactNode }) {
     return (
         <div className="min-w-0">
             {title && <h3 className="mb-2 text-xs font-bold tracking-wide text-ink-soft uppercase">{title}</h3>}
@@ -683,9 +668,15 @@ function Block({ title, children }: { title: string | null; children: ReactNode 
 }
 
 /** Label/value pairs, two columns (one on phones). */
-function Pairs({ rows }: { rows: [string, string][] }) {
+export function Pairs({ rows, columns = 2 }: { rows: [string, string][]; columns?: 2 | 3 | 4 }) {
     return (
-        <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+        <dl
+            className={cx(
+                'grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2',
+                columns === 3 && 'lg:grid-cols-3',
+                columns === 4 && 'lg:grid-cols-4',
+            )}
+        >
             {rows.map(([label, value], i) => (
                 <div key={`${label}-${i}`} className="min-w-0">
                     <dt className="text-xs text-ink-soft">{label}</dt>
@@ -706,12 +697,12 @@ function ItemTable({
     total: { label: string; value: string; note: string | null };
 }) {
     return (
-        <table className="w-full text-left text-sm">
+        <table className="w-full table-fixed text-left text-sm">
             <thead className="text-xs text-ink-soft uppercase">
                 <tr>
                     <th className="py-2 pr-3 font-semibold">Item</th>
-                    <th className="py-2 pr-3 font-semibold">Qty</th>
-                    <th className="py-2 text-right font-semibold">Subtotal</th>
+                    <th className="hidden w-24 py-2 pr-3 font-semibold sm:table-cell">Qty</th>
+                    <th className="w-28 py-2 text-right font-semibold">Subtotal</th>
                 </tr>
             </thead>
             {groups
@@ -727,11 +718,13 @@ function ItemTable({
                         )}
                         {g.items.map((it) => (
                             <tr key={it.key} className="border-t border-black/10 align-top">
-                                <td className="py-2 pr-3">
+                                <td className="py-2 pr-3 break-words">
                                     <div className="font-semibold text-ink">{it.name}</div>
                                     {it.note && <div className="text-xs text-ink-soft">{it.note}</div>}
+                                    {/* Phones: the quantity under the name instead of its own column. */}
+                                    <div className="text-xs text-ink-soft sm:hidden">Qty {it.qty}</div>
                                 </td>
-                                <td className="py-2 pr-3 whitespace-nowrap text-ink">{it.qty}</td>
+                                <td className="hidden py-2 pr-3 break-words text-ink sm:table-cell">{it.qty}</td>
                                 <td className="py-2 text-right font-semibold whitespace-nowrap text-ink">{it.amount}</td>
                             </tr>
                         ))}
@@ -739,7 +732,12 @@ function ItemTable({
                 ))}
             <tfoot>
                 <tr className="border-t-2 border-black/15">
-                    <td colSpan={2} className="py-3 pr-3 font-bold text-ink">
+                    <td colSpan={2} className="py-3 pr-3 font-bold text-ink max-sm:hidden">
+                        {total.label}
+                        {total.note && <span className="block text-xs font-normal text-ink-soft">{total.note}</span>}
+                    </td>
+                    {/* Phones: the Qty column is hidden, so the total's label spans one column. */}
+                    <td className="py-3 pr-3 font-bold text-ink sm:hidden">
                         {total.label}
                         {total.note && <span className="block text-xs font-normal text-ink-soft">{total.note}</span>}
                     </td>
@@ -751,7 +749,7 @@ function ItemTable({
 }
 
 /** The request's own files: images as thumbnails, other files as tiles; each with View and Download. */
-function RequestFiles({ files }: { files: RequestDetail['files'] }) {
+export function RequestFiles({ files }: { files: RequestDetail['files'] }) {
     if (files.length === 0) return <p className="text-sm text-ink-soft">No files were attached.</p>;
 
     return (
@@ -838,7 +836,7 @@ function FileList({ files }: { files: RecordFile[] }) {
     );
 }
 
-function Description({ text }: { text: string | null }) {
+export function Description({ text }: { text: string | null }) {
     return (
         <p className="text-sm whitespace-pre-line text-ink">
             {text || (

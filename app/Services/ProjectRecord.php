@@ -52,6 +52,9 @@ class ProjectRecord
         // the files, items and photos the rows show.
         $this->progress->preload(new EloquentCollection([$project]));
         $project->loadMissing(['schedules.outcome.files', 'designProposals.items', 'designProposals.files']);
+        // The bills shown as rows belong to this project: attach it so each bill card
+        // doesn't load the project again.
+        $project->billings->each(fn (Billing $bill) => $bill->setRelation('project', $project));
 
         $states = collect($this->progress->for($project)['steps'])->pluck('state', 'key');
         $base = "/customer/projects/{$project->project_id}";

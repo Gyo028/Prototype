@@ -3,8 +3,6 @@ import {
     Building2,
     CalendarCheck,
     CalendarClock,
-    Check,
-    ChevronDown,
     Clock,
     DoorOpen,
     Download,
@@ -12,7 +10,6 @@ import {
     FileCheck2,
     FileText,
     FileUp,
-    History,
     Home,
     Image as ImageIcon,
     Info,
@@ -20,11 +17,10 @@ import {
     Ruler,
     X,
 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
-import { AppointmentCard, Block, BlockHeader, EMPTY_SLOT, Notice, ReasonField, SlotPicker, addMinutes } from '@/components/customer/appointment-parts';
+import { Block, BlockHeader, BookingGuide, EMPTY_SLOT, HistoryFold, Notice, ReasonField, SlotPicker, Tip, addMinutes } from '@/components/customer/appointment-parts';
 import type { AppointmentErrors, AppointmentSlot } from '@/components/customer/appointment-parts';
 import { VENUE_OWNERSHIPS, addDaysISO, formatDate, formatLongDate, formatTime, fromISO } from '@/components/customer/project-types';
 import type {
@@ -505,45 +501,6 @@ function VisitTopRow({
     );
 }
 
-/** One line of "Before the visit" / "After the visit". */
-function Tip({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
-    return (
-        <li className="flex items-start gap-2">
-            <Icon className="mt-0.5 size-4 shrink-0 text-gold-dark" />
-            <span>{children}</span>
-        </li>
-    );
-}
-
-/** Earlier bookings of this visit, folded at the bottom of the card. */
-function HistoryFold({ earlier }: { earlier: AppointmentSchedule[] }) {
-    const [open, setOpen] = useState(false);
-    if (earlier.length === 0) return null;
-
-    return (
-        <div className="border-t border-black/10 bg-neutral-50">
-            <button
-                type="button"
-                onClick={() => setOpen((v) => !v)}
-                aria-expanded={open}
-                className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold text-ink-soft hover:text-ink"
-            >
-                <History className="size-4" /> Earlier bookings ({earlier.length})
-                <ChevronDown className={cx('ml-auto size-4 transition', open && 'rotate-180')} />
-            </button>
-            {open && (
-                <ul className="grid gap-2 px-4 pb-4">
-                    {earlier.map((s) => (
-                        <li key={s.id} className="rounded-lg border border-black/10 bg-white p-3">
-                            <AppointmentCard schedule={s} compact />
-                        </li>
-                    ))}
-                </ul>
-            )}
-        </div>
-    );
-}
-
 /** The site assessment inside the held card: notes beside the report and other files, then the photos across. */
 function AssessmentSections({ assessment: a }: { assessment: SiteAssessment }) {
     const [photo, setPhoto] = useState<number | null>(null);
@@ -633,43 +590,6 @@ function FileRow({ file }: { file: OutcomeFile }) {
                 </a>
             </span>
         </div>
-    );
-}
-
-/**
- * The 4 booking steps across the top of the form. Finished ones turn green;
- * the first unfinished one is gold. Phones: two per row; laptops: one row.
- */
-function BookingGuide({ steps }: { steps: { title: string; hint: string; done: boolean }[] }) {
-    const next = steps.findIndex((s) => !s.done);
-
-    return (
-        // gap-px over a grey background draws the dividers between steps on every layout.
-        <ol className="grid grid-cols-1 gap-px border-b border-black/10 bg-black/10 sm:grid-cols-2 lg:grid-cols-4" aria-label="How to book">
-            {steps.map((s, i) => {
-                const current = i === next;
-                return (
-                    <li
-                        key={s.title}
-                        aria-current={current ? 'step' : undefined}
-                        className="flex items-start gap-3 bg-neutral-50 px-4 py-3 sm:px-5"
-                    >
-                        <span
-                            className={cx(
-                                'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold',
-                                s.done ? 'bg-green-600 text-white' : current ? 'bg-gold text-white' : 'bg-black/10 text-ink-soft',
-                            )}
-                        >
-                            {s.done ? <Check className="size-3.5" /> : i + 1}
-                        </span>
-                        <span className="min-w-0">
-                            <span className={cx('block text-sm font-bold', s.done || current ? 'text-ink' : 'text-ink-soft')}>{s.title}</span>
-                            <span className="block text-xs text-ink-soft">{s.hint}</span>
-                        </span>
-                    </li>
-                );
-            })}
-        </ol>
     );
 }
 
