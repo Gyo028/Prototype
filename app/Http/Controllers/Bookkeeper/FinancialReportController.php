@@ -3,29 +3,20 @@
 namespace App\Http\Controllers\Bookkeeper;
 
 use App\Http\Controllers\Controller;
-use App\Models\ProjectExpense;
+use App\Services\BookkeeperFinance;
 use Inertia\Inertia;
+use Inertia\Response;
 
+/** Backlog #38: generate and export financial reports (cash flow statement, cost summary). */
 class FinancialReportController extends Controller
 {
-    public function index()
+    public function index(BookkeeperFinance $finance): Response
     {
-        // Archived expenses are left out of reports.
-        $transactions = ProjectExpense::active()
-            ->with('project.serviceRequest.eventType')
-            ->orderBy('expense_date')
-            ->get()
-            ->map(fn (ProjectExpense $expense) => [
-                'date' => $expense->expense_date->toDateString(),
-                'description' => $expense->description,
-                'project' => ExpenseController::projectLabel($expense->project),
-                'category' => $expense->expense_type->label(),
-                'amount' => (float) $expense->amount,
-                'type' => 'expense',
-            ]);
+        $transactions = $finance->transactions();
 
         return Inertia::render('bookkeeper/financial_reports', [
             'transactions' => $transactions,
+            'projects' => $transactions->pluck('project')->unique()->sort()->values(),
         ]);
     }
 }

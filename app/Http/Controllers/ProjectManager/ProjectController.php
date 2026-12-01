@@ -234,7 +234,7 @@ class ProjectController extends Controller
 
     /**
      * The newest submitted design proposal in the page's shape, or null.
-     * Status: Submitted (waiting for the PM) → Awaiting Owner → Awaiting Customer → Approved;
+     * Status: Submitted (waiting for the PM) → Awaiting Customer → Approved;
      * Returned for Revision when the PM, the Owner or the customer sent it back.
      */
     private static function designProposal(Project $p, string $customerName): ?array
@@ -251,10 +251,6 @@ class ProjectController extends Controller
         [$status, $review] = match (true) {
             $d->pm_review_decision === DesignProposal::PENDING => ['Submitted', null],
             $d->pm_review_decision === DesignProposal::REVISION_REQUESTED => ['Returned for Revision', ['decision' => 'return'] + $pmReview],
-            $d->owner_review_decision === DesignProposal::PENDING => ['Awaiting Owner', ['decision' => 'approve'] + $pmReview],
-            $d->owner_review_decision === DesignProposal::REVISION_REQUESTED => ['Returned for Revision', [
-                'decision' => 'return', 'remarks' => $d->owner_remarks, 'reviewedBy' => 'Owner', 'reviewedAt' => $at($d->owner_reviewed_at),
-            ]],
             $d->customer_decision === DesignProposal::PENDING => ['Awaiting Customer', ['decision' => 'approve'] + $pmReview],
             $d->customer_decision === DesignProposal::REVISION_REQUESTED => ['Returned for Revision', [
                 'decision' => 'return', 'remarks' => $d->customer_remarks, 'reviewedBy' => $customerName.' (customer)', 'reviewedAt' => $at($d->decision_date),

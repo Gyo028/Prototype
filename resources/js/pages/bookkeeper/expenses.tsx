@@ -1,6 +1,6 @@
 import { Head, router, useForm } from '@inertiajs/react';
 import BookkeeperLayout from '@/layouts/bookkeeper-layout';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 
 type Category =
     | 'materials'
@@ -83,6 +83,22 @@ const shortMonth = (month: string) =>
 
 const PAGE_SIZE = 10;
 
+// "₱40M", "₱887K", "₱950" for chart labels.
+const compactCurrency = (amount: number) =>
+    '₱' + new Intl.NumberFormat('en-PH', { notation: 'compact', maximumFractionDigits: 1 }).format(amount);
+
+// Shown under the Category field so the right one is picked.
+const CATEGORY_HELP: Record<Category, string> = {
+    materials: 'Things bought for the setup: fabric, flowers, props, paint, printing.',
+    fabrication: 'Paying a shop or worker to build or make items (signage, furniture, backdrops).',
+    equipment_rental: 'Renting lights, sound, tables, chairs, tents or tools.',
+    labor: 'Wages for helpers, installers or the setup crew.',
+    transportation: 'Van or truck rental, fuel, tolls, delivery and parking.',
+};
+
+// Above this, the form asks "are you sure?" (catches extra zeros).
+const LARGE_AMOUNT = 1_000_000;
+
 export default function Expenses({
     expenses = [],
     projects = [],
@@ -97,6 +113,7 @@ export default function Expenses({
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(1);
     const [showForm, setShowForm] = useState(false);
+    const [onlyMissing, setOnlyMissing] = useState(false);
     const [editing, setEditing] = useState<Expense | null>(null);
 
     const [historyFor, setHistoryFor] = useState<Expense | null>(null);
@@ -171,13 +188,14 @@ export default function Expenses({
                     selectedCategory === 'all' ||
                     expense.category === selectedCategory,
             )
+            .filter((expense) => !onlyMissing || !expense.receipt)
             .filter(
                 (expense) =>
                     expense.description.toLowerCase().includes(term) ||
                     expense.project.toLowerCase().includes(term),
             );
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [expenses, activeExpenses, showArchived, period, selectedProject, selectedCategory, search]);
+    }, [expenses, activeExpenses, showArchived, period, selectedProject, selectedCategory, search, onlyMissing]);
 
     const totalExpenses = filteredExpenses.reduce(
         (sum, expense) => sum + Number(expense.amount),
@@ -276,6 +294,14 @@ export default function Expenses({
         setShowForm(true);
     };
 
+    useEffect(() => {
+        if (projects.length > 0 && new URLSearchParams(window.location.search).get('new') === '1') {
+            openNewForm();
+            window.history.replaceState({}, '', window.location.pathname);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
     const openEditForm = (expense: Expense) => {
         setEditing(expense);
         clearErrors();
@@ -298,6 +324,13 @@ export default function Expenses({
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+
+        if (
+            Number(form.amount) >= LARGE_AMOUNT &&
+            !window.confirm(`You entered ${formatCurrency(Number(form.amount))}. Is this amount correct? Check for extra zeros.`)
+        ) {
+            return;
+        }
 
         post(editing ? `/bookkeeper/expenses/${editing.id}` : '/bookkeeper/expenses', {
             preserveScroll: true,
@@ -401,7 +434,7 @@ export default function Expenses({
                                 Expenses
                             </h1>
                             <p className="text-xs text-gray-500">
-                                Record and monitor project expenses by amount, category and description.
+                                Every peso spent on a project goes here, so the business knows each project's real cost.
                             </p>
                         </div>
 
@@ -515,17 +548,33 @@ export default function Expenses({
                             </p>
                         </div>
 
-                        <div className="rounded-lg border border-gray-200 bg-white p-4">
+                        <button
+                            type="button"
+                            disabled={missingReceipts === 0}
+                            onClick={() => {
+                                setOnlyMissing(true);
+                                setShowArchived(false);
+                                resetPage();
+                                document.getElementById('expense-table')?.scrollIntoView({ behavior: 'smooth' });
+                            }}
+                            className={`rounded-lg border p-4 text-left transition ${
+                                missingReceipts > 0
+                                    ? 'border-orange-200 bg-orange-50 hover:border-orange-400'
+                                    : 'border-gray-200 bg-white'
+                            }`}
+                        >
                             <p className="text-[11px] text-gray-500">
                                 Missing receipts
                             </p>
-                            <h2 className="mt-1 text-xl font-bold text-gray-900">
+                            <h2 className={`mt-1 text-xl font-bold ${missingReceipts > 0 ? 'text-orange-700' : 'text-gray-900'}`}>
                                 {missingReceipts}
                             </h2>
-                            <p className="mt-1 text-[10px] text-gray-400">
-                                Entries without a receipt attached
+                            <p className="mt-1 text-[10px] text-gray-500">
+                                {missingReceipts > 0
+                                    ? 'Click to list them, then use Edit to attach each receipt'
+                                    : 'All entries have a receipt. Nice!'}
                             </p>
-                        </div>
+                        </button>
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 xl:grid-cols-[2fr_1fr]">
@@ -549,9 +598,7 @@ export default function Expenses({
                                             className="flex h-full w-20 flex-col items-center justify-end"
                                         >
                                             <span className="mb-1 text-[9px] font-semibold text-gray-700">
-                                                {month.total
-                                                    ? `₱${(month.total / 1000).toFixed(1)}k`
-                                                    : '₱0'}
+                                                {compactCurrency(month.total)}
                                             </span>
 
                                             <div className="flex w-9 flex-col-reverse overflow-hidden rounded-t-sm">
@@ -709,12 +756,24 @@ export default function Expenses({
                         )}
                     </section>
 
-                    <section className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+                    <section id="expense-table" className="scroll-mt-6 overflow-hidden rounded-lg border border-gray-200 bg-white">
                         <div className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
                             <div>
                                 <h3 className="text-sm font-bold text-gray-900">
-                                    {showArchived ? 'Archived expenses' : 'All expenses'}
+                                    {showArchived ? 'Archived expenses' : onlyMissing ? 'Expenses missing a receipt' : 'All expenses'}
                                 </h3>
+                                {onlyMissing && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setOnlyMissing(false);
+                                            resetPage();
+                                        }}
+                                        className="mt-1 rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-semibold text-orange-800 hover:bg-orange-200"
+                                    >
+                                        Only missing receipts ✕ show all
+                                    </button>
+                                )}
                                 <p className="text-[10px] text-gray-400">
                                     {tableExpenses.length} entries · {periodLabel} · {projectFilterLabel}
                                 </p>
@@ -868,7 +927,11 @@ export default function Expenses({
                                                 colSpan={7}
                                                 className="px-4 py-10 text-center text-xs text-gray-400"
                                             >
-                                                {showArchived ? 'No archived expenses.' : 'No expenses found.'}
+                                                {showArchived
+                                                    ? 'No archived expenses.'
+                                                    : expenses.length === 0
+                                                      ? 'No expenses yet. Click "+ Record expense" at the top to add the first one.'
+                                                      : 'No expenses match these filters. Try "All time" and "All projects".'}
                                             </td>
                                         </tr>
                                     )}
@@ -931,7 +994,7 @@ export default function Expenses({
                                 <p className="text-xs text-gray-500">
                                     {editing
                                         ? 'Changes are saved to this expense\'s history.'
-                                        : 'Add an expense to any project, at any step.'}
+                                        : 'Fill in the fields below, then click Save expense. Fields with * are required.'}
                                 </p>
                             </div>
 
@@ -950,7 +1013,7 @@ export default function Expenses({
                         >
                             <div>
                                 <label className="mb-1 block text-xs font-medium text-gray-600">
-                                    Description
+                                    What was it for? *
                                 </label>
 
                                 <input
@@ -974,7 +1037,7 @@ export default function Expenses({
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
                                     <label className="mb-1 block text-xs font-medium text-gray-600">
-                                        Date
+                                        Date paid *
                                     </label>
 
                                     <input
@@ -997,7 +1060,7 @@ export default function Expenses({
 
                                 <div>
                                     <label className="mb-1 block text-xs font-medium text-gray-600">
-                                        Amount (₱)
+                                        Amount (₱) *
                                     </label>
 
                                     <input
@@ -1013,6 +1076,13 @@ export default function Expenses({
                                         className="w-full rounded-md border border-gray-200 px-3 py-2 text-sm outline-none focus:border-black"
                                     />
 
+                                    {Number(form.amount) > 0 && (
+                                        <p className={`mt-1 text-[10px] ${Number(form.amount) >= LARGE_AMOUNT ? 'font-semibold text-orange-700' : 'text-gray-500'}`}>
+                                            {formatCurrency(Number(form.amount))}
+                                            {Number(form.amount) >= LARGE_AMOUNT && ' — that is a very large amount. Check the zeros.'}
+                                        </p>
+                                    )}
+
                                     {errors.amount && (
                                         <p className="mt-1 text-[10px] text-red-500">
                                             {errors.amount}
@@ -1023,7 +1093,7 @@ export default function Expenses({
 
                             <div>
                                 <label className="mb-1 block text-xs font-medium text-gray-600">
-                                    Project
+                                    Which project? *
                                 </label>
 
                                 <select
@@ -1042,6 +1112,10 @@ export default function Expenses({
                                     ))}
                                 </select>
 
+                                <p className="mt-1 text-[10px] text-gray-400">
+                                    The project this money was spent on. The step it is in is shown in brackets.
+                                </p>
+
                                 {errors.project_id && (
                                     <p className="mt-1 text-[10px] text-red-500">
                                         {errors.project_id}
@@ -1051,7 +1125,7 @@ export default function Expenses({
 
                             <div>
                                 <label className="mb-1 block text-xs font-medium text-gray-600">
-                                    Category
+                                    Category *
                                 </label>
 
                                 <select
@@ -1070,6 +1144,10 @@ export default function Expenses({
                                         </option>
                                     ))}
                                 </select>
+
+                                <p className="mt-1 text-[10px] text-gray-500">
+                                    {CATEGORY_HELP[form.expense_type]}
+                                </p>
 
                                 {errors.expense_type && (
                                     <p className="mt-1 text-[10px] text-red-500">

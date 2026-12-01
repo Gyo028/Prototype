@@ -27,6 +27,7 @@ use App\Http\Controllers\Customer\PaymentController as CustomerPaymentController
 use App\Http\Controllers\Customer\ProfileController as CustomerProfileController;
 use App\Http\Controllers\Customer\RequestController as CustomerRequestController;
 use App\Http\Controllers\DesignSpecialist;
+use App\Http\Controllers\Bookkeeper\DashboardController as BookkeeperDashboardController;
 use App\Http\Controllers\Bookkeeper\ExpenseController;
 use App\Http\Controllers\Bookkeeper\FinancialReportController;
 use App\Http\Controllers\ProjectExpenseRecordController;
@@ -198,6 +199,11 @@ Route::middleware(['auth', 'verified', 'role:design_specialist'])
         Route::get('/', [DesignSpecialist\DashboardController::class, 'index'])->name('dashboard');
         Route::get('projects', [DesignSpecialist\ProjectController::class, 'index'])->name('projects');
         Route::get('projects/{project}', [DesignSpecialist\ProjectController::class, 'show'])->name('projects.show');
+        Route::get('projects/{project}/request-files/{file}', [DesignSpecialist\ProjectController::class, 'requestFile'])->name('projects.request-files');
+        Route::get('projects/{project}/site-files/{file}', [DesignSpecialist\ProjectController::class, 'siteFile'])->name('projects.site-files');
+        Route::get('projects/{project}/design-files/{file}', [DesignSpecialist\ProjectController::class, 'designFile'])->name('projects.design-files');
+                // Backlog #23: Submit the design proposal (multipart, so POST)
+        Route::post('projects/{project}/design-proposals', [DesignSpecialist\DesignProposalController::class, 'store'])->name('projects.design-proposals.store');
     });
 
 Route::middleware(['auth', 'verified', 'role:owner'])
@@ -211,7 +217,7 @@ Route::middleware(['auth', 'verified', 'role:bookkeeper'])
     ->prefix('bookkeeper')
     ->name('bookkeeper.')
     ->group(function () {
-        Route::inertia('/', 'bookkeeper/dashboard')->name('dashboard');
+        Route::get('/', [BookkeeperDashboardController::class, 'index'])->name('dashboard');
 
         Route::get('/expenses', [ExpenseController::class, 'index'])->name('expenses.index');
         Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');

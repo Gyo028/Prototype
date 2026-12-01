@@ -157,7 +157,7 @@ class ServiceRequestController extends Controller
     }
 
     /** "₱50,000 – ₱100,000", the label the customer picked. */
-    private static function budgetLabel(ServiceRequest $r): string
+    public static function budgetLabel(ServiceRequest $r): string
     {
         foreach (ServiceRequest::BUDGET_RANGES as $label => [$min, $max]) {
             $sameMax = $max === null ? $r->budget_max === null : ($r->budget_max !== null && (float) $r->budget_max === (float) $max);
