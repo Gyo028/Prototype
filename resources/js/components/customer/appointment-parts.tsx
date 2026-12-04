@@ -1,8 +1,9 @@
-import { Info, MapPin, Video } from 'lucide-react';
-import { useMemo } from 'react';
+import { Check, ChevronDown, History, Info, MapPin, Video } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import DatePicker from '@/components/customer/date-picker';
-import { MEETING_MODES, addDaysISO, formatLongDate, formatTime, isSunday, meetingModeLabel } from '@/components/customer/project-types';
+import { MEETING_MODES, addDaysISO, formatLongDate, formatTime, fromISO, isSunday, meetingModeLabel } from '@/components/customer/project-types';
 import type { AppointmentRules, AppointmentSchedule, MeetingMode } from '@/components/customer/project-types';
 import { Field, Pill, cx, inputClass, textareaClass } from '@/components/dashboard/ui';
 
@@ -327,6 +328,98 @@ export function BlockHeader({ title, description, icon, action }: { title: strin
                 {description && <p className="text-xs text-ink-soft">{description}</p>}
             </div>
             {action}
+        </div>
+    );
+}
+
+/** One line of a "Before …" / "After …" list on a booked appointment. */
+export function Tip({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+    return (
+        <li className="flex items-start gap-2">
+            <Icon className="mt-0.5 size-4 shrink-0 text-gold-dark" />
+            <span>{children}</span>
+        </li>
+    );
+}
+
+/** Earlier bookings of an appointment, folded at the bottom of its card. */
+export function HistoryFold({ earlier }: { earlier: AppointmentSchedule[] }) {
+    const [open, setOpen] = useState(false);
+    if (earlier.length === 0) return null;
+
+    return (
+        <div className="border-t border-black/10 bg-neutral-50">
+            <button
+                type="button"
+                onClick={() => setOpen((v) => !v)}
+                aria-expanded={open}
+                className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold text-ink-soft hover:text-ink"
+            >
+                <History className="size-4" /> Earlier bookings ({earlier.length})
+                <ChevronDown className={cx('ml-auto size-4 transition', open && 'rotate-180')} />
+            </button>
+            {open && (
+                <ul className="grid gap-2 px-4 pb-4">
+                    {earlier.map((s) => (
+                        <li key={s.id} className="rounded-lg border border-black/10 bg-white p-3">
+                            <AppointmentCard schedule={s} compact />
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
+}
+
+/**
+ * The booking steps across the top of a booking form (consultation, ocular visit). Finished ones turn green;
+ * the first unfinished one is gold. Phones: two per row; laptops: one row.
+ */
+export function BookingGuide({ steps }: { steps: { title: string; hint: string; done: boolean }[] }) {
+    const next = steps.findIndex((s) => !s.done);
+
+    return (
+        // gap-px over a grey background draws the dividers between steps on every layout.
+        <ol className="grid grid-cols-1 gap-px border-b border-black/10 bg-black/10 sm:grid-cols-2 lg:grid-cols-4" aria-label="How to book">
+            {steps.map((s, i) => {
+                const current = i === next;
+                return (
+                    <li
+                        key={s.title}
+                        aria-current={current ? 'step' : undefined}
+                        className="flex items-start gap-3 bg-neutral-50 px-4 py-3 sm:px-5"
+                    >
+                        <span
+                            className={cx(
+                                'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                                s.done ? 'bg-green-600 text-white' : current ? 'bg-gold text-white' : 'bg-black/10 text-ink-soft',
+                            )}
+                        >
+                            {s.done ? <Check className="size-3.5" /> : i + 1}
+                        </span>
+                        <span className="min-w-0">
+                            <span className={cx('block text-sm font-bold', s.done || current ? 'text-ink' : 'text-ink-soft')}>{s.title}</span>
+                            <span className="block text-xs text-ink-soft">{s.hint}</span>
+                        </span>
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}
+
+/** The date tile on the left of a booked or held appointment: month, day, weekday and year. Gold while booked, green once held. */
+export function DateTile({ date, tone }: { date: string; tone: 'gold' | 'green' }) {
+    const d = fromISO(date);
+    const colours = tone === 'green' ? 'border-green-200 bg-green-50 text-green-800' : 'border-gold/40 bg-gold/10 text-gold-dark';
+
+    return (
+        <div className={cx('flex w-20 shrink-0 flex-col items-center justify-center border-r px-2 py-3 text-center sm:w-24', colours)}>
+            <span className="text-[11px] font-bold uppercase">{d.toLocaleDateString('en-US', { month: 'short' })}</span>
+            <span className="text-3xl leading-tight font-bold text-ink">{d.getDate()}</span>
+            <span className="text-[11px] font-semibold uppercase">
+                {d.toLocaleDateString('en-US', { weekday: 'short' })} · {d.getFullYear()}
+            </span>
         </div>
     );
 }

@@ -1,5 +1,5 @@
-import { Link, router } from '@inertiajs/react';
-import { AlertTriangle, ArrowLeft, Building2, CheckCircle2, FileText, ImageIcon, Plus, Sparkles, X } from 'lucide-react';
+import { router } from '@inertiajs/react';
+import { AlertTriangle, ArrowLeft, Building2, Check, FileText, ImageIcon, Plus, Sparkles, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import DatePicker, { formatRange } from '@/components/customer/date-picker';
@@ -63,7 +63,7 @@ const longDate = (iso: string) => {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-type Step = 'type' | 'details' | 'selection' | 'extras' | 'done';
+type Step = 'type' | 'details' | 'selection' | 'extras';
 
 type Form = {
     // standard
@@ -215,6 +215,8 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
     // Custom projects: the summary modal shown before the request is sent.
     const [reviewOpen, setReviewOpen] = useState(false);
     const [profileError, setProfileError] = useState('');
+    // After sending: the new request ({ id, code } from the server), for the "Request submitted" pop-up.
+    const [sent, setSent] = useState<{ id: number; code: string } | null>(null);
 
     const isCustom = requestType === 'custom';
     const minEventDate = monthsFromTodayISO(limits.minLeadMonths);
@@ -460,26 +462,15 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
             preserveState: true,
             onStart: () => setSubmitting(true),
             onFinish: () => setSubmitting(false),
-            onSuccess: () => {
+            onSuccess: (page) => {
                 setReviewOpen(false);
-                goTo('done');
+                const created = (page.props as { submittedRequest?: { id: number; code: string } | null }).submittedRequest;
+                // The pop-up's OK opens the request's details page; without an id, My Projects lists it.
+                if (created) setSent(created);
+                else router.visit('/customer/projects');
             },
             onError: (serverErrors: Record<string, string>) => applyServerErrors(serverErrors),
         });
-    };
-
-    const startOver = () => {
-        files.forEach((f) => f.url && URL.revokeObjectURL(f.url));
-        setForm(EMPTY_FORM);
-        setRequestType(null);
-        setServiceIds([]);
-        setThemeIdState(null);
-        setLayoutChoice(EMPTY_LAYOUT_CHOICE);
-        setFiles([]);
-        setErrors({});
-        setFileError('');
-        setProfileError('');
-        goTo('type');
     };
 
     /* ---------------- Shared pieces ---------------- */
@@ -687,27 +678,6 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
     );
 
     /* ---------------- Screens ---------------- */
-
-    if (step === 'done') {
-        return (
-            <Panel className="mx-auto max-w-2xl p-10 text-center">
-                <CheckCircle2 className="mx-auto size-14 text-green-600" />
-                <h1 className="mt-4 text-2xl font-bold text-ink">Request submitted</h1>
-                <p className="mt-2 text-sm text-ink-soft">
-                    Thank you! Your {isCustom ? 'custom project' : 'event styling'} request was sent to our Project Manager for review. You will be
-                    notified once it is approved, and you can then schedule a consultation.
-                </p>
-                <div className="mt-6 flex flex-wrap justify-center gap-3">
-                    <Link href="/customer" className="rounded-lg bg-gold px-5 py-2 text-sm font-bold text-white hover:bg-gold-dark">
-                        Back to dashboard
-                    </Link>
-                    <OutlineButton className="px-5 py-2" onClick={startOver}>
-                        Submit another request
-                    </OutlineButton>
-                </div>
-            </Panel>
-        );
-    }
 
     if (step === 'type' || !requestType) {
         return (
@@ -1101,6 +1071,30 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                     </DialogContent>
                 </Dialog>
             )}
+
+            {/* Sent: OK opens the request's details page. No other way out, so it can't be missed. */}
+            <Dialog open={sent !== null}>
+                <DialogContent
+                    className="text-center sm:max-w-md [&>button:last-child]:hidden"
+                    onEscapeKeyDown={(e) => e.preventDefault()}
+                    onPointerDownOutside={(e) => e.preventDefault()}
+                    onInteractOutside={(e) => e.preventDefault()}
+                >
+                    <span className="mx-auto inline-flex size-12 items-center justify-center rounded-full bg-green-100 text-green-700">
+                        <Check className="size-6" />
+                    </span>
+                    <DialogHeader className="items-center text-center sm:text-center">
+                        <DialogTitle className="text-xl">Request submitted</DialogTitle>
+                        <DialogDescription>
+                            {sent?.code} was sent to our Project Manager. We'll let you know once it's reviewed
+                            {isCustom ? ', then our team will contact you about the consultation.' : ', then you can book your consultation.'}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <GoldButton className="w-full py-2.5" onClick={() => sent && router.visit(`/customer/requests/${sent.id}`)}>
+                        OK
+                    </GoldButton>
+                </DialogContent>
+            </Dialog>
         </>
     );
 }

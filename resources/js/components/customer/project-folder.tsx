@@ -15,6 +15,7 @@ import {
     Home,
     Lock,
     MapPin,
+    MessagesSquare,
     Palette,
     Receipt,
     SkipForward,
@@ -193,7 +194,11 @@ export default function ProjectFolder({
                         number={number}
                         // Ocular visit (booking, booked or held): where, whose venue and how long, in place of the description.
                         meta={
-                            step.key === 'ocular_visit' ? (
+                            step.key === 'consultation' ? (
+                                <span className="inline-flex items-center gap-1.5">
+                                    <MessagesSquare className="size-4 shrink-0" /> Talk through your event with our Project Manager
+                                </span>
+                            ) : step.key === 'ocular_visit' ? (
                                 ocularVisitMeta(project.venue, ocularVisit)
                             ) : step.key === 'design' ? (
                                 <span className="inline-flex items-center gap-1.5">

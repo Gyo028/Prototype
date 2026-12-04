@@ -154,6 +154,30 @@ test('the project page links back to its details page', function () {
         ->assertInertia(fn (Assert $page) => $page->where('project.requestId', $r->service_request_id));
 });
 
+test('"View full request" opens the whole request on its own page', function () {
+    // The sample pending request has a saved layout (Debut Glam).
+    $pending = rdPending();
+
+    $this->actingAs($this->customer)->get("/customer/requests/{$pending->service_request_id}/summary")
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('customer/request-summary')
+            ->where('request.id', $pending->service_request_id)
+            ->where('isProject', false)
+            ->has('request.services', 1)
+            ->where('layout.theme.name', 'Debut Glam'));
+
+    $approved = rdApproved();
+    $this->actingAs($this->customer)->get("/customer/requests/{$approved->service_request_id}/summary")
+        ->assertInertia(fn (Assert $page) => $page->where('isProject', true));
+});
+
+test('another customer cannot open the full request page', function () {
+    $otherUser = User::factory()->create(['role' => Role::Customer]);
+    Customer::create(['user_id' => $otherUser->id, 'first_name' => 'Jo', 'last_name' => 'Cruz', 'contact_number' => '09170000001']);
+
+    $this->actingAs($otherUser)->get('/customer/requests/'.rdApproved()->service_request_id.'/summary')->assertNotFound();
+});
+
 test('another customer cannot see the request or its files', function () {
     $otherUser = User::factory()->create(['role' => Role::Customer]);
     Customer::create(['user_id' => $otherUser->id, 'first_name' => 'Jo', 'last_name' => 'Cruz', 'contact_number' => '09170000000']);

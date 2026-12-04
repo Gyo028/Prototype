@@ -51,7 +51,7 @@ function exCustomer(): array
     ])];
 }
 
-/** A project in Fabricating (contract and down payment done). */
+/** A project in Fabricating (contract verified). */
 function exProject(Customer $customer): Project
 {
     $request = ServiceRequest::create([
