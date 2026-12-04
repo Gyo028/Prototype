@@ -12,6 +12,7 @@ use App\Models\Payment;
 use App\Models\Project;
 use App\Services\Billings;
 use App\Services\ReservationFees;
+use App\Services\StaffNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -34,7 +35,12 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class BillingController extends Controller
 {
-    public function __construct(private Billings $billings, private ReservationFees $fees) {}
+    public function __construct(
+        private Billings $billings,
+        private ReservationFees $fees,
+        // Payments and disputes email the project's Project Manager.
+        private StaffNotifier $notifier,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -236,7 +242,8 @@ class BillingController extends Controller
             return back()->withErrors(['paymentDate' => 'The payment date cannot be before the bill was issued.']);
         }
 
-        $this->fees->submit($billing, $data, $request->file('receipt'), $request->user());
+        $payment = $this->fees->submit($billing, $data, $request->file('receipt'), $request->user());
+        $this->notifier->paymentSent($billing, $payment);
 
         return back();
     }
@@ -250,6 +257,7 @@ class BillingController extends Controller
         }
 
         $this->billings->dispute($billing, trim($request->validated('details')), $request->file('proof'));
+        $this->notifier->billDisputed($billing, trim($request->validated('details')), $request->hasFile('proof'));
 
         return back();
     }

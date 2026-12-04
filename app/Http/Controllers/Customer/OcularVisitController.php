@@ -12,6 +12,7 @@ use App\Models\ProjectStatus;
 use App\Models\SiteAccessDocument;
 use App\Services\OcularVisitScheduler;
 use App\Services\SiteAccessDocuments;
+use App\Services\StaffNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,12 +31,17 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *
  * file(): the site assessment report and venue photos the Project Manager
  * uploaded, for the customer to view or download.
+ *
+ * Booking, moving the visit and uploading a document email the project's
+ * Project Manager (StaffNotifier). Documents sent with the booking are part
+ * of the booking email.
  */
 class OcularVisitController extends Controller
 {
     public function __construct(
         private OcularVisitScheduler $scheduler,
         private SiteAccessDocuments $documents,
+        private StaffNotifier $notifier,
     ) {}
 
     public function store(OcularVisitRequest $request, Project $project): RedirectResponse
@@ -53,7 +59,7 @@ class OcularVisitController extends Controller
                 return back()->withErrors(['time' => $problem]);
             }
 
-            $this->createBooking($project, $data, $data['venueOwnership']);
+            $booking = $this->createBooking($project, $data, $data['venueOwnership']);
 
             // Documents only matter for a third-party venue.
             if ($data['venueOwnership'] === ProjectSchedule::VENUE_THIRD_PARTY) {
@@ -68,6 +74,10 @@ class OcularVisitController extends Controller
             if ((int) $project->current_status_id === ProjectStatus::idFor(ProjectStatus::BOOKED)) {
                 $project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::SITE_ASSESSMENT)]);
             }
+
+            // Count again: the documents above were saved after the relation may have been loaded.
+            $uploaded = count(array_filter($this->documents->current($project->unsetRelation('siteAccessDocuments'))));
+            $this->notifier->ocularVisitBooked($project, $booking, $uploaded);
 
             return back();
         });
@@ -96,7 +106,8 @@ class OcularVisitController extends Controller
                 'changed_by' => $request->user()->id,
             ]);
 
-            $this->createBooking($project, $data, $current->venue_ownership ?? ProjectSchedule::VENUE_OWN_PROPERTY);
+            $booking = $this->createBooking($project, $data, $current->venue_ownership ?? ProjectSchedule::VENUE_OWN_PROPERTY);
+            $this->notifier->ocularVisitRescheduled($project, $current, $booking, $data['reason']);
 
             return back();
         });
@@ -111,7 +122,8 @@ class OcularVisitController extends Controller
             return back()->withErrors(['documents' => $reason]);
         }
 
-        $this->documents->store($project, $request->validated('type'), $request->file('file'), $request->user());
+        $document = $this->documents->store($project, $request->validated('type'), $request->file('file'), $request->user());
+        $this->notifier->siteDocumentUploaded($project, $document);
 
         return back();
     }
@@ -153,11 +165,11 @@ class OcularVisitController extends Controller
      *
      * @param  array{date: string, time: string}  $data
      */
-    private function createBooking(Project $project, array $data, string $venueOwnership): void
+    private function createBooking(Project $project, array $data, string $venueOwnership): ProjectSchedule
     {
         [$start, $end] = $this->scheduler->slotBounds($data['date'], $data['time']);
 
-        $project->schedules()->create([
+        return $project->schedules()->create([
             'schedule_type' => ProjectSchedule::TYPE_OCULAR_VISIT,
             'start_datetime' => $start,
             'end_datetime' => $end,

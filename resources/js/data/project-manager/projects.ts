@@ -315,7 +315,7 @@ const partsOf = (key: StepKey): readonly PartKey[] => STEPS.find((s) => s.key ==
 
 /**
  * Whether a whole wizard step is finished.
- * You can change it to "the contract is verified.
+ * Contract: the contract is verified. The other bills are.
  * still collected inside the Contract step (completion and payment are tracked separately).
  */
 export function isWizardStepComplete(p: Project, key: StepKey): boolean {

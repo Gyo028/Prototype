@@ -11,6 +11,7 @@ use App\Models\LayoutAsset;
 use App\Models\Service;
 use App\Models\ServiceRequest;
 use App\Services\PreliminaryLayouts;
+use App\Services\StaffNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -123,10 +124,14 @@ class ServiceRequestController extends Controller
                 'maxFiles' => ServiceRequestRequest::MAX_FILES,
                 'maxFileMb' => ServiceRequestRequest::MAX_FILE_MB,
             ],
+
+            // Right after sending: { id, code } of the new request, for the "Request submitted"
+            // pop-up, whose OK opens the request's details page. Null otherwise.
+            'submittedRequest' => $request->session()->get('submittedRequest'),
         ]);
     }
 
-    public function store(ServiceRequestRequest $request, PreliminaryLayouts $layouts): RedirectResponse
+    public function store(ServiceRequestRequest $request, PreliminaryLayouts $layouts, StaffNotifier $notifier): RedirectResponse
     {
         $customer = $this->customerFor($request);
 
@@ -142,9 +147,10 @@ class ServiceRequestController extends Controller
             : ServiceRequest::BUDGET_RANGES[$data['budget']];
 
         $storedPaths = [];
+        $serviceRequest = null;
 
         try {
-            DB::transaction(function () use ($request, $layouts, $data, $custom, $customer, $budgetMin, $budgetMax, &$storedPaths) {
+            DB::transaction(function () use ($request, $layouts, $data, $custom, $customer, $budgetMin, $budgetMax, &$storedPaths, &$serviceRequest) {
                 $serviceRequest = ServiceRequest::create([
                     'customer_id' => $customer->customer_id,
                     'request_type' => $custom ? ServiceRequest::TYPE_CUSTOM : ServiceRequest::TYPE_STANDARD,
@@ -191,7 +197,14 @@ class ServiceRequestController extends Controller
             throw $e;
         }
 
-        return to_route('customer.new-request');
+        // Every Project Manager gets an email to review it (none is assigned yet).
+        $notifier->requestSubmitted($serviceRequest);
+
+        // Back to the form, which shows the "Request submitted" pop-up (see create()).
+        return to_route('customer.new-request')->with('submittedRequest', [
+            'id' => $serviceRequest->service_request_id,
+            'code' => ProjectController::requestCode($serviceRequest->refresh()),
+        ]);
     }
 
     /**

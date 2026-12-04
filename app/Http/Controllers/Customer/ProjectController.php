@@ -115,7 +115,11 @@ class ProjectController extends Controller
 
     public function show(Request $request, Project $project): Response
     {
-        self::ensureOwned($request, $project);
+        // The owner check with the request and customer loaded (the header and the
+        // overdue check use them too), instead of looking each up separately.
+        $project->loadMissing('serviceRequest.customer');
+        $owner = $project->serviceRequest?->customer;
+        abort_unless($owner !== null && (int) $owner->user_id === (int) $request->user()->id, 404);
 
         // The page opens on the current step and loads only that step's details. The
         // other steps are deferred: the browser fetches them in a second request right
@@ -124,7 +128,7 @@ class ProjectController extends Controller
 
         // Housekeeping runs once, on the first request.
         if (! $loadingDeferred) {
-            $cancelled = $this->fees->cancelOverdue($project->serviceRequest()->value('customer_id'));
+            $cancelled = $this->fees->cancelOverdue($owner->customer_id);
             // A project in Contract always has a contract to sign (e.g. sample data).
             $issued = $this->contracts->ensureIssued($project);
 
@@ -133,6 +137,12 @@ class ProjectController extends Controller
                 $project->refresh();
             }
         }
+
+        // What the steps read, in one go: the reservation fee and the final bill are
+        // picked out of the project's bills (with their payments) instead of queried
+        // again, and each bill gets the project so its card doesn't look it up.
+        $this->progress->preload(new EloquentCollection([$project]));
+        $project->billings->each(fn (Billing $bill) => $bill->setRelation('project', $project));
 
         // Each value below is a function, so it runs only when its prop is sent, and
         // loads only what it needs (each query is a trip to the database).

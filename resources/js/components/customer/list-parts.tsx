@@ -21,6 +21,10 @@ import {
  *  - tablet and up (md, 768px): a table. Phones: one card per row.
  *  - a search box with a Filter button beside it; the filters and their counts
  *    are in the button's menu
+ *
+ * My Projects bends two of these: a second line under the title and the status
+ * (what's next, when it was sent), and quick filter chips on the left of the
+ * toolbar (`leading`).
  */
 
 /* ---------------- Search + Filter button ---------------- */
@@ -35,6 +39,7 @@ export function ListToolbar<F extends string>({
     onQuery,
     placeholder,
     allLabel,
+    leading,
 }: {
     filters: { value: F; label: string }[];
     value: F;
@@ -46,6 +51,8 @@ export function ListToolbar<F extends string>({
     placeholder: string;
     /** What the first filter ("All") shows as, e.g. "All projects". */
     allLabel: string;
+    /** Replaces the "All projects · 18" line on the left, e.g. quick filter chips. */
+    leading?: ReactNode;
 }) {
     const current = filters.find((f) => f.value === value) ?? filters[0];
     // The first filter is "All": the button only names a filter that narrows the list.
@@ -53,21 +60,25 @@ export function ListToolbar<F extends string>({
 
     return (
         <div className="flex flex-wrap items-center gap-2 border-b border-black/10 p-3 sm:flex-nowrap sm:p-4">
-            {/* What is showing. The Filter button itself stays plain. */}
-            <p className="w-full text-sm font-bold text-ink sm:w-auto sm:flex-1" aria-live="polite">
-                {narrowed ? (
-                    <>
-                        {current.label} <span className="font-normal text-ink-soft">· {count(current.value)} of {count(filters[0].value)}</span>
-                        <button type="button" onClick={() => onChange(filters[0].value)} className="ml-2 text-xs font-bold text-gold-dark hover:underline">
-                            Clear
-                        </button>
-                    </>
-                ) : (
-                    <>
-                        {allLabel} <span className="font-normal text-ink-soft">· {count(filters[0].value)}</span>
-                    </>
-                )}
-            </p>
+            {/* What is showing (or the page's own chips). The Filter button itself stays plain. */}
+            {leading ? (
+                <div className="w-full min-w-0 sm:w-auto sm:flex-1">{leading}</div>
+            ) : (
+                <p className="w-full text-sm font-bold text-ink sm:w-auto sm:flex-1" aria-live="polite">
+                    {narrowed ? (
+                        <>
+                            {current.label} <span className="font-normal text-ink-soft">· {count(current.value)} of {count(filters[0].value)}</span>
+                            <button type="button" onClick={() => onChange(filters[0].value)} className="ml-2 text-xs font-bold text-gold-dark hover:underline">
+                                Clear
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            {allLabel} <span className="font-normal text-ink-soft">· {count(filters[0].value)}</span>
+                        </>
+                    )}
+                </p>
+            )}
 
             <label className="relative min-w-0 flex-1 sm:max-w-72 sm:flex-none sm:basis-72">
                 <span className="sr-only">{placeholder}</span>

@@ -140,7 +140,7 @@ test('approving needs every checklist item', function () {
     expect($this->contract->refresh()->status)->toBe(Contract::STATUS_SIGNED);
 });
 
-test('approving verifies the contract and issues the down payment and balance', function () {
+test('approving verifies the contract, issues the final bill and starts fabrication', function () {
     pmCtSign($this);
 
     ctDecide($this, 'approve', ['checklist' => Contracts::CHECKLIST])->assertSessionHasNoErrors();
@@ -151,8 +151,8 @@ test('approving verifies the contract and issues the down payment and balance', 
         ->and($this->contract->checklist)->toBe(Contracts::CHECKLIST)
         ->and($this->contract->executed_contract_path)->not->toBeNull()
         ->and($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->pluck('amount')->map(fn ($a) => (float) $a)->all())
-        ->toBe([175000.0]) // Nov 30: one final bill (₱200,000 − ₱25,000)
-        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::FABRICATING); // work starts when the contract is verified
+        ->toBe([175000.0]) // one final bill: ₱200,000 − the ₱25,000 reservation fee
+        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::FABRICATING); // work starts once the contract is verified
 
     $page = pmCtPage($this)['contract'];
     expect($page['status'])->toBe('Approved')
@@ -194,14 +194,15 @@ test('an unsigned or already reviewed contract cannot be reviewed', function () 
     expect($this->contract->refresh()->status)->toBe(Contract::STATUS_VERIFIED);
 });
 
-test('verifying the down payment after the contract starts fabrication', function () {
+test('verifying the final bill payment keeps the project in Fabricating', function () {
     pmCtSign($this);
     ctDecide($this, 'approve', ['checklist' => Contracts::CHECKLIST]);
 
-    $down = $this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->orderBy('billing_id')->first();
+    // Fabrication already started when the contract was verified; paying the one final bill doesn't move the status.
+    $finalBill = $this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->sole();
     Storage::put('receipts/down.jpg', 'receipt');
-    $payment = $down->payments()->create([
-        'amount_paid' => $down->amount,
+    $payment = $finalBill->payments()->create([
+        'amount_paid' => $finalBill->amount,
         'payment_reference' => '5566778899',
         'payment_date' => now(),
         'receipt_file_name' => 'down.jpg',
