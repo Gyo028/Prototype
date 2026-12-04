@@ -30,6 +30,7 @@ use Throwable;
  *   payment sent, bill disputed     → the project's Project Manager
  *   Proposal approved               → the Project Manager and the Design Specialist
  *   Revision requested              → the Design Specialist and the Project Manager
+ *   Design proposal submitted       → the project's Project Manager (sent by the Design Specialist)
  *
  * Emails go to the employee's own email (Employees page, set by the Technical
  * Admin), or their login email when that is blank. A recipient needs an active
@@ -220,6 +221,26 @@ class StaffNotifier
         $this->toProjectManager($project, $base + [
             'kicker' => 'Proposal',
             'intro' => 'the customer of %s asked for changes to version '.$proposal->version_number.'. The Design Specialist was told too.',
+        ]);
+    }
+
+    /** Backlog #23: the Design Specialist submitted a version for the Project Manager's review. */
+    public function proposalSubmitted(Project $project, DesignProposal $proposal): void
+    {
+        $proposal->loadMissing('designSpecialist', 'files');
+
+        $this->toProjectManager($project, [
+            'subject' => 'Design proposal submitted',
+            'kicker' => 'Action needed · Proposal',
+            'heading' => 'Version '.$proposal->version_number.' of the design is ready for your review',
+            'intro' => 'the Design Specialist submitted the design proposal for %s. Review it and finalize the quotation, then approve it or return it for revision.',
+            'rows' => [
+                ['Version', (string) $proposal->version_number],
+                ['Submitted by', $proposal->designSpecialist?->full_name ?? 'Design Specialist'],
+                ['Quotation', $this->peso((float) $proposal->quotation_amount)],
+                ['3D visualization', $proposal->files->contains('file_category', \App\Models\DesignProposalFile::CATEGORY_3D) || filled($proposal->external_link) ? 'Included' : 'None'],
+            ],
+            'button' => 'Review the proposal',
         ]);
     }
 

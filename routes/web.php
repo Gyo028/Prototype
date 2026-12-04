@@ -230,9 +230,13 @@ Route::middleware(['auth', 'verified', 'role:design_specialist'])
     ->prefix('design-specialist')
     ->name('design-specialist.')
     ->group(function () {
-        Route::get('/', [DesignSpecialist\DashboardController::class, 'index'])->name('dashboard');
+        Route::get('/', fn () => to_route('design-specialist.projects'))->name('dashboard');
         Route::get('projects', [DesignSpecialist\ProjectController::class, 'index'])->name('projects');
         Route::get('projects/{project}', [DesignSpecialist\ProjectController::class, 'show'])->name('projects.show');
+        Route::get('projects/{project}/request-files/{file}', [DesignSpecialist\ProjectController::class, 'requestFile'])->name('projects.request-files.show');
+        Route::get('projects/{project}/site-assessment/files/{file}', [DesignSpecialist\ProjectController::class, 'siteAssessmentFile'])->name('projects.site-assessment.files.show');
+        Route::post('projects/{project}/proposal', [DesignSpecialist\DesignProposalController::class, 'save'])->name('projects.proposal.save');
+        Route::get('projects/{project}/proposal-files/{file}', [DesignSpecialist\DesignProposalController::class, 'file'])->name('projects.proposal-files.show');
     });
 
 Route::middleware(['auth', 'verified', 'role:owner'])

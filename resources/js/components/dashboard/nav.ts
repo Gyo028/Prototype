@@ -35,13 +35,10 @@ export const projectManagerNav: NavGroup[] = [
     },
 ];
 
+// No dashboard (Dec 4). The Design Specialist uses the customer-style shell (design-specialist-layout).
 export const designSpecialistNav: NavGroup[] = [
     {
         label: 'Main',
-        items: [{ title: 'Dashboard', href: '/design-specialist' }],
-    },
-    {
-        label: 'Management',
         items: [{ title: 'Assigned Projects', href: '/design-specialist/projects' }],
     },
 ];

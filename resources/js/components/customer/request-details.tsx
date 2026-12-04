@@ -269,7 +269,8 @@ function RequestRow({ request: r, layout }: { request: RequestDetail; layout: Re
  * layout and a short quotation side by side (stacked on phones). The full item
  * list opens in a pop-up.
  */
-export function LayoutAndQuotation({ request: r, layout }: { request: RequestDetail; layout: RequestLayout | null }) {
+/** staff: worded for the Design Specialist's brief instead of the customer. */
+export function LayoutAndQuotation({ request: r, layout, staff = false }: { request: RequestDetail; layout: RequestLayout | null; staff?: boolean }) {
     const [open, setOpen] = useState(false);
     const items = layout?.items ?? [];
     const toBePriced = layout?.toBePriced ?? 0;
@@ -324,8 +325,10 @@ export function LayoutAndQuotation({ request: r, layout }: { request: RequestDet
             <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                 <p>
-                    <span className="font-bold">Initial estimate only.</span> The layout is a preview for viewing, not the final design, and the
-                    prices may change. Your final design and quotation come with the design proposal.
+                    <span className="font-bold">Initial estimate only.</span>{' '}
+                    {staff
+                        ? "This is the customer's own preview from the layout tool, with the prices on the day they sent the request. Your design proposal sets the final design and quotation."
+                        : 'The layout is a preview for viewing, not the final design, and the prices may change. Your final design and quotation come with the design proposal.'}
                 </p>
             </div>
 
@@ -358,7 +361,7 @@ export function LayoutAndQuotation({ request: r, layout }: { request: RequestDet
                                             </span>
                                         </>
                                     ) : (
-                                        <span className="text-ink-soft">No theme was chosen. Our team will suggest one.</span>
+                                        <span className="text-ink-soft">{staff ? 'The customer did not choose a theme.' : 'No theme was chosen. Our team will suggest one.'}</span>
                                     )}
                                 </p>
                                 {items.length > 0 && (
@@ -412,7 +415,9 @@ export function LayoutAndQuotation({ request: r, layout }: { request: RequestDet
                                 <dd className="text-xl font-bold text-ink">{peso(total)}</dd>
                             </div>
                         </dl>
-                        <p className="mt-2 text-xs text-ink-soft">Prices as of {formatDate(r.requestDate)}, the day you sent the request.</p>
+                        <p className="mt-2 text-xs text-ink-soft">
+                            Prices as of {formatDate(r.requestDate)}, the day {staff ? 'the customer' : 'you'} sent the request.
+                        </p>
                         <button
                             type="button"
                             onClick={() => setOpen(true)}
@@ -435,7 +440,8 @@ export function LayoutAndQuotation({ request: r, layout }: { request: RequestDet
                     <DialogHeader className="shrink-0 border-b border-black/10 px-4 py-4 pr-12 text-left sm:px-6">
                         <DialogTitle>Initial quotation</DialogTitle>
                         <DialogDescription>
-                            Prices as of {formatDate(r.requestDate)}. An estimate only: your final quotation comes with the design proposal.
+                            Prices as of {formatDate(r.requestDate)}.{' '}
+                            {staff ? 'An estimate only: the final quotation is the one in the design proposal.' : 'An estimate only: your final quotation comes with the design proposal.'}
                         </DialogDescription>
                     </DialogHeader>
                     <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5">

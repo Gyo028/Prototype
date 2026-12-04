@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property int|null $design_specialist_id employee_id
  * @property int $current_status_id
  * @property \Illuminate\Support\Carbon|null $design_assigned_at
+ * @property \Illuminate\Support\Carbon|null $design_deadline set by the Project Manager (PM side not built yet)
  * @property string|null $customer_proceed_decision proceed | hold | cancelled
  * @property bool|null $ocular_visit_required null until the consultation is recorded
  * @property int|null $customer_rating
@@ -49,6 +50,7 @@ class Project extends Model
         'design_specialist_id',
         'current_status_id',
         'design_assigned_at',
+        'design_deadline',
         'customer_proceed_decision',
         'ocular_visit_required',
         'customer_rating',
@@ -63,6 +65,7 @@ class Project extends Model
     {
         return [
             'design_assigned_at' => 'datetime',
+            'design_deadline' => 'date',
             'ocular_visit_required' => 'boolean',
             'customer_rating' => 'integer',
             'customer_reviewed_at' => 'datetime',

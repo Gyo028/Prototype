@@ -46,11 +46,11 @@ class RequestController extends Controller
         // and bill, so the request details show first and the record follows right
         // after, with a skeleton until then.
         return Inertia::render('customer/request-show', [
-            'request' => fn () => $this->requestData($r),
+            'request' => fn () => self::requestData($r),
             'layout' => function () use ($r) {
                 $r->loadMissing(['preliminaryLayout.theme', 'preliminaryLayout.items.asset']);
 
-                return $this->layoutOf($r);
+                return self::layoutOf($r);
             },
             'project' => $project ? function () use ($project) {
                 $project->loadMissing('status');
@@ -78,15 +78,23 @@ class RequestController extends Controller
         $r->loadMissing(['preliminaryLayout.theme', 'preliminaryLayout.items.asset']);
 
         return Inertia::render('customer/request-summary', [
-            'request' => $this->requestData($r),
-            'layout' => $this->layoutOf($r),
+            'request' => self::requestData($r),
+            'layout' => self::layoutOf($r),
             'isProject' => $r->project()->exists(),
         ]);
     }
 
-    /** What the customer submitted: the event, venue, budget, services and files. @return array<string, mixed> */
-    private function requestData(ServiceRequest $r): array
+    /**
+     * What the customer submitted: the event, venue, budget, services and files.
+     * Also used by the Design Specialist's brief, with its own file links ($fileUrl).
+     *
+     * @param  (callable(ServiceRequestFile): string)|null  $fileUrl
+     * @return array<string, mixed>
+     */
+    public static function requestData(ServiceRequest $r, ?callable $fileUrl = null): array
     {
+        $fileUrl ??= fn (ServiceRequestFile $f) => "/customer/requests/{$r->service_request_id}/files/{$f->request_file_id}";
+
         $r->loadMissing(['eventType', 'services.service', 'files', 'preliminaryLayout']);
 
         $services = $r->services->map(fn (ServiceRequestService $line) => [
@@ -126,7 +134,7 @@ class RequestController extends Controller
                 'id' => $f->request_file_id,
                 'name' => $f->file_name,
                 'isImage' => in_array(strtolower(pathinfo($f->file_name, PATHINFO_EXTENSION)), self::IMAGE_EXTENSIONS, true),
-                'url' => "/customer/requests/{$r->service_request_id}/files/{$f->request_file_id}",
+                'url' => $fileUrl($f),
             ])->values(),
         ];
     }
@@ -138,7 +146,7 @@ class RequestController extends Controller
      *
      * @return array<string, mixed>|null
      */
-    private function layoutOf(ServiceRequest $r): ?array
+    public static function layoutOf(ServiceRequest $r): ?array
     {
         $layout = $r->preliminaryLayout;
 
