@@ -22,8 +22,8 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * Design Specialist: 
- * Decided with the user: one 2D file (PDF, JPG, PNG or DOCX),
+ * Design Specialist > one project: (the brief) and  (Save draft /
+ * Submit the design proposal). Decided with the user: one 2D file (PDF, JPG, PNG or DOCX),
  * an optional 3D file or link, 10 MB per file, a quotation with units, and Save draft.
  */
 
@@ -372,4 +372,51 @@ test('the Design Specialist can open the files of their proposal', function () {
     $file = DesignProposalFile::sole();
 
     $this->actingAs($this->designerUser)->get(dppUrl($this, "/proposal-files/{$file->proposal_file_id}"))->assertOk();
+});
+
+/* ---------------- Note to the Project Manager, and the PM's view of the history (Dec 4) ---------------- */
+
+test('the note to the Project Manager is saved with the version and shown in its pop-up', function () {
+    $this->actingAs($this->designerUser)->post(dppUrl($this, '/proposal'), ['action' => 'draft', 'designerNotes' => 'Lowered the arch.'])
+        ->assertSessionHasNoErrors();
+    $this->actingAs($this->designerUser)->get(dppUrl($this))
+        ->assertInertia(fn (Assert $page) => $page->where('proposal.draft.notes', 'Lowered the arch.'));
+
+    $this->actingAs($this->designerUser)->post(dppUrl($this, '/proposal'), dppComplete(['designerNotes' => 'Lowered the arch per the customer.']))
+        ->assertSessionHasNoErrors();
+    expect(DesignProposal::sole()->designer_notes)->toBe('Lowered the arch per the customer.');
+
+    $this->actingAs($this->designerUser)->get(dppUrl($this, '?version=1'))
+        ->assertInertia(fn (Assert $page) => $page->reloadOnly('versionDetail', fn (Assert $reload) => $reload
+            ->where('versionDetail.notes', 'Lowered the arch per the customer.')));
+});
+
+test('a note over 1,000 characters is rejected', function () {
+    $this->actingAs($this->designerUser)->post(dppUrl($this, '/proposal'), ['action' => 'draft', 'designerNotes' => str_repeat('a', 1001)])
+        ->assertSessionHasErrors('designerNotes');
+});
+
+test('the Project Manager sees the note, every version, and a version\'s pop-up with their own file links', function () {
+    dppSubmitted($this->project, $this->designer, 1, [
+        'pm_review_decision' => DesignProposal::APPROVED,
+        'owner_review_decision' => DesignProposal::REVISION_REQUESTED,
+        'owner_remarks' => 'Warmer lights, please.',
+        'owner_reviewed_at' => now(),
+    ])->files()->create(['file_category' => DesignProposalFile::CATEGORY_2D, 'file_name' => 'v1.pdf', 'file_path' => 'design/v1.pdf', 'is_current' => true]);
+    dppSubmitted($this->project, $this->designer, 2, ['designer_notes' => 'Warmer lights added.']);
+
+    $pmUrl = "/project-manager/projects/{$this->project->project_id}";
+
+    $this->actingAs($this->pmUser)->get($pmUrl.'?version=1')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('project.designProposal.version', 2)
+            ->where('project.designProposal.notes', 'Warmer lights added.')
+            ->has('project.designProposal.history', 2)
+            ->where('project.designProposal.history.1.state.label', 'Returned by the Owner')
+            ->missing('versionDetail')
+            ->reloadOnly('versionDetail', fn (Assert $reload) => $reload
+                ->where('versionDetail.reviews.1.role', 'Owner')
+                ->where('versionDetail.reviews.1.remarks', 'Warmer lights, please.')
+                ->where('versionDetail.files.0.url', fn ($url) => str_starts_with($url, $pmUrl.'/design-proposal/files/'))));
 });

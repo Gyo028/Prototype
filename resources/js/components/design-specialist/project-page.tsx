@@ -12,7 +12,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 /*
  * Design Specialist > Assigned Projects > one project
- * One container, like the customer's project page:
  *  - header: code, design status, title, customer, event date and design deadline, then
  *    the "What to do now" band (gold when it's the Design Specialist's turn);
  *  - two tabs: Proposal (the work) and Brief (everything needed to make the design), with
@@ -74,7 +73,7 @@ function toAddress(tab: Tab, section: Section) {
     window.history.replaceState(window.history.state, '', url.toString());
 }
 
-export default function ProjectPage({ project, proposal, copyFrom, requestDetails, consultation, ocularVisit, versionDetail }: Props) {
+export default function ProjectPage({ project, proposal, copyFrom, requestDetails, consultation, ocularVisit }: Props) {
     const initial = fromAddress();
     // Opens on Proposal when it's the Design Specialist's turn, otherwise on the Brief.
     const [tab, setTab] = useState<Tab>(initial.tab ?? (project.design.needsAction ? 'proposal' : 'brief'));
@@ -122,7 +121,8 @@ export default function ProjectPage({ project, proposal, copyFrom, requestDetail
                 <ArrowLeft className="size-4" /> Assigned Projects
             </Link>
 
-            <section className="overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm">
+            {/* overflow-clip (not hidden) keeps the rounded corners without breaking the sticky panel and buttons inside. */}
+            <section className="overflow-clip rounded-2xl border border-black/10 bg-white shadow-sm">
                 <Header project={project} />
                 <WhatToDo project={project} proposal={proposal} />
 
@@ -136,9 +136,11 @@ export default function ProjectPage({ project, proposal, copyFrom, requestDetail
                 </div>
 
                 <div className="min-w-0 border-t border-black/10 p-4 sm:p-5 lg:p-6">
-                    {tab === 'proposal' ? (
-                        <ProposalPanel projectId={project.id} proposal={proposal} copyFrom={copyFrom} versionDetail={versionDetail} />
-                    ) : (
+                    {/* Hidden, not removed, on the Brief tab: unsaved edits to the version survive a look at the Brief. */}
+                    <div hidden={tab !== 'proposal'}>
+                        <ProposalPanel projectId={project.id} proposal={proposal} copyFrom={copyFrom} />
+                    </div>
+                    {tab === 'brief' && (
                         <div className="grid gap-4">
                             <div role="tablist" aria-label="Brief" className="flex flex-wrap gap-2">
                                 {SECTIONS.map((s) => (

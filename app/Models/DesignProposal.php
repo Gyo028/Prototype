@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $status draft | submitted
  * @property \Carbon\CarbonInterface|null $submitted_at
  * @property string|null $external_link
+ * @property string|null $designer_notes the Design Specialist's note to the Project Manager (staff only)
  * @property string $pm_review_decision pending | approved | revision_requested
  * @property string|null $pm_remarks
  * @property \Carbon\CarbonInterface|null $pm_reviewed_at
@@ -50,6 +51,7 @@ class DesignProposal extends Model
         'status',
         'submitted_at',
         'external_link',
+        'designer_notes',
         'pm_review_decision',
         'pm_remarks',
         'pm_reviewed_at',

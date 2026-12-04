@@ -43,6 +43,11 @@ class DesignSpecialistProposals
 
     public const MAX_ITEMS = 100;
 
+    public const NOTES_MAX = 1000;
+
+    /** Suggested in the Unit field; anything else can be typed (the unit is a label: subtotal = quantity × unit price). */
+    public const UNITS = ['set', 'pc', 'lot', 'roll', 'sqm', 'm', 'pax'];
+
     public function __construct(private StaffNotifier $notifier) {}
 
     /** True when the Design Specialist can prepare (draft or submit) the next version. */
@@ -91,6 +96,8 @@ class DesignSpecialistProposals
                 'maxMb' => self::MAX_MB,
                 'types2d' => self::TYPES_2D,
                 'types3d' => self::TYPES_3D,
+                'notesMax' => self::NOTES_MAX,
+                'units' => self::UNITS,
             ],
         ];
     }
@@ -98,7 +105,7 @@ class DesignSpecialistProposals
     /**
      * Saves the version being prepared; with $submit, sends it to the Project Manager.
      *
-     * @param  array{items?: array<int, array<string, mixed>>, externalLink?: ?string, remove3d?: bool}  $data
+     * @param  array{items?: array<int, array<string, mixed>>, externalLink?: ?string, remove3d?: bool, designerNotes?: ?string}  $data
      */
     public function save(Project $project, Employee $designer, array $data, ?UploadedFile $file2d, ?UploadedFile $file3d, bool $submit): DesignProposal
     {
@@ -115,6 +122,7 @@ class DesignSpecialistProposals
         $current3d = $draft?->files->first(fn (DesignProposalFile $f) => $f->file_category === DesignProposalFile::CATEGORY_3D && $f->is_current);
         $remove3d = (bool) ($data['remove3d'] ?? false);
         $link = self::clean($data['externalLink'] ?? null);
+        $notes = self::clean($data['designerNotes'] ?? null);
 
         // Acceptance criterion 4: no submission without the 2D design and a complete quotation.
         if ($submit) {
@@ -137,12 +145,13 @@ class DesignSpecialistProposals
         $removed = [];
 
         try {
-            $proposal = DB::transaction(function () use ($project, $designer, $draft, $next, $items, $file2d, $file3d, $current2d, $current3d, $remove3d, $link, $submit, $folder, &$stored, &$removed) {
+            $proposal = DB::transaction(function () use ($project, $designer, $draft, $next, $items, $file2d, $file3d, $current2d, $current3d, $remove3d, $link, $notes, $submit, $folder, &$stored, &$removed) {
                 $proposal = $draft ?? new DesignProposal(['project_id' => $project->project_id]);
                 $proposal->fill([
                     'design_specialist_id' => $designer->employee_id,
                     'version_number' => $next,
                     'external_link' => $link,
+                    'designer_notes' => $notes,
                     'quotation_amount' => round(collect($items)->sum('subtotal'), 2),
                     'status' => $submit ? DesignProposal::STATUS_SUBMITTED : DesignProposal::STATUS_DRAFT,
                     'submitted_at' => $submit ? Carbon::now(ConsultationScheduler::TIMEZONE) : null,
@@ -235,7 +244,7 @@ class DesignSpecialistProposals
     }
 
     /** One row of the version history table. @return array<string, mixed> */
-    private static function versionRow(DesignProposal $d): array
+    public static function versionRow(DesignProposal $d): array
     {
         $state = self::versionState($d);
 
@@ -254,7 +263,7 @@ class DesignSpecialistProposals
      *
      * @return array<string, mixed>|null
      */
-    public function versionDetail(Project $project, int $version): ?array
+    public function versionDetail(Project $project, int $version, ?callable $fileUrl = null): ?array
     {
         $d = $project->designProposals()
             ->where('status', DesignProposal::STATUS_SUBMITTED)
@@ -290,8 +299,9 @@ class DesignSpecialistProposals
         return self::versionRow($d) + [
             'submittedBy' => $d->designSpecialist?->full_name ?? 'Design Specialist',
             'reviews' => $reviews,
-            'files' => $this->filesData($project, $d),
+            'files' => $this->filesData($project, $d, $fileUrl),
             'externalLink' => $d->external_link,
+            'notes' => $d->designer_notes,
             'items' => $d->items->map(fn (DesignProposalItem $i) => self::itemData($i))->values()->all(),
             // The PM edits the lines when approving (backlog #24).
             'finalizedByPm' => $d->pm_review_decision === DesignProposal::APPROVED,
@@ -310,13 +320,17 @@ class DesignSpecialistProposals
             'design2d' => $files->firstWhere('category', '2d'),
             'design3d' => $files->firstWhere('category', '3d'),
             'externalLink' => $d->external_link,
+            'notes' => $d->designer_notes,
             'items' => $d->items->map(fn (DesignProposalItem $i) => self::itemData($i))->values()->all(),
         ];
     }
 
     /** @return list<array{id: int, name: string, category: string, url: string, viewable: bool}> */
-    private function filesData(Project $project, DesignProposal $d): array
+    private function filesData(Project $project, DesignProposal $d, ?callable $fileUrl = null): array
     {
+        // The Design Specialist's own file links unless another page gives its own (the Project Manager's).
+        $fileUrl ??= fn (DesignProposalFile $f) => "/design-specialist/projects/{$project->project_id}/proposal-files/{$f->proposal_file_id}";
+
         return $d->files->where('is_current', true)->values()->map(fn (DesignProposalFile $f) => [
             'id' => $f->proposal_file_id,
             'name' => $f->file_name,
@@ -326,7 +340,7 @@ class DesignSpecialistProposals
                 DesignProposalFile::CATEGORY_3D => '3d',
                 default => 'other',
             },
-            'url' => "/design-specialist/projects/{$project->project_id}/proposal-files/{$f->proposal_file_id}",
+            'url' => $fileUrl($f),
         ])->all();
     }
 

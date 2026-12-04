@@ -17,6 +17,8 @@ use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Models\SiteAccessDocument;
 use App\Services\ExecutionSchedules;
+use App\Services\DesignSpecialistProposals;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -101,16 +103,25 @@ class ProjectController extends Controller
         return Inertia::render('project-manager/projects', ['projects' => $projects]);
     }
 
-    public function show(Project $project): Response
+    public function show(Request $request, Project $project, DesignSpecialistProposals $proposals): Response
     {
-        $project->load(self::RELATIONS);
-
+        // Each prop is a function, so a partial reload (such as opening a design version) runs only its own queries.
         return Inertia::render('project-manager/project-show', [
-            'project' => self::toArray($project),
+            'project' => function () use ($project) {
+                $project->load(self::RELATIONS);
+
+                return self::toArray($project);
+            },
             // Backlog #21: the Design Specialists the project can be assigned to
-            'specialists' => self::specialists(),
+            'specialists' => fn () => self::specialists(),
             // Backlog #32: the Fabrication and Installation Heads
-            'setUpHeads' => ExecutionScheduleController::heads(),
+            'setUpHeads' => fn () => ExecutionScheduleController::heads(),
+            // Dec 4: one design proposal version's pop-up (?version=N): files, reviews, quotation and the designer's note.
+            'versionDetail' => Inertia::optional(fn () => $proposals->versionDetail(
+                $project,
+                (int) $request->query('version'),
+                fn (DesignProposalFile $f) => "/project-manager/projects/{$project->project_id}/design-proposal/files/{$f->proposal_file_id}",
+            )),
         ]);
     }
 
@@ -281,7 +292,7 @@ class ProjectController extends Controller
             'status' => $status,
             'submittedBy' => $d->designSpecialist?->full_name ?? $p->designSpecialist?->full_name ?? 'Design Specialist',
             'submittedAt' => $at($d->submitted_at),
-            'notes' => '', // not stored
+            'notes' => (string) $d->designer_notes, // the Design Specialist's note (Dec 4)
             'layoutSnapshotUrl' => null, // not stored
             'file' => null,
             'files' => $d->files->where('is_current', true)->values()
@@ -299,6 +310,13 @@ class ProjectController extends Controller
                 'discount' => 0,
             ],
             'review' => $review,
+            // Dec 4: every submitted version, newest first (the table); a version's details load when it's opened.
+            'history' => $p->designProposals
+                ->where('status', DesignProposal::STATUS_SUBMITTED)
+                ->sortByDesc('version_number')
+                ->map(fn (DesignProposal $v) => DesignSpecialistProposals::versionRow($v))
+                ->values()
+                ->all(),
                         // Capstone Scope #14: once the PM approved this version
             'quotationPdfUrl' => $d->pm_review_decision === DesignProposal::APPROVED ? "/project-manager/projects/{$p->project_id}/design-proposal/quotation" : null,
         ];

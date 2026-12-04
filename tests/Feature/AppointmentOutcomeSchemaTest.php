@@ -85,6 +85,7 @@ test('the design proposal tables have the agreed columns', function () {
         'design_proposal_id', 'project_id', 'design_specialist_id', 'version_number', 'quotation_amount', 'status',
         'submitted_at', 'external_link', 'pm_review_decision', 'pm_remarks', 'pm_reviewed_at', 'owner_review_decision',
         'owner_remarks', 'owner_reviewed_at', 'customer_decision', 'customer_remarks', 'decision_date', 'created_at', 'updated_at',
+        'designer_notes', // added for the Design Specialist's note to the PM (Dec 4)
     ]);
     expect(Schema::getColumnListing('design_proposal_files'))->toEqualCanonicalizing([
         'proposal_file_id', 'design_proposal_id', 'file_category', 'file_name', 'file_path', 'uploaded_at', 'is_current',

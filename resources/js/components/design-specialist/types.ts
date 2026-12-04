@@ -43,6 +43,8 @@ export type VersionDetail = VersionRow & {
     reviews: { role: 'Project Manager' | 'Owner' | 'Customer'; name: string | null; approved: boolean; remarks: string | null; at: string | null }[];
     files: ProposalFile[];
     externalLink: string | null;
+    /** The Design Specialist's note to the Project Manager (staff only). */
+    notes: string | null;
     items: QuoteLine[];
     finalizedByPm: boolean;
 };
@@ -61,11 +63,12 @@ export type ProposalPage = {
         design2d: ProposalFile | null;
         design3d: ProposalFile | null;
         externalLink: string | null;
+        notes: string | null;
         items: QuoteLine[];
     } | null;
     /** Submitted versions, newest first (the table; details load per version). */
     history: VersionRow[];
-    upload: { maxMb: number; types2d: string[]; types3d: string[] };
+    upload: { maxMb: number; types2d: string[]; types3d: string[]; notesMax: number; units: string[] };
 };
 
 export type RequestDetailsData = { request: RequestDetail; layout: RequestLayout | null };

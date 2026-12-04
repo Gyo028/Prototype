@@ -1,5 +1,6 @@
+import { router, usePage } from '@inertiajs/react';
 import { Box, ChevronRight, Copy, Download, ExternalLink, FileText, Files, History as HistoryIcon, Maximize2, MessageSquare, Receipt, Search, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { ListPager, pageSlice } from '@/components/customer/list-parts';
 import { peso } from '@/components/customer/project-types';
@@ -15,14 +16,16 @@ import { Skeleton } from '@/components/ui/skeleton';
  *    search by version number, so it stays short even with 100 rounds of revisions;
  *  - a row opens the version in a large pop-up (full screen on phones), kept in the address
  *    (?version=37&view=reviews) so a refresh or a shared link reopens it, and the draft form
- *    underneath stays as it was. Three tabs, each at full width (Dec 4):
+ *    underneath stays as it was. Three tabs, each at full width:
  *      · Files: the 2D design preview (PDF pages or the image; a DOCX shows a file card) with
  *        Open and Download, then the 3D file or link;
- *      · Reviews: the review timeline; long remarks wrap and keep their line breaks;
+ *      · Reviews: the Design Specialist's note, then the review timeline; long remarks wrap
+ *        and keep their line breaks;
  *      · Quotation: the full lines, and "Use in version N" while the next version is prepared.
  *    A returned version opens on Reviews (why it's opened), others on Files. No arrows:
  *    versions are picked from the table.
- * A version's details load the first time it is opened (see proposal-panel).
+ * A version's details load the first time it is opened (useVersionPopup). Also used, read-only,
+ * on the Project Manager's design step.
  */
 
 const PAGE_SIZE = 10;
@@ -50,6 +53,73 @@ export const stamp = (iso: string | null) =>
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—');
 
 const ext = (name: string) => name.split('.').pop()?.toLowerCase() ?? '';
+
+/* ---------------- Opening a version (shared by the Design Specialist and the Project Manager) ---------------- */
+
+/** The version in the address (?version=37), if any. */
+function versionInAddress(): number | null {
+    if (typeof window === 'undefined') return null;
+    const v = Number(new URLSearchParams(window.location.search).get('version'));
+    return Number.isInteger(v) && v > 0 ? v : null;
+}
+
+/** Puts the open version in the address, or takes it out (with its tab), without a visit. */
+function versionToAddress(version: number | null) {
+    const url = new URL(window.location.href);
+    if (version === null) {
+        url.searchParams.delete('version');
+        url.searchParams.delete('view');
+    } else url.searchParams.set('version', String(version));
+    window.history.replaceState(window.history.state, '', url.toString());
+}
+
+/**
+ * The version pop-up's state. A version's details are the page's optional prop
+ * "versionDetail", asked for with ?version=N the first time that version opens, and kept
+ * after that; the open version stays in the address so a refresh or a link reopens it.
+ */
+export function useVersionPopup() {
+    const { versionDetail } = usePage<{ versionDetail?: VersionDetail | null }>().props;
+    const [open, setOpen] = useState<number | null>(versionInAddress);
+    const [details, setDetails] = useState<Record<number, VersionDetail | null>>({});
+    const [loading, setLoading] = useState<number | null>(null);
+    // The version last asked for (a missing version comes back as null, without its number).
+    const requested = useRef<number | null>(null);
+
+    // Keep each version's details once they arrive.
+    useEffect(() => {
+        if (versionDetail === undefined) return;
+        const key = versionDetail ? versionDetail.version : requested.current;
+        if (key === null) return;
+        setDetails((d) => ({ ...d, [key]: versionDetail }));
+    }, [versionDetail]);
+
+    // Fetch the open version's details the first time it's opened.
+    useEffect(() => {
+        if (open === null || open in details || loading === open) return;
+        requested.current = open;
+        setLoading(open);
+        router.reload({
+            only: ['versionDetail'],
+            data: { version: open },
+            onFinish: () => setLoading((v) => (v === open ? null : v)),
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, details]);
+
+    return {
+        open,
+        detail: open === null ? undefined : details[open],
+        openVersion: (v: number) => {
+            setOpen(v);
+            versionToAddress(v);
+        },
+        close: () => {
+            setOpen(null);
+            versionToAddress(null);
+        },
+    };
+}
 
 /* ---------------- The table ---------------- */
 
@@ -323,11 +393,25 @@ function FilesTab({ detail: d }: { detail: VersionDetail }) {
 function ReviewsTab({ detail: d }: { detail: VersionDetail }) {
     const waiting = WAITING[d.state.key];
 
+    const note = d.notes ? (
+        <div className="mx-auto mb-5 max-w-3xl rounded-lg bg-black/[0.03] p-3">
+            <p className="text-xs font-bold tracking-wide text-ink-soft uppercase">Note from the Design Specialist</p>
+            <p className="mt-1 text-sm leading-relaxed break-words whitespace-pre-line text-ink">{d.notes}</p>
+        </div>
+    ) : null;
+
     if (d.reviews.length === 0 && waiting) {
-        return <p className="py-8 text-center text-sm text-ink-soft">No reviews yet. This version is waiting for the {waiting === 'Customer' ? 'customer' : waiting}.</p>;
+        return (
+            <>
+                {note}
+                <p className="py-8 text-center text-sm text-ink-soft">No reviews yet. This version is waiting for the {waiting === 'Customer' ? 'customer' : waiting}.</p>
+            </>
+        );
     }
 
     return (
+        <>
+        {note}
         <ol className="mx-auto grid max-w-3xl">
             {d.reviews.map((r, i) => {
                 const last = i === d.reviews.length - 1 && !waiting;
@@ -365,6 +449,7 @@ function ReviewsTab({ detail: d }: { detail: VersionDetail }) {
                 </li>
             )}
         </ol>
+        </>
     );
 }
 

@@ -16,6 +16,7 @@
  * The SAMPLE_PROJECTS list is only used while the backend is not ready yet.
  */
 
+import type { VersionRow } from '@/components/design-specialist/types';
 import { billingStatus, samplePayment, verified } from '@/data/project-manager/payments';
 import type { Billing, BillingDispute, Payment } from '@/data/project-manager/payments';
 import type { ExecutionSchedule, ExecutionStatus, StatusUpdate } from '@/data/project-manager/execution';
@@ -108,6 +109,7 @@ export type DesignProposal = {
     files?: (StoredFile & { category: string })[]; // backend only: the designer's files (2D design, 3D visualization, other)
     externalLink?: string | null; // backend only: e.g. a shared folder with large 3D files
     quotationPdfUrl?: string | null; // backend only: the finalized quotation PDF, once the PM approved (Scope #14)
+    history?: VersionRow[]; // backend only (Dec 4): every submitted version, newest first; one opens in a pop-up
     review: {
         decision: 'approve' | 'return';
         remarks: string | null; // required when returned for revision
