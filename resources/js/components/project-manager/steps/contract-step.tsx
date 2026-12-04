@@ -114,7 +114,7 @@ export default function ContractStep({ project, usingSample, managerName, onSave
                 <div className="grid gap-4">
                     {contract.status === 'Approved' && (
                         <CompletedNotice>
-                            <b>Contract verified.</b> Once the down payment is paid (Payments below), fabrication can be scheduled.
+                            <b>Contract verified.</b> Fabrication can now be scheduled. The customer pays the final bill (Payments below) before the project is completed.
                         </CompletedNotice>
                     )}
                     {contract.status === 'Rejected' && waiting && (
@@ -196,7 +196,7 @@ export default function ContractStep({ project, usingSample, managerName, onSave
                                             placeholder={
                                                 decision === 'reject'
                                                     ? 'e.g. Page 3 is missing the customer signature. Please sign every page and upload again.'
-                                                    : 'e.g. Contract verified. Please proceed with the down payment.'
+                                                    : 'e.g. Contract verified. Please pay the final bill on or before the event day.'
                                             }
                                             className={cx(textareaClass, error && 'border-red-500')}
                                         />

@@ -107,6 +107,7 @@ export type DesignProposal = {
     quotation: Quotation | null; // finalized by the Project Manager when approving
     files?: (StoredFile & { category: string })[]; // backend only: the designer's files (2D design, 3D visualization, other)
     externalLink?: string | null; // backend only: e.g. a shared folder with large 3D files
+    quotationPdfUrl?: string | null; // backend only: the finalized quotation PDF, once the PM approved (Scope #14)
     review: {
         decision: 'approve' | 'return';
         remarks: string | null; // required when returned for revision
@@ -147,6 +148,12 @@ export type ContractSubmission = {
 /* ---------- the project ---------- */
 
 /** An approved service request plus everything recorded while planning it. */
+/** Adviser revision G3: how the booked consultation is held (sent by the backend only). */
+export type ConsultationMeeting = {
+    mode: 'Online' | 'Face to face';
+    place: string | null; // face to face: where it is held
+    link: string | null; // online: the meeting link the Project Manager sent
+};  
 export type Project = ProjectRequest & {
     reservationFee: { amount: number; paid: boolean }; // billed after the consultation, verified in step 2
     ocularVisitAt: string | null; // 'YYYY-MM-DDTHH:mm', booked by the customer
@@ -167,6 +174,7 @@ export type Project = ProjectRequest & {
     onHold?: boolean; // the customer is still deciding after the consultation
     consultationAt?: string | null; // 'YYYY-MM-DDTHH:mm', the consultation the customer booked; null when none is booked
     consultationNote?: string | null; // why the last booking was closed (rescheduled / did not attend)
+    consultationMeeting?: ConsultationMeeting | null; // adviser revision G3: how the booked consultation is held
     ocularVisitStatus?: 'pending' | 'tentative' | 'confirmed' | 'completed' | null; // pending = waiting for the site access documents
     siteAccessDocuments?: SiteAccessDocument[]; // third-party venues only: authorization letter + venue permit
     assignmentLocked?: boolean; // the designer already submitted a design proposal, so they can no longer be changed
@@ -224,10 +232,6 @@ export const isCancelled = (p: Project) => executionStatus(p) === 'Cancelled' ||
 
 const ocularRequired = (p: Project) => p.consultation?.ocularVisit.required ?? true;
 
-/** Fabrication can start once the contract is approved AND the down payment is paid (revision, Nov 19). */
-export const downPaymentPaid = (p: Project) =>
-    p.billings.some((b) => b.type === 'Down Payment' && billingStatus(b, p.payments) === 'Paid');
-
 /** Whether one piece of the planning work is finished. */
 export function isStepComplete(p: Project, key: PartKey): boolean {
     switch (key) {
@@ -269,6 +273,8 @@ export function waitingReason(p: Project, key: PartKey): string | null {
             return null;
         case 'reservationFee': {
             const pending = p.payments.some((x) => x.type === 'Reservation Fee' && x.status === 'For Verification');
+                        // A reservation fee dispute needs the Project Manager (backlog #31).
+            if (p.disputes.some((d) => d.billingType === 'Reservation Fee' && d.status !== 'Resolved')) return null;
             if (!pending) return `Waiting for the customer to pay the reservation fee (${peso(p.reservationFee.amount)}) and upload the receipt.`;
             return null;
         }
@@ -295,7 +301,7 @@ export function waitingReason(p: Project, key: PartKey): string | null {
         case 'payments': {
             if (p.billings.length === 0) return 'Waiting for the billing to be issued to the customer.';
             if (p.payments.some((x) => x.billingId !== null && x.status === 'For Verification')) return null;
-            if (p.disputes.some((d) => d.status !== 'Resolved')) return null; // a billing dispute needs the Project Manager
+            if (p.disputes.some((d) => d.billingType !== 'Reservation Fee' && d.status !== 'Resolved')) return null; // a billing dispute needs the Project Manager
             const unpaid = p.billings.filter((b) => billingStatus(b, p.payments) === 'Unpaid');
             if (unpaid.length === 0) return null;
             return `Waiting for the customer to pay: ${unpaid.map((b) => `${b.type} (${peso(b.amount)})`).join(', ')}.`;
@@ -309,7 +315,7 @@ const partsOf = (key: StepKey): readonly PartKey[] => STEPS.find((s) => s.key ==
 
 /**
  * Whether a whole wizard step is finished.
- * Contract: the contract is approved and the down payment is paid. The other bills are
+ * You can change it to "the contract is verified.
  * still collected inside the Contract step (completion and payment are tracked separately).
  */
 export function isWizardStepComplete(p: Project, key: StepKey): boolean {
@@ -322,7 +328,8 @@ export function isWizardStepComplete(p: Project, key: StepKey): boolean {
         if (index < stageIndex) return true;
         if (index > stageIndex) return false;
     }
-    if (key === 'contract') return isStepComplete(p, 'contract') && downPaymentPaid(p);
+    // Nov 30 (group's update): fabrication starts once the contract is verified; the final bill is paid before completion.
+    if (key === 'contract') return isStepComplete(p, 'contract');
     return partsOf(key).every((part) => isStepComplete(p, part));
 }
 
