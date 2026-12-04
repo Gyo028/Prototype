@@ -23,6 +23,7 @@ test('the project tables follow the ERD column names', function () {
         'design_assigned_at', 'customer_proceed_decision', 'ocular_visit_required', 'customer_rating',
         'customer_review_text', 'customer_reviewed_at', 'featured_on_website', 'created_at', 'updated_at',
         'project_code', // "PRJ-26-0001"
+        'status_remarks', 'status_changed_at', // added for PM status changes
     ]);
     expect(Schema::getColumnListing('project_schedules'))->toEqualCanonicalizing([
         'schedule_id', 'project_id', 'schedule_type', 'start_datetime', 'end_datetime', 'schedule_status', 'remarks',
@@ -30,6 +31,8 @@ test('the project tables follow the ERD column names', function () {
         'venue_ownership', // added for ocular visits (Slice 3)
         'completed_at', // added for fabrication / installation completion
         'meeting_place', // added for face-to-face consultations (where to meet)
+        'assigned_employee_id', 'activity', 'work_order_instructions', 'work_order_sent_at', // added for work orders (Backlog #33)
+        'meeting_link', // added for online meeting links
     ]);
 });
 

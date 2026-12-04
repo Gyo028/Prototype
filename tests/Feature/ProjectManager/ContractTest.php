@@ -152,8 +152,6 @@ test('approving verifies the contract, issues the final bill and starts fabricat
         ->and($this->contract->executed_contract_path)->not->toBeNull()
         ->and($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->pluck('amount')->map(fn ($a) => (float) $a)->all())
         ->toBe([175000.0]) // Nov 30: one final bill (₱200,000 − ₱25,000)
-        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::FABRICATING); // work starts when the contract is verified
-        ->toBe([175000.0]) // one final bill: ₱200,000 − the ₱25,000 reservation fee
         ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::FABRICATING); // work starts once the contract is verified
 
     $page = pmCtPage($this)['contract'];

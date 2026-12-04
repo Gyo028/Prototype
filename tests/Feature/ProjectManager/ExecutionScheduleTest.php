@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 use App\Enums\Role;
 use App\Models\Contract;
@@ -111,7 +111,7 @@ function exReschedule($test, string $phase, array $data)
     return $test->actingAs($test->pm)->put(route('project-manager.projects.execution-schedule.reschedule', [$test->project, $phase]), $data);
 }
 
-function exPage($test): array
+function pmExPage($test): array
 {
     $result = null;
     $test->actingAs($test->pm)
@@ -130,7 +130,7 @@ function exCurrent($test, string $type): ?ProjectSchedule
 }
 
 test('the page lists the heads and has no schedule yet', function () {
-    $page = exPage($this);
+    $page = pmExPage($this);
 
     expect($page['project']['execution'])->toBeNull()
         ->and(collect($page['setUpHeads'])->pluck('name', 'phase')->all())->toBe([
@@ -151,7 +151,7 @@ test('saving the schedule saves both phases with their dates and heads', functio
         ->and($fab->schedule_status)->toBe(ProjectSchedule::STATUS_CONFIRMED)
         ->and($inst->assigned_employee_id)->toEqual($this->instHead->employee_id);
 
-    $execution = exPage($this)['project']['execution'];
+    $execution = pmExPage($this)['project']['execution'];
     expect($execution['fabrication']['headName'])->toBe('Mark Cruz')
         ->and($execution['fabrication']['activities'][0]['activity'])->toBe('Build the stage backdrop and floral arch')
         ->and($execution['fabrication']['activities'][0]['scheduledDate'])->toBe('2027-01-10')
@@ -200,7 +200,7 @@ test('rescheduling needs a reason and keeps the old dates with the reason', func
     expect($fab->start_datetime->toDateString())->toBe('2027-01-13')
         ->and($fab->assigned_employee_id)->toEqual($other->employee_id);
 
-    $phase = exPage($this)['project']['execution']['fabrication'];
+    $phase = pmExPage($this)['project']['execution']['fabrication'];
     expect($phase['headName'])->toBe('Paolo Cruz')
         ->and($phase['changes'])->toHaveCount(1)
         ->and($phase['changes'][0]['reason'])->toBe('The supplier delivered late.');
@@ -214,13 +214,13 @@ test('a finished phase cannot be rescheduled', function () {
     'headId' => $this->fabHead->employee_id, 'activity' => 'Build the stage backdrop', 'startDate' => '2027-01-13', 'targetDate' => '2027-01-23', 'reason' => 'Late.',
     ])->assertSessionHasErrors('schedule');
 
-    expect(exPage($this)['project']['execution']['fabrication']['completion'])->not->toBeNull();
+    expect(pmExPage($this)['project']['execution']['fabrication']['completion'])->not->toBeNull();
 });
 
 test('each head shows how many open schedules they have', function () {
     exSave($this, exForm($this));
 
-    $heads = collect(exPage($this)['setUpHeads'])->keyBy('name');
+    $heads = collect(pmExPage($this)['setUpHeads'])->keyBy('name');
     expect($heads['Mark Cruz']['activeAssignments'])->toBe(1)
         ->and($heads['Jun Cruz']['activeAssignments'])->toBe(1);
 });
