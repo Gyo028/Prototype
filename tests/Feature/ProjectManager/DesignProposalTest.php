@@ -13,6 +13,8 @@ use App\Models\ServiceRequest;
 use App\Models\User;
 use Database\Seeders\ServiceAssetSeeder;
 use Illuminate\Support\Facades\Storage;
+use App\Mail\NoticeMail;
+use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
@@ -239,5 +241,38 @@ test('the project manager can open a proposal file; other roles cannot', functio
     $this->actingAs($this->pm)->get(route('project-manager.projects.design-proposal.file', [$this->project, $file]))->assertOk();
     $this->actingAs(User::factory()->create(['role' => Role::Customer]))
         ->get(route('project-manager.projects.design-proposal.file', [$this->project, $file]))
+        ->assertForbidden();
+});
+
+/* ---------- fix list (Nov 27): Workflow email ---------- */
+
+test('returning for revision emails the Design Specialist', function () {
+    Mail::fake();
+
+    dpDecide($this, 'return', ['remarks' => 'Move the stage to the north wall.'])->assertSessionHasNoErrors();
+
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'A new revision cycle has begun' && $m->details['Revision remarks'] === 'Move the stage to the north wall.');
+});
+
+/* ---------- Capstone Scope #14 (Nov 30): quotation PDF ---------- */
+
+test('the finalized quotation can be downloaded as a PDF once the PM approves it', function () {
+    $url = route('project-manager.projects.design-proposal.quotation', $this->project);
+
+    expect(pmDpPage($this)['designProposal']['quotationPdfUrl'])->toBeNull();
+    $this->actingAs($this->pm)->get($url)->assertNotFound();
+
+    dpDecide($this, 'approve', ['quotation' => ['items' => dpLines($this->proposal), 'discount' => 0]])->assertSessionHasNoErrors();
+
+    expect(pmDpPage($this)['designProposal']['quotationPdfUrl'])->toBe("/project-manager/projects/{$this->project->project_id}/design-proposal/quotation");
+    $response = $this->actingAs($this->pm)->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    expect($response->headers->get('Content-Disposition'))->toContain($this->project->fresh()->project_code.'-Quotation-v1.pdf');
+});
+
+test('other roles cannot download the quotation PDF', function () {
+    dpDecide($this, 'approve', ['quotation' => ['items' => dpLines($this->proposal), 'discount' => 0]]);
+
+    $this->actingAs(User::factory()->create(['role' => Role::Customer]))
+        ->get(route('project-manager.projects.design-proposal.quotation', $this->project))
         ->assertForbidden();
 });

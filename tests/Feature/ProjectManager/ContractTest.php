@@ -18,6 +18,8 @@ use App\Services\ReservationFees;
 use Database\Seeders\ServiceAssetSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use App\Mail\NoticeMail;
+use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
 
 
@@ -149,6 +151,8 @@ test('approving verifies the contract, issues the final bill and starts fabricat
         ->and($this->contract->checklist)->toBe(Contracts::CHECKLIST)
         ->and($this->contract->executed_contract_path)->not->toBeNull()
         ->and($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->pluck('amount')->map(fn ($a) => (float) $a)->all())
+        ->toBe([175000.0]) // Nov 30: one final bill (₱200,000 − ₱25,000)
+        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::FABRICATING); // work starts when the contract is verified
         ->toBe([175000.0]) // one final bill: ₱200,000 − the ₱25,000 reservation fee
         ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::FABRICATING); // work starts once the contract is verified
 
@@ -223,4 +227,15 @@ test('the project manager can open the signed contract; other roles cannot', fun
 
     $this->actingAs($this->pm)->get(route('project-manager.projects.contract.file', [$this->project, $this->contract]))->assertOk();
     $this->actingAs($this->customerUser)->get(route('project-manager.projects.contract.file', [$this->project, $this->contract]))->assertForbidden();
+});
+
+/* ---------- fix list (Nov 27): Workflow emails ---------- */
+
+test('the customer is emailed when the contract is returned', function () {
+    Mail::fake();
+    pmCtSign($this);
+
+    ctDecide($this, 'reject', ['remarks' => 'Page 2 is not signed.'])->assertSessionHasNoErrors();
+
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Please resubmit your contract' && $m->details['Remarks'] === 'Page 2 is not signed.');
 });

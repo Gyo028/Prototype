@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { Check, ExternalLink, FileText, LayoutGrid, Undo2 } from 'lucide-react';
+import { Check, Download, ExternalLink, FileText, LayoutGrid, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { DangerButton, Field, GoldButton, OutlineButton, Pill, cx, textareaClass } from '@/components/dashboard/ui';
@@ -208,6 +208,14 @@ export default function DesignProposalStep({ project, usingSample, managerName, 
                     {proposal.status !== 'Submitted' && proposal.quotation && (
                         <Section title="Finalized Quotation">
                             <QuotationSummary quotation={proposal.quotation} />
+                                {proposal.quotationPdfUrl && (
+                                <a
+                                    href={proposal.quotationPdfUrl}
+                                    className="mt-3 inline-flex items-center gap-2 rounded-lg border border-black/15 px-3 py-2 text-sm font-semibold text-ink transition hover:border-gold hover:bg-gold/10"
+                                >
+                                    <Download className="size-4" /> Download Quotation (PDF)
+                                </a>
+                            )}
                         </Section>
                     )}
                                         {/* Submitted: finalize the quotation and decide */}

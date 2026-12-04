@@ -19,3 +19,10 @@ Illuminate\Support\Facades\Schedule::command('billings:cancel-overdue')->dailyAt
 Artisan::command('contracts:regenerate', function (App\Services\Contracts $contracts) {
     $this->info($contracts->regenerateUnsigned().' unsigned contract(s) regenerated.');
 })->purpose('Rebuild unsigned contract PDFs from the current template');
+
+// Capstone Scope #11 (leader, Nov 30): email each Fabrication / Installation Head 2 days before the target date.
+Artisan::command('schedules:remind-deadlines', function (App\Services\DeadlineReminders $reminders) {
+    $this->info($reminders->send().' deadline reminder(s) sent.');
+})->purpose('Email the Heads whose fabrication / installation is due in 2 days');
+
+Illuminate\Support\Facades\Schedule::command('schedules:remind-deadlines')->dailyAt('08:00')->timezone('Asia/Manila');

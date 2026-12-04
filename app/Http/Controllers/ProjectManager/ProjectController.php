@@ -16,6 +16,7 @@ use App\Models\Project;
 use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Models\SiteAccessDocument;
+use App\Services\ExecutionSchedules;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -46,11 +47,13 @@ class ProjectController extends Controller
         'designProposals.files',
         'designProposals.designSpecialist',
         'contracts.reviewer',
-        'billings.payments',
+        'billings.payments.recordedBy',
+        'schedules.changedBy',
+        'schedules.assignedEmployee',
     ];
 
     /** The database status → the status shown on the pages (revision, Nov 19). */
-    private const STATUS_NAMES = [
+    public const STATUS_NAMES = [
         ProjectStatus::CONSULTATION => 'Consultation',
         ProjectStatus::BOOKED => 'Ocular Visit',
         ProjectStatus::SITE_ASSESSMENT => 'Ocular Visit',
@@ -106,6 +109,8 @@ class ProjectController extends Controller
             'project' => self::toArray($project),
             // Backlog #21: the Design Specialists the project can be assigned to
             'specialists' => self::specialists(),
+            // Backlog #32: the Fabrication and Installation Heads
+            'setUpHeads' => ExecutionScheduleController::heads(),
         ]);
     }
 
@@ -138,6 +143,8 @@ class ProjectController extends Controller
             'consultationAt' => $booked ? self::slot($booked) : null,
             'consultationNote' => ! $booked && ! $held ? $closed?->remarks : null,
             'consultation' => self::consultation($p, $held),
+            // Adviser revision G3: online (with the link sent) or face to face (with the place)
+            'consultationMeeting' => $booked ? MeetingLinkController::page($booked) : null,
 
             // Step 2 · Ocular Visit: the reservation fee (backlog #27); the site assessment comes with #20
             'reservationFee' => [
@@ -164,11 +171,14 @@ class ProjectController extends Controller
             'designProposal' => self::designProposal($p, $request['customer']['name']),
                  // Step 4 · Contract (backlog #18)
             'contract' => self::contract($p),
-            'billings' => [],
-            'payments' => $fee ? $fee->payments->sortBy('payment_id')->map(fn (Payment $pay) => self::payment($pay, 'Reservation Fee'))->values()->all() : [], // only the reservation fee's for now
-            'disputes' => [],
-            'execution' => null,
-            'statusUpdates' => [],
+                        // Step 4 · Contract: the bills issued after the contract and every payment (backlog #27)
+            'billings' => array_values(array_map(fn (array $b) => $b['page'], self::bills($p))),
+            'payments' => self::payments($p),
+                        // Billing disputes (backlog #31)
+            'disputes' => self::disputes($p),
+                        // Step 5 · Fabrication and Step 6 · Installation (backlog #32)
+            'execution' => ExecutionScheduleController::page($p, app(ExecutionSchedules::class)),
+            'statusUpdates' => ProjectStatusController::page($p),
         ]);
     }
 
@@ -289,6 +299,8 @@ class ProjectController extends Controller
                 'discount' => 0,
             ],
             'review' => $review,
+                        // Capstone Scope #14: once the PM approved this version
+            'quotationPdfUrl' => $d->pm_review_decision === DesignProposal::APPROVED ? "/project-manager/projects/{$p->project_id}/design-proposal/quotation" : null,
         ];
     }
     /** The site assessment recorded on the held ocular visit, or null. */
@@ -332,6 +344,76 @@ class ProjectController extends Controller
             'uploadedAt' => $d->uploaded_at?->toIso8601String(),
         ];
     }
+        /**
+     * The customer's billing disputes, newest first (backlog #31). A reservation fee dispute
+     * shows on the Reservation Fee part; the others on Payments.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function disputes(Project $p): array
+    {
+        $types = collect(self::bills($p))->mapWithKeys(fn (array $b) => [$b['model']->billing_id => $b['type']]);
+
+        return $p->billings
+            ->whereNotNull('dispute_status')
+            ->sortByDesc('billing_id')
+            ->map(fn (Billing $b) => DisputeController::page($p, $b, $types[$b->billing_id] ?? 'Reservation Fee'))
+            ->values()
+            ->all();
+    }
+    /**
+     * The bills after the contract, oldest first, with the page's type: the first final
+     * billing is the down payment, the second the remaining balance ("Final Payment").
+     *
+     * @return list<array{model: Billing, type: string, page: array<string, mixed>}>
+     */
+    private static function bills(Project $p): array
+    {
+        return $p->billings
+            ->whereIn('billing_type', [Billing::TYPE_FINAL_BILLING, Billing::TYPE_ADDITIONAL_CHARGE])
+            ->sortBy('billing_id')
+            ->map(function (Billing $b) {
+                $type = $b->billing_type === Billing::TYPE_ADDITIONAL_CHARGE ? 'Additional Charge' : 'Final Bill';
+
+            // Additional charges keep the details and the reason together in description (backlog #29).
+                [$details, $reason] = $type === 'Additional Charge'
+                    ? AdditionalChargeController::split($b->description)
+                    : [$b->description, null];
+
+                return ['model' => $b, 'type' => $type, 'page' => [
+                                        'id' => $b->billing_id,
+                    'type' => $type,
+                    'amount' => (float) $b->amount,
+                    'issuedAt' => $b->issued_at->toIso8601String(),
+                    'description' => $details,
+                    'reason' => $reason,
+                    'recordedBy' => null, // not stored
+                ]];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Every payment the customer made: the reservation fee's and the bills', oldest first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function payments(Project $p): array
+    {
+        $fee = $p->billings->firstWhere('billing_type', Billing::TYPE_RESERVATION_FEE);
+        $list = $fee ? $fee->payments->map(fn (Payment $pay) => self::payment($pay, 'Reservation Fee'))->all() : [];
+
+        foreach (self::bills($p) as $bill) {
+            foreach ($bill['model']->payments as $pay) {
+                $list[] = self::payment($pay, $bill['type']);
+            }
+        }
+
+        usort($list, fn (array $a, array $b) => $a['id'] <=> $b['id']);
+
+        return $list;
+    }
     /** The page's payment statuses ↔ payments.status. */
     private const PAYMENT_STATUSES = [
         Payment::STATUS_SUBMITTED => 'For Verification',
@@ -362,17 +444,17 @@ class ProjectController extends Controller
             'type' => $type,
             'amount' => (float) $pay->amount_paid,
             'method' => self::PAYMENT_METHODS[$pay->payment_method] ?? $pay->payment_method,
-            'referenceNo' => $pay->payment_reference,
+            'referenceNo' => $pay->payment_method === Payment::METHOD_CHEQUE ? 'Cheque '.$pay->payment_reference : $pay->payment_reference,
             'paidOn' => $pay->payment_date->toDateString(),
             'receipt' => $pay->receipt_file_path
                 ? ['name' => $pay->receipt_file_name ?: basename($pay->receipt_file_path), 'url' => "/project-manager/payments/{$pay->payment_id}/receipt"]
                 : null,
-            'chequeNo' => null,
+            'chequeNo' => $pay->payment_method === Payment::METHOD_CHEQUE ? $pay->payment_reference : null, // kept in payment_reference (backlog #28)
             'submittedAt' => $pay->submitted_at->toIso8601String(),
             'status' => self::PAYMENT_STATUSES[$pay->status] ?? $pay->status,
             'review' => $decided ? [
                 'remarks' => $pay->remarks,
-                'reviewedBy' => 'Project Manager',
+                'reviewedBy' => $pay->payment_method !== Payment::METHOD_QR_PH ? ($pay->recordedBy?->name ?? 'Project Manager') : 'Project Manager', // cash / cheque: who recorded it
                 'reviewedAt' => $pay->verified_at?->toIso8601String(),
             ] : null,
         ];

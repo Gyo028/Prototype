@@ -71,6 +71,11 @@ class ProjectSchedule extends Model
         'venue_ownership',
         'remarks',
         'changed_by',
+        'assigned_employee_id',
+        'work_order_instructions',
+        'work_order_sent_at',
+        'activity',
+        'meeting_link',
     ];
 
     protected function casts(): array
@@ -79,6 +84,7 @@ class ProjectSchedule extends Model
             'start_datetime' => 'datetime',
             'end_datetime' => 'datetime',
             'completed_at' => 'datetime',
+            'work_order_sent_at' => 'datetime',
         ];
     }
 
@@ -94,6 +100,11 @@ class ProjectSchedule extends Model
         return $this->belongsTo(User::class, 'changed_by');
     }
 
+    /** The Fabrication / Installation Head responsible for it (backlog #32). @return BelongsTo<Employee, $this> */
+    public function assignedEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'assigned_employee_id');
+    }
     /** What came out of a held consultation or ocular visit. @return HasOne<AppointmentOutcome, $this> */
     public function outcome(): HasOne
     {
