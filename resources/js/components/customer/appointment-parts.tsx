@@ -372,15 +372,30 @@ export function HistoryFold({ earlier }: { earlier: AppointmentSchedule[] }) {
 }
 
 /**
- * The booking steps across the top of a booking form (consultation, ocular visit). Finished ones turn green;
- * the first unfinished one is gold. Phones: two per row; laptops: one row.
+ * The booking steps across the top of a booking form (consultation, ocular visit, new request). Finished ones
+ * turn green; the first unfinished one is gold. Phones: two per row; laptops: one row (four steps, or three).
  */
-export function BookingGuide({ steps }: { steps: { title: string; hint: string; done: boolean }[] }) {
+export function BookingGuide({
+    steps,
+    label = 'How to book',
+    className,
+}: {
+    steps: { title: string; hint: string; done: boolean }[];
+    label?: string;
+    className?: string;
+}) {
     const next = steps.findIndex((s) => !s.done);
 
     return (
         // gap-px over a grey background draws the dividers between steps on every layout.
-        <ol className="grid grid-cols-1 gap-px border-b border-black/10 bg-black/10 sm:grid-cols-2 lg:grid-cols-4" aria-label="How to book">
+        <ol
+            className={cx(
+                'grid grid-cols-1 gap-px border-b border-black/10 bg-black/10',
+                steps.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4',
+                className,
+            )}
+            aria-label={label}
+        >
             {steps.map((s, i) => {
                 const current = i === next;
                 return (

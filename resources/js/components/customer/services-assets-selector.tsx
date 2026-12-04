@@ -1,4 +1,4 @@
-import { AlertTriangle, ChevronDown, Info, ListChecks, Plus, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Eye, Info, ListChecks, Plus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import LayoutPreview, { syncLayoutView } from '@/components/customer/layout-preview';
@@ -6,6 +6,7 @@ import type { CustomItem, LayoutChoice, LayoutLine } from '@/components/customer
 import { assetPriceLabel, resolveLayout, tickedAssetIds } from '@/components/customer/layout-selection';
 import type { BaseFee, CatalogAsset, CatalogService, CatalogTheme } from '@/components/customer/request-catalog';
 import { defaultThemeFor, isPerGuest, parseBudgetRange, peso, quantityFor, themeFits } from '@/components/customer/request-catalog';
+import { StepHint, StepNote, StepNumber } from '@/components/customer/step-hint';
 import { Field, GoldButton, OutlineButton, cx, inputClass, textareaClass } from '@/components/dashboard/ui';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
@@ -41,6 +42,81 @@ type VenueFilter = (typeof VENUE_FILTERS)[number];
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+/**
+ * The initial quotation: the same arithmetic the server uses when the request is saved.
+ * Shared with the request form's Confirm pop-up.
+ */
+export function estimateQuotation({
+    baseFee,
+    services,
+    serviceIds,
+    theme,
+    assets,
+    layoutChoice,
+    guests,
+}: {
+    baseFee: BaseFee | null;
+    services: CatalogService[];
+    serviceIds: number[];
+    theme: CatalogTheme | undefined;
+    assets: CatalogAsset[];
+    layoutChoice: LayoutChoice;
+    guests: number;
+}) {
+    const selectedServices = services.filter((s) => serviceIds.includes(s.id));
+    const lines = resolveLayout(theme, assets, layoutChoice, guests);
+    const servicesTotal = selectedServices.reduce((sum, s) => sum + s.price * quantityFor(s, guests), 0);
+    const assetsTotal = lines.reduce((sum, l) => sum + (l.subtotal ?? 0), 0);
+
+    return {
+        selectedServices,
+        lines,
+        servicesTotal,
+        assetsTotal,
+        pricedLines: lines.filter((l) => l.unitPrice !== null).length,
+        toBePriced: lines.filter((l) => l.unitPrice === null).length,
+        total: (baseFee?.price ?? 0) + servicesTotal + assetsTotal,
+    };
+}
+
+export type BudgetStatus = { tone: 'within' | 'under' | 'over'; message: string };
+
+/**
+ * The estimate against the budget picked on Project Details. Always one of the three, so the line
+ * never disappears: within (green), under (blue) or over (red). Null only without a budget.
+ */
+export function budgetStatus(total: number, budget: string): BudgetStatus | null {
+    const range = budget ? parseBudgetRange(budget) : null;
+    if (!range) return null;
+
+    if (range.max !== null && total > range.max) {
+        return { tone: 'over', message: `This is ${peso(total - range.max)} over your selected budget (${budget}).` };
+    }
+    if (total < range.min) {
+        return { tone: 'under', message: `This is ${peso(range.min - total)} under your selected budget (${budget}). You may have room to add more.` };
+    }
+    return { tone: 'within', message: `Within your budget (${budget}).` };
+}
+
+const BUDGET_TONES = {
+    within: { icon: CheckCircle2, box: 'bg-green-50', iconClass: 'text-green-600', text: 'text-green-800' },
+    under: { icon: Info, box: 'bg-sky-50', iconClass: 'text-sky-600', text: 'text-sky-700' },
+    over: { icon: AlertTriangle, box: 'bg-red-50', iconClass: 'text-red-600', text: 'text-red-700' },
+} as const;
+
+/** The budget line under an estimated total. */
+export function BudgetLine({ status, className }: { status: BudgetStatus | null; className?: string }) {
+    if (!status) return null;
+    const tone = BUDGET_TONES[status.tone];
+
+    return (
+        <div className={cx('flex items-start gap-2 rounded-lg p-2.5', tone.box, className)}>
+            <tone.icon className={cx('mt-0.5 size-4 shrink-0', tone.iconClass)} aria-hidden="true" />
+            <p className={cx('text-[11px] leading-relaxed', tone.text)}>{status.message}</p>
+        </div>
+    );
+}
+
 type Props = {
     baseFee: BaseFee | null;
     services: CatalogService[];
@@ -68,6 +144,7 @@ function PanelHeader({ title }: { title: string }) {
 }
 
 function CollapsibleSection({
+    step,
     title,
     required,
     meta,
@@ -75,6 +152,8 @@ function CollapsibleSection({
     onToggle,
     children,
 }: {
+    /** The gold number of this action in the step's guide. */
+    step?: number;
     title: string;
     required?: boolean;
     meta?: ReactNode;
@@ -85,9 +164,12 @@ function CollapsibleSection({
     return (
         <div>
             <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center justify-between gap-2 py-1 text-left">
-                <span className="text-sm font-bold text-ink">
-                    {title}
-                    {required && <span className="text-red-600"> *</span>}
+                <span className="flex items-center gap-2 text-sm font-bold text-ink">
+                    {step !== undefined && <StepNumber n={step} />}
+                    <span>
+                        {title}
+                        {required && <span className="text-red-600"> *</span>}
+                    </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-ink-soft">
                     {meta}
@@ -244,10 +326,9 @@ export default function ServicesAssetsSelector({
     const selectedTheme = themes.find((t) => t.id === themeId);
     const suggestedTheme = eventTypeId === null ? null : defaultThemeFor(themes, eventTypeId, guests);
 
-    const selectedServices = services.filter((s) => serviceIds.includes(s.id));
-
-    // The layout: the ticked assets (the theme's default set to start with), then "Other" items.
-    const lines = resolveLayout(selectedTheme, assets, layoutChoice, guests);
+    // The quotation, and the layout: the ticked assets (the theme's default set to start with), then "Other" items.
+    const quote = estimateQuotation({ baseFee, services, serviceIds, theme: selectedTheme, assets, layoutChoice, guests });
+    const { selectedServices, lines, servicesTotal, assetsTotal, pricedLines, toBePriced } = quote;
     const ticked = tickedAssetIds(selectedTheme, assets, layoutChoice);
 
     // The admin's categories first, then any other category an asset uses.
@@ -280,28 +361,13 @@ export default function ServicesAssetsSelector({
     const removeCustom = (key: string) =>
         onLayoutChoiceChange({ ...layoutChoice, customItems: layoutChoice.customItems.filter((c) => c.key !== key) });
 
-    // Quotation: the same arithmetic the server uses when the request is saved.
+    // Per-service quantity and total, for the full quotation list.
     const lineFor = (s: CatalogService) => {
         const qty = quantityFor(s, guests);
         return { qty, total: s.price * qty };
     };
-    const assetsTotal = lines.reduce((sum, l) => sum + (l.subtotal ?? 0), 0);
-    const servicesTotal = selectedServices.reduce((sum, s) => sum + lineFor(s).total, 0);
-    const pricedLines = lines.filter((l) => l.unitPrice !== null).length;
-    const toBePriced = lines.filter((l) => l.unitPrice === null).length;
-    const estimatedTotal = (baseFee?.price ?? 0) + servicesTotal + assetsTotal;
-
-    const budgetRange = budget ? parseBudgetRange(budget) : null;
-    const budgetFlag =
-        budgetRange && budgetRange.max !== null && estimatedTotal > budgetRange.max
-            ? { tone: 'over' as const, icon: AlertTriangle, message: `This is ${peso(estimatedTotal - budgetRange.max)} over your selected budget (${budget}).` }
-            : budgetRange && estimatedTotal < budgetRange.min
-              ? {
-                    tone: 'under' as const,
-                    icon: Info,
-                    message: `This is ${peso(budgetRange.min - estimatedTotal)} under your selected budget (${budget}). You may have room to add more.`,
-                }
-              : null;
+    const estimatedTotal = quote.total;
+    const budgetLine = budgetStatus(estimatedTotal, budget);
 
     return (
         // Desktop: a framed box. Phones and tablets: no frame, so the panels get the full width.
@@ -344,15 +410,15 @@ export default function ServicesAssetsSelector({
                     <PanelHeader title="Selection Panel" />
 
                     <CollapsibleSection
+                        step={1}
                         title="Services Needed"
                         meta={`${selectedServices.length} selected`}
                         open={openSection === 'services'}
                         onToggle={() => toggleSection('services')}
                     >
-                        <p className="mb-3 text-[11px] text-ink-soft">
-                            {baseFee ? `${baseFee.name} is already included with your request. ` : ''}Add anything else you need for the event
-                            (optional).
-                        </p>
+                        <StepHint className="mb-3">
+                            Tick any add-ons you need (optional).{baseFee ? ` ${baseFee.name} is always included.` : ''}
+                        </StepHint>
 
                         {services.length === 0 ? (
                             <p className="text-[11px] text-ink-soft">No add-on services are available right now.</p>
@@ -387,6 +453,7 @@ export default function ServicesAssetsSelector({
                     <div className="my-4 border-t border-black/10" />
 
                     <CollapsibleSection
+                        step={2}
                         title="Design Theme"
                         meta={selectedTheme ? selectedTheme.name : 'None yet'}
                         open={openSection === 'theme'}
@@ -398,9 +465,10 @@ export default function ServicesAssetsSelector({
                             </p>
                         ) : (
                             <>
-                                <p className="mb-3 text-[11px] text-ink-soft">
-                                    We start you with a suggested theme for your event type. Choosing another theme starts its own default set.
-                                </p>
+                                <StepHint className="mb-3">
+                                    Pick a theme. We start you with a suggested one, and its default assets are already on the layout. Another
+                                    theme starts with its own set.
+                                </StepHint>
 
                                 <div className="mb-1.5 flex flex-wrap gap-1.5">
                                     {VENUE_FILTERS.map((venue) => (
@@ -471,17 +539,18 @@ export default function ServicesAssetsSelector({
                     <div className="my-4 border-t border-black/10" />
 
                     <CollapsibleSection
+                        step={3}
                         title="Design Assets"
                         meta={`${lines.length} on layout`}
                         open={openSection === 'assets'}
                         onToggle={() => toggleSection('assets')}
                     >
-                        <p className="mb-3 text-[11px] text-ink-soft">
+                        <StepHint className="mb-3">
                             {selectedTheme
-                                ? `${selectedTheme.name}'s set is already picked for you. Tick or untick anything; with nothing ticked, the theme's set is used.`
-                                : 'Pick the design assets you would like.'}{' '}
-                            Quantities like chairs and tables follow your guest count.
-                        </p>
+                                ? `Tick or untick assets. ${selectedTheme.name}'s set is already ticked, and with nothing ticked the theme's set is used.`
+                                : 'Tick the design assets you would like.'}{' '}
+                            Not in the list? Tap <b>Other</b>. Chairs and tables follow your guest count.
+                        </StepHint>
 
                         {categories.map((cat) => {
                             const inCategory = assets.filter((a) => a.category === cat);
@@ -556,6 +625,9 @@ export default function ServicesAssetsSelector({
                     <div className="flex aspect-[4/3] flex-col lg:aspect-auto lg:min-h-0 lg:flex-1">
                         <LayoutPreview themeName={selectedTheme?.name} items={previewItems} expandable />
                     </div>
+                    <StepNote icon={Eye} className="mt-2">
+                        Updates as you pick. <span className="font-bold text-ink">Preview only, not the final layout.</span>
+                    </StepNote>
                 </div>
 
                 {/* ---- Quotation Panel: the totals; every line is in "View full quotation" ---- */}
@@ -586,14 +658,7 @@ export default function ServicesAssetsSelector({
                     </OutlineButton>
 
                     <div className="mt-3 space-y-3">
-                        {budgetFlag && (
-                            <div className={cx('flex items-start gap-2 rounded-lg p-2.5', budgetFlag.tone === 'over' ? 'bg-red-50' : 'bg-sky-50')}>
-                                <budgetFlag.icon className={cx('mt-0.5 size-4 shrink-0', budgetFlag.tone === 'over' ? 'text-red-600' : 'text-sky-600')} />
-                                <p className={cx('text-[11px] leading-relaxed', budgetFlag.tone === 'over' ? 'text-red-700' : 'text-sky-700')}>
-                                    {budgetFlag.message}
-                                </p>
-                            </div>
-                        )}
+                        <BudgetLine status={budgetLine} />
 
                         <div className="rounded-lg bg-gold/10 p-2.5">
                             <p className="text-[10px] leading-relaxed text-ink">

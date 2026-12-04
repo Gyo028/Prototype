@@ -2,12 +2,14 @@ import { router } from '@inertiajs/react';
 import { AlertTriangle, ArrowLeft, Building2, Check, FileText, ImageIcon, Plus, Sparkles, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { BookingGuide } from '@/components/customer/appointment-parts';
 import DatePicker, { formatRange } from '@/components/customer/date-picker';
 import type { RequestCatalog, RequestType } from '@/components/customer/request-catalog';
 import { defaultThemeFor, peso, themeFits, toISODate } from '@/components/customer/request-catalog';
 import type { LayoutChoice } from '@/components/customer/layout-selection';
 import { EMPTY_LAYOUT_CHOICE } from '@/components/customer/layout-selection';
-import ServicesAssetsSelector from '@/components/customer/services-assets-selector';
+import ServicesAssetsSelector, { BudgetLine, budgetStatus, estimateQuotation } from '@/components/customer/services-assets-selector';
+import { StepHint } from '@/components/customer/step-hint';
 import { Field, GoldButton, OutlineButton, Panel, cx, inputClass, selectClass, textareaClass } from '@/components/dashboard/ui';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
@@ -15,8 +17,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
  * Customer > Request New Project.
  *
  * First the customer picks the request type:
- *  - Standard Event Styling: Project Details → Services & Assets → Description & Files
- *  - Custom Project:         Details & Files (one page), then a summary modal to confirm
+ *  - Standard Event Styling: Event details → Services and layout → Notes and submit
+ *  - Custom Project:         Project details and files (one page) → Submit
+ * Submit opens a "Confirm your request" pop-up; Confirm sends it, and the
+ * "Request submitted" pop-up's OK opens the new request's details page.
+ *
+ * The step guide runs across the top (like the consultation and ocular visit
+ * forms), and each action has its own numbered "how it works" line beside it
+ * (StepHint), like the QR Ph payment steps.
  * The browser checks the same rules as the server (ServiceRequestRequest),
  * and the server's messages are shown on the matching fields if it disagrees.
  */
@@ -107,42 +115,33 @@ const EXACT = 'exact';
 
 type RefFile = { id: number; file: File; url?: string };
 
-const STEPS: Record<RequestType, { step: Step; label: string }[]> = {
+/** The step guide across the top. Custom projects are sent from their one page, so "Submit" has no screen of its own. */
+const GUIDE: Record<RequestType, { step: Step | 'submit'; title: string; hint: string }[]> = {
     standard: [
-        { step: 'type', label: 'Request Type' },
-        { step: 'details', label: 'Project Details' },
-        { step: 'selection', label: 'Services & Assets' },
-        { step: 'extras', label: 'Description & Files' },
+        { step: 'type', title: 'Request type', hint: 'Standard or custom' },
+        { step: 'details', title: 'Event details', hint: 'Date, venue and budget' },
+        { step: 'selection', title: 'Services and layout', hint: 'Add-ons, theme and assets' },
+        { step: 'extras', title: 'Notes and submit', hint: 'Description and files' },
     ],
     custom: [
-        { step: 'type', label: 'Request Type' },
-        { step: 'details', label: 'Details & Files' },
+        { step: 'type', title: 'Request type', hint: 'Standard or custom' },
+        { step: 'details', title: 'Project details and files', hint: 'Dates, venue, budget, references' },
+        { step: 'submit', title: 'Submit', hint: 'Check and confirm' },
     ],
 };
 
-function StepIndicator({ type, current }: { type: RequestType; current: Step }) {
-    const steps = STEPS[type];
+function RequestGuide({ type, current }: { type: RequestType; current: Step }) {
+    const steps = GUIDE[type];
     const currentIndex = steps.findIndex((s) => s.step === current);
 
     return (
-        <ol className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-            {steps.map((s, i) => (
-                <li key={s.step} className="flex items-center gap-2">
-                    <span
-                        className={cx(
-                            'inline-flex size-5 items-center justify-center rounded-full text-[10px] font-bold',
-                            i < currentIndex && 'bg-gold text-white',
-                            i === currentIndex && 'border-2 border-gold text-gold-dark',
-                            i > currentIndex && 'border border-black/20 text-ink-soft',
-                        )}
-                    >
-                        {i + 1}
-                    </span>
-                    <span className={i === currentIndex ? 'font-bold text-ink' : 'text-ink-soft'}>{s.label}</span>
-                    {i < steps.length - 1 && <span className="text-ink-soft">›</span>}
-                </li>
-            ))}
-        </ol>
+        <div className="mt-4 overflow-hidden rounded-xl border border-black/10">
+            <BookingGuide
+                label="How to send a request"
+                className="border-b-0"
+                steps={steps.map((s, i) => ({ title: s.title, hint: s.hint, done: i < currentIndex }))}
+            />
+        </div>
     );
 }
 
@@ -212,7 +211,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
     const [dragging, setDragging] = useState(false);
 
     const [submitting, setSubmitting] = useState(false);
-    // Custom projects: the summary modal shown before the request is sent.
+    // The "Confirm your request" pop-up, opened by Submit (both request types).
     const [reviewOpen, setReviewOpen] = useState(false);
     const [profileError, setProfileError] = useState('');
     // After sending: the new request ({ id, code } from the server), for the "Request submitted" pop-up.
@@ -479,7 +478,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
         <div className="mb-6">
             <h1 className="text-2xl font-bold text-ink">Request New Project</h1>
             <p className="mt-1 text-base text-ink-soft">Tell us about your project. Our Project Manager reviews every request.</p>
-            {requestType && step !== 'type' && <StepIndicator type={requestType} current={step} />}
+            {requestType && step !== 'type' && <RequestGuide type={requestType} current={step} />}
             {(profileMissing || profileError) && (
                 <div className="mt-4 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
                     <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -677,6 +676,181 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
         </Field>
     );
 
+    /* ---------------- Review and "Request submitted" pop-ups ---------------- */
+
+    // Shown on every screen that can send the request (each screen is its own return below).
+    const timeLabel = (value: string) => TIME_SLOTS.find((t) => t.value === value)?.label ?? value;
+    const eventTypeName = eventTypes.find((t) => String(t.id) === form.eventTypeId)?.name ?? '';
+    const themeName = catalog.themes.find((t) => t.id === themeId)?.name ?? 'None';
+    const chosenServices = catalog.services.filter((s) => serviceIds.includes(s.id));
+    const assetsText =
+        layoutChoice.assetIds === null || layoutChoice.assetIds.length === 0 ? "The theme's default set" : plural(layoutChoice.assetIds.length, 'asset');
+    const otherItems = layoutChoice.customItems.length;
+    // The same estimate as the Quotation panel on Services and layout.
+    const quote = estimateQuotation({
+        baseFee: catalog.baseFee,
+        services: catalog.services,
+        serviceIds,
+        theme: catalog.themes.find((t) => t.id === themeId),
+        assets: catalog.assets,
+        layoutChoice,
+        guests: Number(form.guests) || 0,
+    });
+
+    const reviewRows = (
+        <dl className="grid gap-x-3 gap-y-2.5 text-sm" style={{ gridTemplateColumns: '8rem minmax(0, 1fr)' }}>
+            {isCustom ? (
+                <>
+                    <dt className="text-ink-soft">Project title</dt>
+                    <dd className="font-bold break-words text-ink">{form.projectTitle}</dd>
+
+                    <dt className="text-ink-soft">Venue / location</dt>
+                    <dd className="break-words text-ink">{form.venue}</dd>
+
+                    <dt className="text-ink-soft">{form.dayMode === 'one' ? 'Date' : 'Dates'}</dt>
+                    <dd className="text-ink">
+                        {form.startDate && (form.dayMode === 'one' || !form.endDate ? longDate(form.startDate) : formatRange(form.startDate, form.endDate))}
+                    </dd>
+                </>
+            ) : (
+                <>
+                    <dt className="text-ink-soft">Event</dt>
+                    <dd className="font-bold break-words text-ink">{eventTypeName}</dd>
+
+                    <dt className="text-ink-soft">Date and time</dt>
+                    <dd className="text-ink">
+                        {form.eventDate && longDate(form.eventDate)}
+                        {form.eventStartTime && form.eventEndTime && (
+                            <span className="block text-xs text-ink-soft">
+                                {timeLabel(form.eventStartTime)} – {timeLabel(form.eventEndTime)}
+                            </span>
+                        )}
+                    </dd>
+
+                    <dt className="text-ink-soft">Venue</dt>
+                    <dd className="break-words text-ink">{form.venue}</dd>
+
+                    <dt className="text-ink-soft">Guests</dt>
+                    <dd className="text-ink tabular-nums">{form.guests}</dd>
+                </>
+            )}
+
+            <dt className="text-ink-soft">{form.budget === EXACT ? 'Budget' : 'Budget range'}</dt>
+            <dd className="text-ink">{budgetText}</dd>
+
+            {!isCustom && (
+                <>
+                    <dt className="text-ink-soft">Design theme</dt>
+                    <dd className="text-ink">
+                        {themeName}
+                        <span className="block text-xs text-ink-soft">
+                            {assetsText}
+                            {otherItems > 0 && ` + ${plural(otherItems, 'other item')}`}
+                        </span>
+                    </dd>
+
+                    <dt className="text-ink-soft">Add-on services</dt>
+                    <dd className="text-ink">
+                        {chosenServices.length === 0 ? (
+                            <span className="text-ink-soft">None</span>
+                        ) : (
+                            <span className="line-clamp-2 break-words">{chosenServices.map((s) => s.name).join(', ')}</span>
+                        )}
+                    </dd>
+                </>
+            )}
+
+            <dt className="text-ink-soft">Description</dt>
+            <dd className="line-clamp-4 break-words whitespace-pre-line text-ink">{form.description.trim() || <span className="text-ink-soft">None</span>}</dd>
+
+            <dt className="text-ink-soft">Reference files</dt>
+            <dd className="text-ink">
+                {files.length === 0 ? (
+                    <span className="text-ink-soft">None</span>
+                ) : (
+                    <>
+                        {plural(files.length, 'file')}
+                        <span className="block truncate text-xs text-ink-soft">{files.map((f) => f.file.name).join(', ')}</span>
+                    </>
+                )}
+            </dd>
+        </dl>
+    );
+
+    const dialogs = (
+        <>
+            {/* Review before sending: the last chance to go back and edit. */}
+            <Dialog open={reviewOpen} onOpenChange={(open) => !submitting && setReviewOpen(open)}>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle>Confirm your request</DialogTitle>
+                        <DialogDescription>
+                            {isCustom
+                                ? 'Check the details before sending. Our team will contact you to schedule the consultation.'
+                                : 'Check the details before sending. Our Project Manager reviews it, then you can book your consultation.'}
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {reviewRows}
+
+                    {!isCustom && (
+                        <div className="rounded-lg border border-black/10 p-3">
+                            <div className="flex items-baseline justify-between gap-3">
+                                <p className="text-sm font-bold text-ink">Estimated total</p>
+                                <p className="text-lg font-bold text-gold-dark tabular-nums">{peso(quote.total)}</p>
+                            </div>
+                            {quote.toBePriced > 0 && (
+                                <p className="text-[11px] text-ink-soft">+ {plural(quote.toBePriced, 'item')} to be priced by our Project Manager</p>
+                            )}
+                            <BudgetLine status={budgetStatus(quote.total, budgetText)} className="mt-2" />
+                        </div>
+                    )}
+
+                    <p className="rounded-lg bg-gold/10 px-3 py-2 text-xs text-ink">
+                        {isCustom
+                            ? 'No quotation yet: it comes after the design proposal is reviewed.'
+                            : 'The layout and quotation are initial only. The final design and price come with the design proposal.'}
+                    </p>
+
+                    {profileError && <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{profileError}</p>}
+
+                    <DialogFooter className="flex-row gap-2 sm:gap-2">
+                        <OutlineButton className="flex-1 px-5 py-2 sm:flex-none" onClick={() => setReviewOpen(false)} disabled={submitting}>
+                            Edit details
+                        </OutlineButton>
+                        <GoldButton className="flex-1 px-6 py-2 sm:flex-none" onClick={submit} disabled={submitting || profileMissing}>
+                            {submitting ? 'Sending…' : 'Confirm'}
+                        </GoldButton>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Sent: OK opens the request's details page. No other way out, so it can't be missed. */}
+            <Dialog open={sent !== null}>
+                <DialogContent
+                    className="text-center sm:max-w-md [&>button:last-child]:hidden"
+                    onEscapeKeyDown={(e) => e.preventDefault()}
+                    onPointerDownOutside={(e) => e.preventDefault()}
+                    onInteractOutside={(e) => e.preventDefault()}
+                >
+                    <span className="mx-auto inline-flex size-12 items-center justify-center rounded-full bg-green-100 text-green-700">
+                        <Check className="size-6" />
+                    </span>
+                    <DialogHeader className="items-center text-center sm:text-center">
+                        <DialogTitle className="text-xl">Request submitted</DialogTitle>
+                        <DialogDescription>
+                            {sent?.code} was sent to our Project Manager. We'll let you know once it's reviewed
+                            {isCustom ? ', then our team will contact you about the consultation.' : ', then you can book your consultation.'}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <GoldButton className="w-full py-2.5" onClick={() => sent && router.visit(`/customer/requests/${sent.id}`)}>
+                        OK
+                    </GoldButton>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+
     /* ---------------- Screens ---------------- */
 
     if (step === 'type' || !requestType) {
@@ -759,18 +933,32 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                             {backButton('Back to Services & Assets', 'selection')}
                         </div>
 
+                        <StepHint n={1} className="mb-2">
+                            Tell us the mood, must-haves and anything our team should know (optional).
+                        </StepHint>
                         {descriptionField}
-                        <div className="mt-6 border-t border-black/10 pt-6">{renderFiles(false)}</div>
+                        <div className="mt-6 border-t border-black/10 pt-6">
+                            <StepHint n={2} className="mb-3">
+                                Add peg photos or PDFs of looks you like (optional).
+                            </StepHint>
+                            {renderFiles(false)}
+                        </div>
                     </Panel>
 
                     {fixFieldsNote}
 
-                    <div className="flex justify-end">
-                        <GoldButton className="px-8 py-2.5" onClick={submit} disabled={submitting || profileMissing}>
-                            {submitting ? 'Submitting…' : 'Submit Request'}
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <StepHint n={3} className="sm:max-w-xl">
+                            Tap <b>Submit</b>, check the summary, then <b>Confirm</b>. Our Project Manager reviews it, then you can book your
+                            consultation.
+                        </StepHint>
+                        <GoldButton className="shrink-0 px-8 py-2.5" onClick={() => setReviewOpen(true)} disabled={submitting || profileMissing}>
+                            Submit
                         </GoldButton>
                     </div>
                 </div>
+
+                {dialogs}
             </>
         );
     }
@@ -794,6 +982,9 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                             {/* Wide form: details and files on the left (3/5), the calendar on the right (2/5). */}
                             <div className="grid gap-6 lg:grid-cols-5">
                                 <div className="flex flex-col gap-5 lg:col-span-3">
+                                    <StepHint n={1} className="-mb-3">
+                                        Name the project, tell us where it is, and choose a budget.
+                                    </StepHint>
                                     <Field label="Project Title" htmlFor="pr-title" required error={errors.projectTitle}>
                                         <input
                                             id="pr-title"
@@ -808,11 +999,17 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
 
                                     {venueField}
                                     {budgetField}
+                                    <StepHint n={2} className="-mb-3">
+                                        Describe the concept and the space, and attach peg photos or PDFs if you have them.
+                                    </StepHint>
                                     {descriptionField}
                                     <div>{renderFiles(true)}</div>
                                 </div>
 
                                 <div className="flex flex-col gap-5 lg:col-span-2">
+                                    <StepHint n={3} className="-mb-3">
+                                        Choose One day or Multiple days, then pick the dates on the calendar.
+                                    </StepHint>
                                     <Field label="Project Dates" htmlFor="pr-start-date" required error={errors.startDate ?? errors.endDate}>
                                         <div role="radiogroup" aria-label="How long the project runs" className="mb-2 flex flex-wrap gap-2">
                                             {(
@@ -888,6 +1085,9 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                     ) : (
                         <div className="grid gap-5 lg:grid-cols-2">
                             <div className="flex flex-col gap-5">
+                                <StepHint n={1} className="-mb-3">
+                                    Choose the event type, then tell us where it is and about how many guests.
+                                </StepHint>
                                 <Field label="Event Type" required error={errors.eventTypeId}>
                                     {eventTypes.length === 0 ? (
                                         <p className="text-xs text-ink-soft">No event types are available right now. Please contact us.</p>
@@ -921,10 +1121,16 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                                     <span className="text-[11px] text-ink-soft">An estimate is fine if you don&apos;t have an exact count yet.</span>
                                 </Field>
 
+                                <StepHint n={2} className="-mb-3">
+                                    Choose a budget range, or type an exact amount. On the next step, your estimate is checked against it.
+                                </StepHint>
                                 {budgetField}
                             </div>
 
                             <div className="flex flex-col gap-5">
+                                <StepHint n={3} className="-mb-3">
+                                    Pick the event date, at least {plural(limits.minLeadMonths, 'month')} from today, then the start and end time.
+                                </StepHint>
                                 <Field label="Event Date" htmlFor="pr-date" required error={errors.eventDate}>
                                     <div data-error={errors.eventDate ? '' : undefined}>
                                         <DatePicker
@@ -935,7 +1141,6 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                                             hasError={!!errors.eventDate}
                                         />
                                     </div>
-                                    <span className="text-[11px] text-ink-soft">At least {plural(limits.minLeadMonths, 'month')} from today.</span>
                                 </Field>
 
                                 <Field label="Event Time" required error={errors.eventTime}>
@@ -1001,100 +1206,25 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
 
                 {fixFieldsNote}
 
-                <div className="flex justify-end">
-                    {isCustom ? (
-                        <GoldButton className="px-8 py-2.5" onClick={reviewCustom} disabled={profileMissing}>
-                            Review &amp; Submit
+                {isCustom ? (
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <StepHint n={4} className="sm:max-w-xl">
+                            Tap <b>Submit</b>, check the summary, then <b>Confirm</b>. Our team contacts you about the consultation.
+                        </StepHint>
+                        <GoldButton className="shrink-0 px-8 py-2.5" onClick={reviewCustom} disabled={profileMissing}>
+                            Submit
                         </GoldButton>
-                    ) : (
+                    </div>
+                ) : (
+                    <div className="flex justify-end">
                         <GoldButton className="px-8 py-2.5" onClick={continueFromDetails}>
                             Continue
                         </GoldButton>
-                    )}
-                </div>
+                    </div>
+                )}
             </div>
 
-            {isCustom && (
-                <Dialog open={reviewOpen} onOpenChange={(open) => !submitting && setReviewOpen(open)}>
-                    <DialogContent className="sm:max-w-lg">
-                        <DialogHeader>
-                            <DialogTitle>Review your custom project</DialogTitle>
-                            <DialogDescription>Check the details before sending. Our team will contact you to schedule the consultation.</DialogDescription>
-                        </DialogHeader>
-
-                        <dl className="grid gap-x-3 gap-y-2.5 text-sm" style={{ gridTemplateColumns: '8rem minmax(0, 1fr)' }}>
-                            <dt className="text-ink-soft">Project title</dt>
-                            <dd className="font-bold break-words text-ink">{form.projectTitle}</dd>
-
-                            <dt className="text-ink-soft">Venue / location</dt>
-                            <dd className="break-words text-ink">{form.venue}</dd>
-
-                            <dt className="text-ink-soft">{form.dayMode === 'one' ? 'Date' : 'Dates'}</dt>
-                            <dd className="text-ink">
-                                {form.startDate &&
-                                    (form.dayMode === 'one' || !form.endDate ? longDate(form.startDate) : formatRange(form.startDate, form.endDate))}
-                            </dd>
-
-                            <dt className="text-ink-soft">Budget range</dt>
-                            <dd className="text-ink">{budgetText}</dd>
-
-                            <dt className="text-ink-soft">Description</dt>
-                            <dd className="line-clamp-4 break-words whitespace-pre-line text-ink">
-                                {form.description.trim() || <span className="text-ink-soft">None</span>}
-                            </dd>
-
-                            <dt className="text-ink-soft">Reference files</dt>
-                            <dd className="text-ink">
-                                {files.length === 0 ? (
-                                    <span className="text-ink-soft">None</span>
-                                ) : (
-                                    <>
-                                        {plural(files.length, 'file')}
-                                        <span className="block truncate text-xs text-ink-soft">{files.map((f) => f.file.name).join(', ')}</span>
-                                    </>
-                                )}
-                            </dd>
-                        </dl>
-
-                        <p className="rounded-lg bg-gold/10 px-3 py-2 text-xs text-ink">No quotation yet: it comes after the design proposal is reviewed.</p>
-
-                        {profileError && <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{profileError}</p>}
-
-                        <DialogFooter className="gap-2 sm:gap-2">
-                            <OutlineButton className="px-5 py-2" onClick={() => setReviewOpen(false)} disabled={submitting}>
-                                Edit details
-                            </OutlineButton>
-                            <GoldButton className="px-6 py-2" onClick={submit} disabled={submitting || profileMissing}>
-                                {submitting ? 'Submitting…' : 'Confirm & Submit'}
-                            </GoldButton>
-                        </DialogFooter>
-                    </DialogContent>
-                </Dialog>
-            )}
-
-            {/* Sent: OK opens the request's details page. No other way out, so it can't be missed. */}
-            <Dialog open={sent !== null}>
-                <DialogContent
-                    className="text-center sm:max-w-md [&>button:last-child]:hidden"
-                    onEscapeKeyDown={(e) => e.preventDefault()}
-                    onPointerDownOutside={(e) => e.preventDefault()}
-                    onInteractOutside={(e) => e.preventDefault()}
-                >
-                    <span className="mx-auto inline-flex size-12 items-center justify-center rounded-full bg-green-100 text-green-700">
-                        <Check className="size-6" />
-                    </span>
-                    <DialogHeader className="items-center text-center sm:text-center">
-                        <DialogTitle className="text-xl">Request submitted</DialogTitle>
-                        <DialogDescription>
-                            {sent?.code} was sent to our Project Manager. We'll let you know once it's reviewed
-                            {isCustom ? ', then our team will contact you about the consultation.' : ', then you can book your consultation.'}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <GoldButton className="w-full py-2.5" onClick={() => sent && router.visit(`/customer/requests/${sent.id}`)}>
-                        OK
-                    </GoldButton>
-                </DialogContent>
-            </Dialog>
+            {dialogs}
         </>
     );
 }
