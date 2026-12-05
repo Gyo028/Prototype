@@ -207,7 +207,11 @@ class StaffNotifier
         $base = [
             'subject' => 'Revision requested',
             'heading' => '%s asked for a revision',
-            'rows' => [['Version reviewed', (string) $proposal->version_number], ['Quotation', $this->peso((float) $proposal->quotation_amount)]],
+            'rows' => [
+                ['Version reviewed', (string) $proposal->version_number],
+                ['Quotation', $this->peso((float) $proposal->quotation_amount)],
+                ['Next version due', $project->design_deadline?->format('D, M j, Y') ?? 'The Project Manager will set it'],
+            ],
             'quote' => $comments,
             'quoteLabel' => 'Their comments',
             'button' => 'Open the project',
@@ -224,7 +228,7 @@ class StaffNotifier
         ]);
     }
 
-    /** Backlog #23: the Design Specialist submitted a version for the Project Manager's review. */
+    /** The Design Specialist submitted a version for the Project Manager's review. */
     public function proposalSubmitted(Project $project, DesignProposal $proposal): void
     {
         $proposal->loadMissing('designSpecialist', 'files');

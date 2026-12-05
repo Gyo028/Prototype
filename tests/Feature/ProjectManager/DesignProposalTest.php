@@ -11,20 +11,25 @@ use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
 use App\Models\User;
-use Database\Seeders\ServiceAssetSeeder;
-use Illuminate\Support\Facades\Storage;
 use App\Mail\NoticeMail;
+use Database\Seeders\ServiceAssetSeeder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * Backlog #24: Review the design proposal.
- *   1. The proposal, the finalized quotation and the decision are saved.
- *   2. Returning for revision needs remarks.
- *   3. It cannot be approved while the quotation is incomplete or has missing prices.
+ * Project Manager > Proposal: reviewing the submitted version.
+ *  - Approve saves the finalized quotation; the Owner reviews it next and is emailed.
+ *  - Return for revision needs remarks and the next version's deadline.
+ *  - An incomplete quotation cannot be approved.
+ * Today is Saturday, Dec 5, 2026; the event is on Friday, Mar 5, 2027.
  */
 
 beforeEach(function () {
+    Carbon::setTestNow(Carbon::parse('2026-12-05 10:00', 'Asia/Manila'));
+    Mail::fake();
     $this->withoutVite();
     $this->seed(ServiceAssetSeeder::class);
     Storage::fake();
@@ -70,6 +75,8 @@ beforeEach(function () {
 
     $this->proposal = pmDpProposal($this->project, $this->designer, 1);
 });
+
+afterEach(fn () => Carbon::setTestNow());
 
 function dpEmployee(User $user, string $position, string $first, string $last): Employee
 {
@@ -130,6 +137,7 @@ function dpDecide($test, string $decision, array $data)
 {
     return $test->actingAs($test->pm)->patch(route("project-manager.projects.design-proposal.{$decision}", $test->project), $data);
 }
+
 test('the project page shows the submitted proposal with the designer\'s quotation lines', function () {
     $proposal = pmDpPage($this)['designProposal'];
 
@@ -140,7 +148,11 @@ test('the project page shows the submitted proposal with the designer\'s quotati
         ->and($proposal['quotation']['items'])->toHaveCount(2)
         ->and($proposal['quotation']['items'][1]['description'])->toBe('Flower arch')
         ->and($proposal['quotation']['discount'])->toBe(0)
-        ->and($proposal['review'])->toBeNull();
+        ->and($proposal['review'])->toBeNull()
+        ->and($proposal['estimate'])->toBe(['kind' => 'budget', 'amount' => 250000.0, 'min' => 100000.0, 'max' => 250000.0])
+        ->and($proposal['suggestedDeadline'])->toBe('2026-12-09') // 3 working days
+        ->and($proposal['previousReturn'])->toBeNull()
+        ->and($proposal)->not->toHaveKey('layoutSnapshotUrl');
 });
 
 test('approving saves the finalized quotation and the decision; the Owner reviews next', function () {
@@ -165,6 +177,15 @@ test('approving saves the finalized quotation and the decision; the Owner review
         ->and($page['review']['reviewedBy'])->toBe('Paolo Reyes');
 });
 
+test('approving emails the Owner that a proposal is waiting', function () {
+    User::factory()->create(['role' => Role::Owner, 'email' => 'owner@example.com']);
+
+    dpDecide($this, 'approve', ['quotation' => ['items' => dpLines($this->proposal), 'discount' => 0]])->assertSessionHasNoErrors();
+
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->hasTo('owner@example.com') && $m->heading === 'A design proposal is waiting for you'
+        && $m->details['Quotation'] === '₱150,000.00');
+});
+
 test('a proposal cannot be approved while a price is missing', function () {
     $lines = dpLines($this->proposal);
     $lines[1]['unitPrice'] = 0;
@@ -185,24 +206,31 @@ test('a proposal cannot be approved with an empty quotation or a line without a 
     expect($this->proposal->refresh()->pm_review_decision)->toBe(DesignProposal::PENDING);
 });
 
-test('returning for revision needs remarks', function () {
-    dpDecide($this, 'return', ['remarks' => ''])->assertSessionHasErrors('remarks');
+test('returning for revision needs remarks and the next deadline', function () {
+    dpDecide($this, 'return', ['remarks' => '', 'deadline' => ''])->assertSessionHasErrors(['remarks', 'deadline']);
+    dpDecide($this, 'return', ['remarks' => 'Change it.', 'deadline' => '2026-12-06'])->assertSessionHasErrors(['deadline' => 'The deadline cannot be on a Sunday.']);
+    dpDecide($this, 'return', ['remarks' => 'Change it.', 'deadline' => '2026-12-05'])->assertSessionHasErrors(['deadline' => 'Give the Design Specialist at least 2 days.']);
     expect($this->proposal->refresh()->pm_review_decision)->toBe(DesignProposal::PENDING);
 
-    dpDecide($this, 'return', ['remarks' => 'Move the stage to the north wall.'])->assertSessionHasNoErrors();
+    // A revision may be due in 2 days.
+    dpDecide($this, 'return', ['remarks' => 'Move the stage to the north wall.', 'deadline' => '2026-12-07'])->assertSessionHasNoErrors();
 
     $this->proposal->refresh();
     expect($this->proposal->pm_review_decision)->toBe(DesignProposal::REVISION_REQUESTED)
         ->and($this->proposal->pm_remarks)->toBe('Move the stage to the north wall.')
-        ->and(pmDpPage($this)['designProposal']['status'])->toBe('Returned for Revision');
+        ->and($this->project->refresh()->design_deadline->toDateString())->toBe('2026-12-07')
+        ->and(pmDpPage($this)['designProposal']['status'])->toBe('Returned for Revision')
+        ->and(pmDpPage($this)['assignment']['deadline']['date'])->toBe('2026-12-07');
 });
 
 test('a reviewed version cannot be reviewed again; the next version can', function () {
-    dpDecide($this, 'return', ['remarks' => 'Change the colors.']);
+    dpDecide($this, 'return', ['remarks' => 'Change the colors.', 'deadline' => '2026-12-09']);
     dpDecide($this, 'approve', ['quotation' => ['items' => dpLines($this->proposal), 'discount' => 0]])->assertSessionHasErrors('remarks');
 
     $next = pmDpProposal($this->project, $this->designer, 2);
-    expect(pmDpPage($this)['designProposal']['version'])->toBe(2);
+    $page = pmDpPage($this)['designProposal'];
+    expect($page['version'])->toBe(2)
+        ->and($page['previousReturn'])->toMatchArray(['version' => 1, 'by' => 'Paolo Reyes', 'remarks' => 'Change the colors.']);
 
     dpDecide($this, 'approve', ['quotation' => ['items' => dpLines($next), 'discount' => 0]])->assertSessionHasNoErrors();
     expect($next->refresh()->pm_review_decision)->toBe(DesignProposal::APPROVED)
@@ -229,10 +257,9 @@ test('the page shows who sent a version back and when the customer approved', fu
 test('nothing can be reviewed once the project has left Designing', function () {
     $this->project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::CONTRACT)]);
 
-    dpDecide($this, 'return', ['remarks' => 'Too late.'])->assertSessionHasErrors('remarks');
+    dpDecide($this, 'return', ['remarks' => 'Too late.', 'deadline' => '2026-12-09'])->assertSessionHasErrors('remarks');
 
-    expect($this->proposal->refresh()->pm_review_decision)
-    ->toBe(DesignProposal::PENDING);
+    expect($this->proposal->refresh()->pm_review_decision)->toBe(DesignProposal::PENDING);
 });
 
 test('the project manager can open a proposal file; other roles cannot', function () {
@@ -244,17 +271,45 @@ test('the project manager can open a proposal file; other roles cannot', functio
         ->assertForbidden();
 });
 
-/* ---------- fix list (Nov 27): Workflow email ---------- */
+test('returning for revision emails the Design Specialist the remarks and the deadline', function () {
+    dpDecide($this, 'return', ['remarks' => 'Move the stage to the north wall.', 'deadline' => '2026-12-09'])->assertSessionHasNoErrors();
 
-test('returning for revision emails the Design Specialist', function () {
-    Mail::fake();
-
-    dpDecide($this, 'return', ['remarks' => 'Move the stage to the north wall.'])->assertSessionHasNoErrors();
-
-    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'A new revision cycle has begun' && $m->details['Revision remarks'] === 'Move the stage to the north wall.');
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->hasTo('bianca@example.com') && $m->heading === 'A new revision cycle has begun'
+        && $m->details['Revision remarks'] === 'Move the stage to the north wall.'
+        && $m->details['Next version due'] === 'Wed, Dec 9, 2026');
 });
 
-/* ---------- Capstone Scope #14 (Nov 30): quotation PDF ---------- */
+test('the initial quotation of the preliminary layout is what the final total is compared with', function () {
+    $this->project->serviceRequest->preliminaryLayout()->create(['total_initial_cost' => 180000, 'generated_at' => now()]);
+
+    expect(pmDpPage($this)['designProposal']['estimate'])->toMatchArray(['kind' => 'initial', 'amount' => 180000.0]);
+});
+
+test('the page loads the same number of queries however many versions there are', function () {
+    $count = function () {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        pmDpPage($this);
+        $n = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $n;
+    };
+
+    $count(); // warm-up: one-time lookups are cached afterwards
+    $one = $count();
+
+    $this->proposal->update(['pm_review_decision' => DesignProposal::REVISION_REQUESTED]);
+    foreach ([2, 3, 4] as $v) {
+        $p = pmDpProposal($this->project, $this->designer, $v);
+        if ($v < 4) {
+            $p->update(['pm_review_decision' => DesignProposal::REVISION_REQUESTED]);
+        }
+    }
+
+    expect($count())->toBe($one);
+});
+
 
 test('the finalized quotation can be downloaded as a PDF once the PM approves it', function () {
     $url = route('project-manager.projects.design-proposal.quotation', $this->project);

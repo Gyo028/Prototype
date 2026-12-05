@@ -81,6 +81,12 @@ type Props = {
     tooSoonText?: string;
     hasError?: boolean;
     className?: string;
+    /** Days that can be picked but carry a note: a dot under the number and the note as the tooltip (e.g. other deadlines). */
+    markers?: Record<string, string>;
+    /** The legend for the dots, e.g. "Bianca's other deadlines". */
+    markerLabel?: string;
+    /** A day outlined in red with "Event" in the legend (e.g. the event date). */
+    eventDate?: string;
 };
 
 // Range shading uses inline colours (gold #C9A013) so it never depends on generated opacity classes.
@@ -147,6 +153,9 @@ export default function DatePicker({
     tooSoonText,
     hasError,
     className,
+    markers,
+    markerLabel,
+    eventDate,
 }: Props) {
     const isRange = mode === 'range';
     const [hover, setHover] = useState('');
@@ -300,6 +309,9 @@ export default function DatePicker({
                                     ? runText
                                     : '';
                         const blocked = unavailable;
+                        const marker = !unavailable ? markers?.[iso] : undefined;
+                        const isEvent = iso === eventDate;
+                        const tipText = reason || marker || (isEvent ? 'Event date' : '');
 
                         const rangeEnd = isRange ? endValue || previewEnd : '';
                         const isStart = isRange ? value === iso : false;
@@ -330,11 +342,11 @@ export default function DatePicker({
                                 row={row}
                                 // Not the disabled attribute: disabled buttons swallow hover, and the reason must show on hover.
                                 aria-disabled={blocked || undefined}
-                                aria-label={reason ? `${formatDisplay(iso)}. ${reason}` : undefined}
+                                aria-label={tipText ? `${formatDisplay(iso)}. ${tipText}` : undefined}
                                 tabIndex={blocked ? -1 : undefined}
                                 onClick={() => !blocked && pick(d)}
                                 onMouseEnter={() => {
-                                    setTip(reason ? { text: reason, col, row } : null);
+                                    setTip(tipText ? { text: tipText, col, row } : null);
                                     if (picking) setHover(blocked ? '' : iso);
                                 }}
                                 onMouseLeave={() => picking && setHover('')}
@@ -348,9 +360,12 @@ export default function DatePicker({
                                     (inRun || (isEnd && !selected)) && 'font-bold text-ink',
                                     selected && 'bg-gold font-bold text-white hover:bg-gold-dark',
                                     !outside && isToday && !selected && !unavailable && !inRun && !isEnd && 'bg-gold/10 font-bold text-gold-dark',
+                                    (marker || isEvent) && 'relative',
+                                    isEvent && 'ring-2 ring-red-400 ring-inset',
                                 )}
                             >
                                 {d.getDate()}
+                                {marker && <span aria-hidden className={cx('absolute bottom-1 size-1.5 rounded-full', selected ? 'bg-white' : 'bg-sky-600')} />}
                             </GridCell>
                         );
                     })}
@@ -394,6 +409,16 @@ export default function DatePicker({
                 {isRange && (
                     <span className="flex items-center gap-1.5">
                         <span className="inline-block size-2.5 rounded-full" style={{ backgroundColor: PREVIEW_END_BG }} /> Your dates
+                    </span>
+                )}
+                {markerLabel && (
+                    <span className="flex items-center gap-1.5">
+                        <span className="inline-block size-1.5 rounded-full bg-sky-600" /> {markerLabel}
+                    </span>
+                )}
+                {eventDate && (
+                    <span className="flex items-center gap-1.5">
+                        <span className="inline-block size-2.5 rounded-full border-2 border-red-400" /> Event
                     </span>
                 )}
             </div>

@@ -148,7 +148,12 @@ test('the design step: assign, review the PM\'s version, or wait for the Owner',
     $project = plProject($this, ProjectStatus::DESIGNING);
     expect(plRow($this, $project))->toMatchArray(['next' => 'Assign a Design Specialist', 'attention' => true]);
 
+    // Assigned: the Project Manager owes a deadline until one is set.
     $project->update(['design_specialist_id' => $this->designer->employee_id, 'design_assigned_at' => now()]);
+    expect(plRow($this, $project))->toMatchArray(['next' => 'Set the deadline for the design proposal', 'attention' => true]);
+    $project->update(['design_deadline' => now()->addDays(10)->toDateString()]);
+    expect(plRow($this, $project)['attention'])->toBeFalse();
+
     $v1 = DesignProposal::create([
         'project_id' => $project->project_id,
         'design_specialist_id' => $this->designer->employee_id,
@@ -157,7 +162,7 @@ test('the design step: assign, review the PM\'s version, or wait for the Owner',
         'status' => DesignProposal::STATUS_SUBMITTED,
         'submitted_at' => now(),
     ]);
-    expect(plRow($this, $project))->toMatchArray(['next' => 'Review version 1 of the design proposal', 'attention' => true, 'status' => 'Design']);
+    expect(plRow($this, $project))->toMatchArray(['next' => 'Review version 1 of the design proposal', 'attention' => true, 'status' => 'Proposal']);
 
     $v1->update(['pm_review_decision' => DesignProposal::APPROVED, 'pm_reviewed_at' => now()]);
     expect(plRow($this, $project))->toMatchArray(['next' => 'Version 1 is with the Owner for review', 'attention' => false]);

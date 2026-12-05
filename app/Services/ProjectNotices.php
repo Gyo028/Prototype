@@ -4,9 +4,12 @@ namespace App\Services;
 
 use App\Http\Controllers\Customer\RequestController as CustomerRequestController;
 use App\Mail\NoticeMail;
+use App\Enums\Role;
 use App\Models\Billing;
+use App\Models\DesignProposal;
 use App\Models\ProjectSchedule;
 use App\Models\Project;
+use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -119,13 +122,29 @@ class ProjectNotices
             lines: ['You were assigned to design this project. Please log in to review it and prepare the design proposal.'],
             details: [
                 'Project' => (string) $project->project_code,
+                'Proposal due' => self::deadlineText($project),
                 'Event date' => $project->serviceRequest?->start_date?->format('M j, Y') ?? '—',
                 'Venue' => (string) $project->serviceRequest?->venue,
             ],
         ));
     }
 
-    /** The Project Manager returned the design proposal for revision (a new revision cycle). */
+    /** The Project Manager set or changed the proposal deadline. */
+    public static function designDeadlineSet(Project $project): void
+    {
+        $project->loadMissing('designSpecialist.user');
+        $designer = $project->designSpecialist;
+
+        self::send($designer?->email ?: $designer?->user?->email, new NoticeMail(
+            subjectLine: "New proposal deadline · {$project->project_code}",
+            heading: 'Your proposal deadline changed',
+            greeting: 'Hi '.($designer?->full_name ?? 'Design Specialist').',',
+            lines: ['The Project Manager set a new deadline for your next design proposal version.'],
+            details: ['Project' => (string) $project->project_code, 'Proposal due' => self::deadlineText($project)],
+        ));
+    }
+
+    /** A version was returned to the designer (by the Project Manager, the Owner or the customer). */
     public static function revisionRequested(Project $project, string $remarks, string $by = 'The Project Manager'): void
     {
         $project->loadMissing('designSpecialist.user');
@@ -136,8 +155,71 @@ class ProjectNotices
             heading: 'A new revision cycle has begun',
             greeting: 'Hi '.($designer?->full_name ?? 'Design Specialist').',',
             lines: ["{$by} returned your design proposal for revision. Please revise and resubmit it."],
-            details: ['Project' => (string) $project->project_code, 'Revision remarks' => $remarks],
+            details: [
+                'Project' => (string) $project->project_code,
+                'Revision remarks' => $remarks,
+                'Next version due' => $project->design_deadline ? self::deadlineText($project) : 'The Project Manager will set it',
+            ],
         ));
+    }
+
+    /** The Project Manager approved a version: the Owner reviews it next. */
+    public static function proposalAwaitingOwner(Project $project, DesignProposal $proposal): void
+    {
+        $owners = User::query()
+            ->whereHas('userRole', fn ($q) => $q->where('name', Role::Owner->value))
+            ->where(fn ($q) => $q->whereNull('account_status')->orWhere('account_status', User::STATUS_ACTIVE))
+            ->pluck('email');
+
+        foreach ($owners as $email) {
+            self::send($email, new NoticeMail(
+                subjectLine: "Design proposal for your review · {$project->project_code}",
+                heading: 'A design proposal is waiting for you',
+                greeting: 'Hi,',
+                lines: ['The Project Manager approved this design proposal and finalized its quotation. Please review it so it can go to the customer.'],
+                details: [
+                    'Project' => (string) $project->project_code,
+                    'Version' => (string) $proposal->version_number,
+                    'Quotation' => self::peso((float) $proposal->quotation_amount),
+                ],
+            ));
+        }
+    }
+
+    /** The Owner approved a version: the customer can review it now. */
+    public static function proposalReadyForCustomer(Project $project, DesignProposal $proposal): void
+    {
+        self::toCustomer($project, new NoticeMail(
+            subjectLine: "Your design proposal is ready · {$project->project_code}",
+            heading: 'Your design proposal is ready',
+            greeting: self::hi($project),
+            lines: ['Your design proposal and its quotation are ready. Please log in to review them, then approve the proposal or ask for changes.'],
+            details: [
+                'Project' => (string) $project->project_code,
+                'Version' => (string) $proposal->version_number,
+                'Quotation' => self::peso((float) $proposal->quotation_amount),
+            ],
+        ));
+    }
+
+    /** Two days before the proposal deadline. Returns true when the email was sent. */
+    public static function designDeadlineReminder(Project $project): bool
+    {
+        $designer = $project->designSpecialist;
+
+        return self::send($designer?->email ?: $designer?->user?->email, new NoticeMail(
+            subjectLine: 'Reminder: proposal due in '.DeadlineReminders::DAYS_BEFORE." days · {$project->project_code}",
+            heading: 'Your design proposal is due soon',
+            greeting: 'Hi '.($designer?->full_name ?? 'Design Specialist').',',
+            lines: ['Your next design proposal version is due in '.DeadlineReminders::DAYS_BEFORE.' days. Please submit it on time.'],
+            details: ['Project' => (string) $project->project_code, 'Proposal due' => self::deadlineText($project)],
+        ));
+    }
+
+    /** "Thu, Dec 19, 2026" */
+    private static function deadlineText(Project $project): string
+    {
+        return $project->design_deadline?->format('D, M j, Y') ?? '—';
     }
 
     /* ---------- Project status ---------- */

@@ -27,7 +27,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const STEP_COLOURS: Record<string, string> = {
     Consultation: 'bg-neutral-100 text-neutral-800 border-neutral-300',
     'Ocular Visit': 'bg-sky-100 text-sky-900 border-sky-300',
-    Design: 'bg-purple-100 text-purple-900 border-purple-300',
+    Proposal: 'bg-purple-100 text-purple-900 border-purple-300',
     Contract: 'bg-amber-50 text-amber-900 border-amber-300',
     Fabrication: 'bg-yellow-100 text-yellow-900 border-yellow-300',
     Installation: 'bg-orange-100 text-orange-900 border-orange-300',

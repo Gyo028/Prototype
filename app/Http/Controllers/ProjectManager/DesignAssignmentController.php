@@ -12,6 +12,8 @@ use App\Models\Project;
 use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Services\ConsultationScheduler;
+use App\Services\DesignDeadlines;
+use App\Services\ProjectNotices;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,30 +21,31 @@ use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Backlog #21: Assign a Design Specialist.
- *   1. The assignment is saved and the Design Specialist can see the project.
- *   2. It is not saved when no specialist is selected or the project information is incomplete.
+ * Project Manager > Projects > Proposal > Design Specialist.
  *
- * Saved in projects.design_specialist_id + design_assigned_at; the project moves to Designing.
- * Decided with the user (Nov 26): no "notes for the designer" (no column); a different
- * specialist can be assigned only until the designer submits a design proposal.
+ * Assigning: the Design Specialist and the proposal deadline are both required, and only
+ * once the consultation, the reservation fee and (when needed) the site assessment are
+ * done. The project moves to Designing and the designer is emailed. The designer stays
+ * on the project; there is no reassigning.
+ *
+ * The deadline can be changed while the designer owes a version (DesignDeadlines).
  */
 class DesignAssignmentController extends Controller
 {
     public function update(Request $request, Project $project): RedirectResponse
     {
         $data = $request->validate(
-            ['specialistId' => ['required', 'integer']],
-            ['specialistId.required' => 'Select a Design Specialist.'],
+            ['specialistId' => ['required', 'integer'], 'deadline' => ['required', 'string']],
+            ['specialistId.required' => 'Select a Design Specialist.', 'deadline.required' => 'Pick the proposal deadline.'],
         );
 
-        $project->loadMissing('status', 'billings.payments', 'schedules.outcome.files');
+        $project->loadMissing('status', 'serviceRequest', 'billings.payments', 'schedules.outcome.files');
 
-        $reassigning = $project->design_specialist_id !== null;
-        if ($reassigning) {
-            self::ensureCanReassign($project);
-        } elseif ($missing = self::missingInformation($project)) {
-            // Acceptance criterion 2: incomplete project information.
+        if ($project->design_specialist_id !== null) {
+            throw ValidationException::withMessages(['specialistId' => 'A Design Specialist is already assigned to this project.']);
+        }
+
+        if ($missing = self::missingInformation($project)) {
             throw ValidationException::withMessages(['project' => 'The project information is incomplete: '.$missing]);
         }
 
@@ -51,19 +54,39 @@ class DesignAssignmentController extends Controller
             throw ValidationException::withMessages(['specialistId' => 'Select an active Design Specialist.']);
         }
 
-        if ((int) $project->design_specialist_id === (int) $specialist->employee_id) {
-            throw ValidationException::withMessages(['specialistId' => $specialist->full_name.' is already assigned to this project.']);
+        if ($problem = DesignDeadlines::problem($project, $data['deadline'], revision: false)) {
+            throw ValidationException::withMessages(['deadline' => $problem]);
         }
 
-        // Acceptance criterion 1: saved; the project moves to Designing.
         $project->update([
             'design_specialist_id' => $specialist->employee_id,
             'design_assigned_at' => Carbon::now(ConsultationScheduler::TIMEZONE),
+            'design_deadline' => $data['deadline'],
             'current_status_id' => ProjectStatus::idFor(ProjectStatus::DESIGNING),
         ]);
 
-        // Workflow: notify the assigned Design Specialist by email (fix list, Nov 27).
-        \App\Services\ProjectNotices::designerAssigned($project->fresh());
+        ProjectNotices::designerAssigned($project->fresh());
+
+        return back();
+    }
+
+    /** Changes the deadline of the version the designer is working on. */
+    public function deadline(Request $request, Project $project): RedirectResponse
+    {
+        $data = $request->validate(['deadline' => ['required', 'string']], ['deadline.required' => 'Pick the new deadline.']);
+
+        if (! DesignDeadlines::designerWorking($project)) {
+            throw ValidationException::withMessages(['deadline' => 'The Design Specialist is not working on a version right now.']);
+        }
+
+        $revision = $project->designProposals()->where('status', DesignProposal::STATUS_SUBMITTED)->exists();
+        if ($problem = DesignDeadlines::problem($project, $data['deadline'], $revision)) {
+            throw ValidationException::withMessages(['deadline' => $problem]);
+        }
+
+        $project->update(['design_deadline' => $data['deadline']]);
+        ProjectNotices::designDeadlineSet($project->fresh());
+
         return back();
     }
 
@@ -73,12 +96,6 @@ class DesignAssignmentController extends Controller
         return Employee::query()
             ->where('employee_status', Employee::STATUS_ACTIVE)
             ->whereHas('position', fn (Builder $q) => $q->where('position_name', 'Design Specialist'));
-    }
-
-    /** True once the designer has submitted a proposal (drafts do not count). */
-    public static function proposalSubmitted(Project $project): bool
-    {
-        return $project->designProposals()->where('status', '!=', DesignProposal::STATUS_DRAFT)->exists();
     }
 
     /** What is still missing before a designer can be assigned, or null when complete. */
@@ -112,16 +129,5 @@ class DesignAssignmentController extends Controller
         }
 
         return null;
-    }
-
-    private static function ensureCanReassign(Project $project): void
-    {
-        if ($project->status->status_name !== ProjectStatus::DESIGNING) {
-            throw ValidationException::withMessages(['specialistId' => 'The Design Specialist can no longer be changed (the project is '.strtolower($project->status->status_name).').']);
-        }
-
-        if (self::proposalSubmitted($project)) {
-            throw ValidationException::withMessages(['specialistId' => 'The Design Specialist has already submitted a design proposal, so they can no longer be changed.']);
-        }
     }
 }

@@ -8,6 +8,7 @@ use App\Models\DesignProposal;
 use App\Models\DesignProposalFile;
 use App\Models\Project;
 use App\Models\ProjectStatus;
+use App\Services\DesignDeadlines;
 use App\Services\DesignProposals;
 use App\Services\ProjectNotices;
 use Illuminate\Http\RedirectResponse;
@@ -19,15 +20,11 @@ use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Owner review of the design proposal.
- * Leader (Nov 30): the order is Project Manager → Owner → customer; if any of them asks for
- * revisions, the proposal goes back to the Design Specialist.
- * Decided with the user (Nov 30):
- *   - a "Design Proposals" sidebar page lists the versions waiting for the Owner;
- *   - the Owner sees the files and the PM's finalized quotation read-only, then approves
- *     (remarks optional) or returns it for revision (remarks required);
- *   - returning emails the Design Specialist (no other emails).
- * Uses the group's DesignProposals::review($proposal, 'owner', …).
+ * Owner > Design Proposals: the Owner reviews a version after the Project Manager approved it.
+ *  - Approve (remarks optional): the customer can review it now and is emailed.
+ *  - Return for revision (remarks required): it goes back to the Design Specialist with an
+ *    automatic deadline for the next version (DesignDeadlines), and they are emailed.
+ * The files and the Project Manager's finalized quotation are read-only here.
  */
 class DesignProposalController extends Controller
 {
@@ -124,6 +121,7 @@ class DesignProposalController extends Controller
         $proposal = self::waiting($project);
 
         $proposals->review($proposal, 'owner', true, self::clean($data['remarks'] ?? null));
+        ProjectNotices::proposalReadyForCustomer($project, $proposal->fresh());
 
         return to_route('owner.design-proposals.index');
     }
@@ -137,9 +135,9 @@ class DesignProposalController extends Controller
         $proposal = self::waiting($project);
 
         $proposals->review($proposal, 'owner', false, self::clean($data['remarks']));
+        DesignDeadlines::applyAutomatic($project);
 
-        // Leader (Nov 30): it goes back to the Design Specialist.
-        ProjectNotices::revisionRequested($project, trim($data['remarks']), 'The Owner');
+        ProjectNotices::revisionRequested($project->fresh(), trim($data['remarks']), 'The Owner');
 
         return to_route('owner.design-proposals.index');
     }

@@ -7,7 +7,9 @@ use App\Models\DesignProposal;
 use App\Models\DesignProposalFile;
 use App\Models\Project;
 use App\Models\ProjectStatus;
+use App\Services\DesignDeadlines;
 use App\Services\DesignProposals;
+use App\Services\ProjectNotices;
 use App\Services\QuotationPdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,16 +21,12 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Backlog #24: Review the design proposal.
- * The Design Specialist submits a version with its quotation lines. The Project Manager
- * finalizes the quotation and approves it, or returns it for revision.
- *   1. The proposal, the finalized quotation and the decision are saved.
- *   2. Returning for revision needs remarks.
- *   3. It cannot be approved while the quotation is incomplete or has missing prices.
- *
- * Uses the group's DesignProposals::review(): after the Project Manager approves, the
- * Owner reviews it, then the customer (the customer only sees versions both approved).
- * Decided with the user (Nov 26): the PM edits the designer's quotation lines; no discount.
+ * Project Manager > Projects > Proposal: reviewing the version the Design Specialist submitted.
+ *  - Approve: the Project Manager finalizes the quotation lines (each needs a name, a
+ *    quantity and a price; no discount). The Owner reviews it next and is emailed.
+ *  - Return for revision: remarks and the next version's deadline are required; the
+ *    Design Specialist is emailed both.
+ * After the Owner approves, the customer reviews it (DesignProposals).
  */
 class DesignProposalController extends Controller
 {
@@ -71,25 +69,38 @@ class DesignProposalController extends Controller
             $proposals->review($proposal, 'pm', true, self::clean($remarks));
         });
 
+        ProjectNotices::proposalAwaitingOwner($project, $proposal->fresh());
+
         return back();
     }
 
     public function returnForRevision(Request $request, Project $project, DesignProposals $proposals): RedirectResponse
     {
-        // Acceptance criterion 2: no return for revision without remarks.
         $data = $request->validate(
-            ['remarks' => ['required', 'string', 'max:'.DesignProposals::REMARKS_MAX]],
-            ['remarks.required' => 'Revision remarks are required. Tell the Design Specialist what to change.'],
+            ['remarks' => ['required', 'string', 'max:'.DesignProposals::REMARKS_MAX], 'deadline' => ['required', 'string']],
+            [
+                'remarks.required' => 'Revision remarks are required. Tell the Design Specialist what to change.',
+                'deadline.required' => 'Pick the deadline for the next version.',
+            ],
         );
 
         $proposal = self::waitingForReview($project);
-        $proposals->review($proposal, 'pm', false, self::clean($data['remarks']));
 
-        // Workflow: notify the Design Specialist that a new revision cycle has begun (fix list, Nov 27).
-        \App\Services\ProjectNotices::revisionRequested($project, trim($data['remarks']));
+        if ($problem = DesignDeadlines::problem($project, $data['deadline'], revision: true)) {
+            throw ValidationException::withMessages(['deadline' => $problem]);
+        }
+
+        DB::transaction(function () use ($proposals, $proposal, $project, $data) {
+            $proposals->review($proposal, 'pm', false, self::clean($data['remarks']));
+            $project->update(['design_deadline' => $data['deadline']]);
+        });
+
+        ProjectNotices::revisionRequested($project->fresh(), trim($data['remarks']));
+
         return back();
     }
-        /** Opens a design proposal file (add ?download=1 to download it). */
+
+    /** Opens a design proposal file (add ?download=1 to download it). */
     public function file(Request $request, Project $project, DesignProposalFile $file): StreamedResponse
     {
         $file->loadMissing('proposal');
@@ -101,10 +112,7 @@ class DesignProposalController extends Controller
             : Storage::response($file->file_path, $file->file_name);
     }
 
-        /**
-     * Capstone Scope #14: download the finalized quotation as a PDF.
-     * Available once the Project Manager has approved the newest version (#24).
-     */
+    /** The finalized quotation as a PDF, once the Project Manager approved the newest version. */
     public function quotation(Project $project, QuotationPdf $pdf): Response
     {
         $proposal = self::latest($project);
@@ -115,6 +123,7 @@ class DesignProposalController extends Controller
             'Content-Disposition' => 'attachment; filename="'.$pdf->filename($proposal).'"',
         ]);
     }
+
     /** The newest submitted version, or null (drafts are the designer's own). */
     public static function latest(Project $project): ?DesignProposal
     {
@@ -147,7 +156,7 @@ class DesignProposalController extends Controller
     }
 
     /**
-     * Acceptance criterion 3: every line needs a name, a quantity and a price.
+     * The finalized quotation lines: every line needs a name, a quantity and a price.
      *
      * @return list<array{itemId: int|null, name: string, quantity: int, unitPrice: float, subtotal: float}>
      */

@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * Owner review of the design proposal (leader, Nov 30: Project Manager → Owner → customer;
+ * Owner review of the design proposal (Project Manager → Owner → customer;
  * a return goes back to the Design Specialist). Decided with the user: a sidebar page,
  * read-only quotation, approve (remarks optional) or return (remarks required, emails the designer).
  */
@@ -145,7 +145,7 @@ test('approving makes the version visible to the customer', function () {
     expect($this->proposal->owner_review_decision)->toBe(DesignProposal::APPROVED)
         ->and($this->proposal->owner_reviewed_at)->not->toBeNull()
         ->and($this->proposal->isVisibleToCustomer())->toBeTrue();
-    Mail::assertNothingSent();
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Your design proposal is ready' && $m->details['Version'] === '1');
 });
 
 test('returning needs remarks, sends it back and emails the Design Specialist', function () {
@@ -158,8 +158,13 @@ test('returning needs remarks, sends it back and emails the Design Specialist', 
     expect($this->proposal->owner_review_decision)->toBe(DesignProposal::REVISION_REQUESTED)
         ->and($this->proposal->owner_remarks)->toBe('Use warmer lighting on the stage.')
         ->and($this->proposal->isVisibleToCustomer())->toBeFalse();
+
+    // The next version is due in 3 working days, set automatically.
+    $due = App\Services\DesignDeadlines::workingDaysFromToday(3)->toDateString();
+    expect($this->project->refresh()->design_deadline->toDateString())->toBe($due);
     Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->hasTo('bianca@example.com')
-        && $m->lines[0] === 'The Owner returned your design proposal for revision. Please revise and resubmit it.');
+        && $m->lines[0] === 'The Owner returned your design proposal for revision. Please revise and resubmit it.'
+        && $m->details['Next version due'] === Illuminate\Support\Carbon::parse($due)->format('D, M j, Y'));
 });
 
 test('a reviewed version cannot be reviewed again, and other roles cannot open the page', function () {

@@ -17,6 +17,7 @@ use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Models\SiteAccessDocument;
 use App\Services\ConsultationScheduler;
+use App\Services\DesignDeadlines;
 use App\Services\OcularVisitScheduler;
 use App\Services\ExecutionSchedules;
 use App\Services\DesignSpecialistProposals;
@@ -48,9 +49,9 @@ class ProjectController extends Controller
         'siteAccessDocuments',
         'projectManager',
         'designSpecialist',
-        'designProposals.items',
-        'designProposals.files',
-        'designProposals.designSpecialist',
+        // Every version's review columns; the newest one's lines and files load in designProposal().
+        'designProposals',
+        'serviceRequest.preliminaryLayout',
         'contracts.reviewer',
         'billings.payments.recordedBy',
         'schedules.changedBy',
@@ -62,7 +63,7 @@ class ProjectController extends Controller
         ProjectStatus::CONSULTATION => 'Consultation',
         ProjectStatus::BOOKED => 'Ocular Visit',
         ProjectStatus::SITE_ASSESSMENT => 'Ocular Visit',
-        ProjectStatus::DESIGNING => 'Design',
+        ProjectStatus::DESIGNING => 'Proposal',
         ProjectStatus::CONTRACT => 'Contract',
         ProjectStatus::FABRICATING => 'Fabrication',
         ProjectStatus::INSTALLING => 'Installation',
@@ -119,6 +120,11 @@ class ProjectController extends Controller
                 $project,
                 (int) $request->query('version'),
                 fn (DesignProposalFile $f) => "/project-manager/projects/{$project->project_id}/design-proposal/files/{$f->proposal_file_id}",
+            )),
+            // The deadline calendar (?designer=ID): that designer's other deadlines and the closed days.
+            'deadlineCalendar' => Inertia::optional(fn () => DesignDeadlines::calendar(
+                $project->loadMissing('serviceRequest'),
+                $request->integer('designer') ?: $project->design_specialist_id,
             )),
             // The free ocular visit slots, only when the Reschedule pop-up opens.
             'ocularSlots' => Inertia::optional(fn () => [
@@ -196,16 +202,15 @@ class ProjectController extends Controller
                     'startTime' => $s->start_datetime->format('H:i'),
                     'remarks' => $s->remarks,
                 ])->values()->all(),
-            // Design: the assignment
+            // Proposal: the Design Specialist and the proposal deadline
             'assignment' => $p->designSpecialist ? [
                 'specialistId' => $p->designSpecialist->employee_id,
                 'specialistName' => $p->designSpecialist->full_name,
-                'notes' => null, // not stored (decided with the user)
                 'assignedBy' => $p->projectManager?->full_name ?? 'Project Manager',
                 'assignedAt' => ($p->design_assigned_at ?? $p->updated_at)->toIso8601String(),
+                'deadline' => DesignDeadlines::state($p),
             ] : null,
-            'assignmentLocked' => $p->designSpecialist !== null && DesignAssignmentController::proposalSubmitted($p),
-            // Design: the design proposal
+            // Proposal: the newest version
             'designProposal' => self::designProposal($p, $request['customer']['name']),
             // Contract
             'contract' => self::contract($p),
@@ -222,24 +227,44 @@ class ProjectController extends Controller
         ]);
     }
 
-        /**
-     * The Design Specialists to choose from, with how many projects each is designing now.
+    /**
+     * The Design Specialists to choose from, fewest active projects first, with their next
+     * proposal deadline and how many are overdue.
      *
-     * @return list<array{id: int, name: string, activeProjects: int}>
+     * @return list<array{id: int, name: string, activeProjects: int, nextDeadline: string|null, overdue: int}>
      */
     private static function specialists(): array
     {
         $designing = Project::query()
             ->where('current_status_id', ProjectStatus::idFor(ProjectStatus::DESIGNING))
             ->whereNotNull('design_specialist_id')
-            ->selectRaw('design_specialist_id, count(*) as total')
-            ->groupBy('design_specialist_id')
-            ->pluck('total', 'design_specialist_id');
+            ->with([
+                'status',
+                'designProposals:design_proposal_id,project_id,version_number,status,pm_review_decision,owner_review_decision,customer_decision',
+            ])
+            ->get(['project_id', 'service_request_id', 'current_status_id', 'design_specialist_id', 'design_deadline'])
+            ->groupBy('design_specialist_id');
+
+        $today = DesignDeadlines::today()->toDateString();
 
         return DesignAssignmentController::specialists()->orderBy('first_name')->orderBy('last_name')->get()
-            ->map(fn (Employee $e) => ['id' => $e->employee_id, 'name' => $e->full_name, 'activeProjects' => (int) ($designing[$e->employee_id] ?? 0)])
+            ->map(function (Employee $e) use ($designing, $today) {
+                $mine = $designing->get($e->employee_id, collect());
+                $working = $mine->filter(fn (Project $p) => $p->design_deadline !== null && DesignDeadlines::designerWorking($p));
+                $dates = $working->map(fn (Project $p) => $p->design_deadline->toDateString());
+
+                return [
+                    'id' => $e->employee_id,
+                    'name' => $e->full_name,
+                    'activeProjects' => $mine->count(),
+                    'nextDeadline' => $dates->filter(fn (string $d) => $d >= $today)->sort()->first(),
+                    'overdue' => $dates->filter(fn (string $d) => $d < $today)->count(),
+                ];
+            })
+            ->sortBy([['activeProjects', 'asc'], ['name', 'asc']])
             ->values()->all();
-    }    
+    }
+
             /**
      * The contract the Project Manager reviews, in the page's shape, or null while the
      * customer has not signed the first version. After a rejection the group's code issues
@@ -294,6 +319,7 @@ class ProjectController extends Controller
             return null;
         }
 
+        $d->loadMissing(['items', 'files', 'designSpecialist']);
         $at = fn ($time) => ($time ?? $d->updated_at)->toIso8601String();
         $pm = $p->projectManager?->full_name ?? 'Project Manager';
         $pmReview = ['remarks' => $d->pm_remarks, 'reviewedBy' => $pm, 'reviewedAt' => $at($d->pm_reviewed_at)];
@@ -321,14 +347,12 @@ class ProjectController extends Controller
             'status' => $status,
             'submittedBy' => $d->designSpecialist?->full_name ?? $p->designSpecialist?->full_name ?? 'Design Specialist',
             'submittedAt' => $at($d->submitted_at),
-            'notes' => (string) $d->designer_notes, // the Design Specialist's note
-            'layoutSnapshotUrl' => null, // not stored
-            'file' => null,
+            'notes' => (string) $d->designer_notes,
             'files' => $d->files->where('is_current', true)->values()
                 ->map(fn (DesignProposalFile $f) => ['name' => $f->file_name, 'url' => $url($f), 'category' => self::FILE_CATEGORIES[$f->file_category] ?? 'Other'])
                 ->all(),
             'externalLink' => $d->external_link,
-            // The designer's lines; the PM edits them when approving (decided with the user: no discount).
+            // The designer's lines; the Project Manager edits them when approving (no discount).
             'quotation' => $d->items->isEmpty() ? null : [
                 'items' => $d->items->map(fn (DesignProposalItem $i) => [
                     'id' => 'item-'.$i->item_id,
@@ -346,10 +370,67 @@ class ProjectController extends Controller
                 ->map(fn (DesignProposal $v) => DesignSpecialistProposals::versionRow($v))
                 ->values()
                 ->all(),
-                        // Capstone Scope #14: once the PM approved this version
+            // Why the version before this one was returned, shown while this one is reviewed
+            'previousReturn' => self::previousReturn($p, $d, $customerName),
+            // The next version's deadline the Return pop-up starts with
+            'suggestedDeadline' => $d->pm_review_decision === DesignProposal::PENDING ? DesignDeadlines::automatic($p)?->toDateString() : null,
+            // What the final total is compared with
+            'estimate' => self::estimate($p),
+            // The finalized quotation PDF, once the Project Manager approved this version
             'quotationPdfUrl' => $d->pm_review_decision === DesignProposal::APPROVED ? "/project-manager/projects/{$p->project_id}/design-proposal/quotation" : null,
         ];
     }
+
+    /**
+     * Who returned the version before this one and why, or null.
+     *
+     * @return array{version: int, by: string, remarks: string|null, at: string}|null
+     */
+    private static function previousReturn(Project $p, DesignProposal $d, string $customerName): ?array
+    {
+        $prev = $p->designProposals
+            ->where('status', DesignProposal::STATUS_SUBMITTED)
+            ->where('version_number', '<', $d->version_number)
+            ->sortByDesc('version_number')
+            ->first();
+
+        [$by, $remarks, $at] = match (true) {
+            $prev === null => [null, null, null],
+            $prev->pm_review_decision === DesignProposal::REVISION_REQUESTED => [$p->projectManager?->full_name ?? 'The Project Manager', $prev->pm_remarks, $prev->pm_reviewed_at],
+            $prev->owner_review_decision === DesignProposal::REVISION_REQUESTED => ['The Owner', $prev->owner_remarks, $prev->owner_reviewed_at],
+            $prev->customer_decision === DesignProposal::REVISION_REQUESTED => [$customerName.' (customer)', $prev->customer_remarks, $prev->decision_date],
+            default => [null, null, null],
+        };
+
+        return $by === null ? null : [
+            'version' => $prev->version_number,
+            'by' => $by,
+            'remarks' => $remarks,
+            'at' => ($at ?? $prev->updated_at)->toIso8601String(),
+        ];
+    }
+
+    /**
+     * What the final quotation is compared with: the initial quotation of a standard
+     * request's preliminary layout, or the customer's budget (as agreed at the consultation).
+     *
+     * @return array{kind: 'initial'|'budget', amount: float|null, min: float|null, max: float|null}
+     */
+    private static function estimate(Project $p): array
+    {
+        $r = $p->serviceRequest;
+        $layout = $r->isCustom() ? null : $r->preliminaryLayout;
+
+        if ($layout !== null && (float) $layout->total_initial_cost > 0) {
+            return ['kind' => 'initial', 'amount' => (float) $layout->total_initial_cost, 'min' => null, 'max' => null];
+        }
+
+        $min = $r->budget_min !== null ? (float) $r->budget_min : null;
+        $max = $r->budget_max !== null ? (float) $r->budget_max : null;
+
+        return ['kind' => 'budget', 'amount' => $max ?? $min, 'min' => $min, 'max' => $max];
+    }
+
     /** The site assessment recorded on the held ocular visit, or null. */
     private static function siteAssessment(Project $p, ?ProjectSchedule $visit): ?array
     {

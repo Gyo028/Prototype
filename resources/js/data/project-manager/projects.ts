@@ -92,14 +92,35 @@ export type DesignSpecialist = {
     id: number;
     name: string;
     activeProjects: number; // how many projects they are currently designing
+    nextDeadline?: string | null; // backend only: their soonest proposal deadline, 'YYYY-MM-DD'
+    overdue?: number; // backend only: how many of their deadlines have passed
+};
+
+/** Where the proposal deadline stands while the designer owes a version (backend only). */
+export type DeadlineState = {
+    date: string | null; // 'YYYY-MM-DD'
+    daysLeft: number | null;
+    overdue: boolean;
+    tight: boolean; // fewer than 10 days between the deadline and the event
+    missing: boolean; // no time was left for an automatic one: the Project Manager sets it
 };
 
 export type Assignment = {
     specialistId: number;
     specialistName: string;
-    notes: string | null;
+    notes?: string | null; // sample data only
     assignedBy: string;
     assignedAt: string; // ISO date-time
+    deadline?: DeadlineState | null; // backend only; null when nobody owes a version
+};
+
+/** The deadline calendar of one designer (optional prop deadlineCalendar). */
+export type DeadlineCalendar = {
+    busy: Record<string, string[]>; // their other deadlines: date → project codes
+    holidays: Record<string, string>;
+    earliest: string;
+    revisionEarliest: string;
+    latest: string; // the day before the event
 };
 
 /* ---------- design proposal and quotation ---------- */
@@ -134,13 +155,16 @@ export type DesignProposal = {
     submittedBy: string; // the Design Specialist
     submittedAt: string; // ISO date-time
     notes: string; // the designer's explanation of the proposal
-    layoutSnapshotUrl: string | null; // image exported from the 2D Layout Designer
-    file: StoredFile | null; // the design proposal document
+    layoutSnapshotUrl?: string | null; // sample data only
+    file?: StoredFile | null; // sample data only
     quotation: Quotation | null; // finalized by the Project Manager when approving
     files?: (StoredFile & { category: string })[]; // backend only: the designer's files (2D design, 3D visualization, other)
     externalLink?: string | null; // backend only: e.g. a shared folder with large 3D files
     quotationPdfUrl?: string | null; // backend only: the finalized quotation PDF, once the PM approved (Scope #14)
     history?: VersionRow[]; // backend only: every submitted version, newest first; one opens in a pop-up
+    estimate?: { kind: 'initial' | 'budget'; amount: number | null; min: number | null; max: number | null }; // backend only
+    previousReturn?: { version: number; by: string; remarks: string | null; at: string } | null; // backend only
+    suggestedDeadline?: string | null; // backend only: the next version's deadline the Return pop-up starts with
     review: {
         decision: 'approve' | 'return';
         remarks: string | null; // required when returned for revision
@@ -231,14 +255,14 @@ export type Project = ProjectRequest & {
     ocularHistory?: ClosedBooking[]; // earlier ocular visit bookings that were closed, newest first
     ocularVisitStatus?: 'pending' | 'tentative' | 'confirmed' | 'completed' | null; // pending = waiting for the site access documents
     siteAccessDocuments?: SiteAccessDocument[]; // third-party venues only: authorization letter + venue permit
-    assignmentLocked?: boolean; // the designer already submitted a design proposal, so they can no longer be changed
 };
+
 /* ---------- wizard steps ---------- */
 
 /**
  * The pieces of planning work. Each wizard step groups one or more of them:
  *   Ocular Visit = Reservation Fee + Site Assessment
- *   Design       = Design Assignment + Design Proposal
+ *   Proposal     = Design Specialist + Proposal
  *   Contract     = Contract + Payments
  */
 export type PartKey =
@@ -256,7 +280,7 @@ export type PartKey =
 export const STEPS = [
     { key: 'consultation', title: 'Consultation', parts: ['consultation'] },
     { key: 'ocularVisit', title: 'Ocular Visit', parts: ['reservationFee', 'siteAssessment'] },
-    { key: 'design', title: 'Design', parts: ['designAssignment', 'designProposal'] },
+    { key: 'design', title: 'Proposal', parts: ['designAssignment', 'designProposal'] },
     { key: 'contract', title: 'Contract', parts: ['contract', 'payments'] },
     { key: 'fabrication', title: 'Fabrication', parts: ['fabrication'] },
     { key: 'installation', title: 'Installation', parts: ['installation'] },

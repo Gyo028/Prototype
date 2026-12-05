@@ -14,19 +14,22 @@ use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
 use App\Models\User;
 use App\Services\ReservationFees;
-use Database\Seeders\ServiceAssetSeeder;
 use App\Mail\NoticeMail;
+use Database\Seeders\ServiceAssetSeeder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * Backlog #21: Assign a Design Specialist.
- *   1. The assignment is saved and the Design Specialist can see the project.
- *   2. It is not saved when no specialist is selected or the project information is incomplete.
+ * Project Manager > Proposal > Design Specialist: assigning the designer with the proposal
+ * deadline, and changing the deadline. Today is Saturday, Dec 5, 2026; the event is on
+ * Friday, Mar 5, 2027.
  */
 
 beforeEach(function () {
+    Carbon::setTestNow(Carbon::parse('2026-12-05 10:00', 'Asia/Manila'));
     $this->withoutVite();
+    Mail::fake();
     $this->seed(ServiceAssetSeeder::class);
 
     $this->pm = User::factory()->create(['role' => Role::ProjectManager, 'name' => 'Paolo Reyes']);
@@ -46,6 +49,8 @@ beforeEach(function () {
     $this->project = daProject($this->customer, $this->manager, ProjectStatus::SITE_ASSESSMENT, ocular: true);
     daHeldVisit($this->project, withReport: true);
 });
+
+afterEach(fn () => Carbon::setTestNow());
 
 function daEmployee(User $user, string $position, string $first, string $last): Employee
 {
@@ -114,10 +119,24 @@ function daHeldVisit(Project $project, bool $withReport): void
     }
 }
 
-function daAssign($test, ?int $specialistId, ?Project $project = null)
+function daAssign($test, ?int $specialistId, ?Project $project = null, ?string $deadline = '2026-12-09')
 {
     return $test->actingAs($test->pm)
-        ->patch(route('project-manager.projects.design-assignment', $project ?? $test->project), ['specialistId' => $specialistId]);
+        ->patch(route('project-manager.projects.design-assignment', $project ?? $test->project), ['specialistId' => $specialistId, 'deadline' => $deadline]);
+}
+
+function daProps($test, string $query = ''): array
+{
+    $props = [];
+    $test->actingAs($test->pm)
+        ->get(route('project-manager.projects.show', $test->project).$query)
+        ->assertOk()
+        ->assertInertia(function (Assert $page) use (&$props) {
+            $all = $page->toArray();
+            $props = $all['props'] ?? $all;
+        });
+
+    return $props;
 }
 
 test('the project page lists the active Design Specialists and no assignment yet', function () {
@@ -134,26 +153,37 @@ test('the project page lists the active Design Specialists and no assignment yet
         });
 });
 
-test('assigning saves the specialist and moves the project to Designing', function () {
+test('assigning saves the specialist and the deadline and moves the project to Designing', function () {
     daAssign($this, $this->bianca->employee_id)->assertSessionHasNoErrors();
 
     $this->project->refresh();
     expect($this->project->design_specialist_id)->toBe($this->bianca->employee_id)
         ->and($this->project->design_assigned_at)->not->toBeNull()
+        ->and($this->project->design_deadline->toDateString())->toBe('2026-12-09')
         ->and($this->project->status->status_name)->toBe(ProjectStatus::DESIGNING);
 
-    $this->actingAs($this->pm)
-        ->get(route('project-manager.projects.show', $this->project))
-        ->assertInertia(function (Assert $page) {
-            $all = $page->toArray();
-            $props = $all['props'] ?? $all;
-
-            expect($props['project']['assignment']['specialistName'])->toBe('Bianca Cruz')
-                ->and($props['project']['assignment']['assignedBy'])->toBe('Paolo Reyes')
-                ->and($props['project']['assignmentLocked'])->toBeFalse()
-                ->and($props['specialists'][0]['activeProjects'])->toBe(1);
-        });
+    $props = daProps($this);
+    expect($props['project']['assignment']['specialistName'])->toBe('Bianca Cruz')
+        ->and($props['project']['assignment']['assignedBy'])->toBe('Paolo Reyes')
+        ->and($props['project']['assignment']['deadline'])->toMatchArray(['date' => '2026-12-09', 'daysLeft' => 4, 'overdue' => false, 'missing' => false])
+        ->and($props['project'])->not->toHaveKey('assignmentLocked')
+        ->and($props['specialists'][0]['name'])->toBe('Marco Lim') // fewest active projects first
+        ->and($props['specialists'][1])->toMatchArray(['name' => 'Bianca Cruz', 'activeProjects' => 1, 'nextDeadline' => '2026-12-09', 'overdue' => 0]);
 });
+
+test('the deadline is required and follows the calendar rules', function (?string $deadline, string $message) {
+    daAssign($this, $this->bianca->employee_id, deadline: $deadline)->assertSessionHasErrors(['deadline' => $message]);
+
+    expect($this->project->refresh()->design_specialist_id)->toBeNull();
+})->with([
+    'missing' => [null, 'Pick the proposal deadline.'],
+    'fewer than 3 days away' => ['2026-12-07', 'Give the Design Specialist at least 3 days.'],
+    'a Sunday' => ['2026-12-13', 'The deadline cannot be on a Sunday.'],
+    'Christmas Day' => ['2026-12-25', 'The deadline cannot be on Christmas Day.'],
+    'Rizal Day' => ['2026-12-30', 'The deadline cannot be on Rizal Day.'],
+    'the event date' => ['2027-03-05', 'The deadline must be before the event date.'],
+    'after the event' => ['2027-03-10', 'The deadline must be before the event date.'],
+]);
 
 test('nothing is saved without a specialist', function () {
     daAssign($this, null)->assertSessionHasErrors('specialistId');
@@ -196,31 +226,73 @@ test('with no ocular visit needed, a booked project can be assigned', function (
     expect($project->refresh()->status->status_name)->toBe(ProjectStatus::DESIGNING);
 });
 
-test('another specialist can be assigned until a design proposal is submitted', function () {
+test('the Design Specialist cannot be changed once assigned', function () {
+    daAssign($this, $this->bianca->employee_id)->assertSessionHasNoErrors();
+
+    daAssign($this, $this->marco->employee_id)->assertSessionHasErrors('specialistId');
+    expect($this->project->refresh()->design_specialist_id)->toBe($this->bianca->employee_id);
+});
+
+test('the deadline calendar shows the chosen designer\'s other deadlines and the closed days', function () {
+    $other = daProject($this->customer, $this->manager, ProjectStatus::DESIGNING, ocular: false);
+    $other->update(['design_specialist_id' => $this->bianca->employee_id, 'design_deadline' => '2026-12-18']);
+
+    $props = daProps($this, '?designer='.$this->bianca->employee_id);
+    expect($props)->not->toHaveKey('deadlineCalendar');
+
+    $this->actingAs($this->pm)
+        ->get(route('project-manager.projects.show', $this->project).'?designer='.$this->bianca->employee_id)
+        ->assertInertia(fn (Assert $page) => $page->reloadOnly('deadlineCalendar', fn (Assert $reload) => $reload
+            ->where('deadlineCalendar.busy.2026-12-18', [(string) $other->refresh()->project_code])
+            ->where('deadlineCalendar.holidays.2026-12-25', 'Christmas Day')
+            ->where('deadlineCalendar.earliest', '2026-12-08')
+            ->where('deadlineCalendar.revisionEarliest', '2026-12-07')
+            ->where('deadlineCalendar.latest', '2027-03-04')));
+});
+
+test('the deadline can be changed while the designer owes a version, and they are emailed', function () {
     daAssign($this, $this->bianca->employee_id);
+    $url = route('project-manager.projects.design-assignment.deadline', $this->project);
 
-    daAssign($this, $this->bianca->employee_id)->assertSessionHasErrors('specialistId'); // already assigned
-    daAssign($this, $this->marco->employee_id)->assertSessionHasNoErrors();
-    expect($this->project->refresh()->design_specialist_id)->toBe($this->marco->employee_id);
+    $this->actingAs($this->pm)->patch($url, ['deadline' => '2026-12-13'])->assertSessionHasErrors('deadline');
+    $this->actingAs($this->pm)->patch($url, ['deadline' => '2026-12-16'])->assertSessionHasNoErrors();
 
+    expect($this->project->refresh()->design_deadline->toDateString())->toBe('2026-12-16');
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->hasTo('bianca@example.com') && $m->heading === 'Your proposal deadline changed'
+        && $m->details['Proposal due'] === 'Wed, Dec 16, 2026');
+
+    // Once a version waits for review, nobody owes one.
     DesignProposal::create([
         'project_id' => $this->project->project_id,
-        'design_specialist_id' => $this->marco->employee_id,
+        'design_specialist_id' => $this->bianca->employee_id,
         'version_number' => 1,
         'quotation_amount' => 180000,
         'status' => DesignProposal::STATUS_SUBMITTED,
     ]);
-
-    daAssign($this, $this->bianca->employee_id)->assertSessionHasErrors('specialistId');
-    expect($this->project->refresh()->design_specialist_id)->toBe($this->marco->employee_id);
+    $this->actingAs($this->pm)->patch($url, ['deadline' => '2026-12-17'])->assertSessionHasErrors('deadline');
+    expect(daProps($this)['project']['assignment']['deadline'])->toBeNull();
 });
 
-/* ---------- fix list (Nov 27): Workflow email ---------- */
+test('an overdue deadline shows on the page and in the Projects table', function () {
+    daAssign($this, $this->bianca->employee_id);
+    Carbon::setTestNow(Carbon::parse('2026-12-11 10:00', 'Asia/Manila'));
 
-test('the assigned Design Specialist is emailed', function () {
-    Mail::fake();
+    expect(daProps($this)['project']['assignment']['deadline'])->toMatchArray(['overdue' => true, 'daysLeft' => -2]);
 
+    $rows = [];
+    $this->actingAs($this->pm)->get(route('project-manager.projects'))
+        ->assertInertia(function (Assert $page) use (&$rows) {
+            $all = $page->toArray();
+            $rows = ($all['props'] ?? $all)['projects'];
+        });
+    expect(collect($rows)->firstWhere('id', $this->project->project_id))
+        ->toMatchArray(['next' => 'The design proposal is overdue (due Dec 9)', 'attention' => true]);
+});
+
+
+test('the assigned Design Specialist is emailed with the deadline', function () {
     daAssign($this, $this->bianca->employee_id)->assertSessionHasNoErrors();
 
-    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->hasTo('bianca@example.com') && $m->heading === 'You have a new project');
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->hasTo('bianca@example.com') && $m->heading === 'You have a new project'
+        && $m->details['Proposal due'] === 'Wed, Dec 9, 2026');
 });

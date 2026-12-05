@@ -11,7 +11,8 @@ use Illuminate\Support\Carbon;
  * Booking rules shared by the appointments the customer books themselves:
  * the consultation and the ocular visit.
  *
- *  - Monday to Saturday, from 9:00 AM; every slot ends by 5:00 PM.
+ *  - Monday to Saturday, from 9:00 AM; every slot ends by 5:00 PM. Closed on the
+ *    general holidays (Holidays).
  *  - At least 7 days from today, and before the event date (custom: the first day).
  *  - A slot is taken when any active consultation or ocular visit (any project)
  *    overlaps it, since the Project Manager attends both.
@@ -128,6 +129,10 @@ abstract class AppointmentScheduler
             return ucfirst(static::NOUN).'s are held Monday to Saturday.';
         }
 
+        if ($holiday = Holidays::name($day)) {
+            return "We're closed on {$holiday}. Please pick another day.";
+        }
+
         if ($day->lt($this->earliestDate())) {
             return 'Please book at least '.static::LEAD_DAYS.' days ahead.';
         }
@@ -174,7 +179,7 @@ abstract class AppointmentScheduler
         $slots = [];
 
         for ($day = $from->copy(); $day->lte($to); $day->addDay()) {
-            if ($day->isSunday()) {
+            if ($day->isSunday() || Holidays::isHoliday($day)) {
                 continue;
             }
 
@@ -211,6 +216,8 @@ abstract class AppointmentScheduler
             'changeCutoffDays' => self::CHANGE_CUTOFF_DAYS,
             'slotTimes' => $this->slotTimes(),
             'slotMinutes' => static::SLOT_MINUTES,
+            // Closed days in the window, shown with their name: ['2026-12-25' => 'Christmas Day']
+            'holidays' => (object) Holidays::between($this->earliestDate(), $this->latestDate($project)),
         ];
     }
 

@@ -76,13 +76,14 @@ export function SlotPicker({
     const lastEnd = formatTime(addMinutes(rules.slotTimes[rules.slotTimes.length - 1] ?? '16:00', rules.slotMinutes));
     const firstStart = formatTime(rules.slotTimes[0] ?? '09:00');
 
-    // Fully booked days (every slot taken), and Sundays with their reason.
+    // Fully booked days (every slot taken), and Sundays and holidays with their reason.
     // Days after the latest one are greyed by the calendar itself (maxDate).
     const { bookedDates, unavailableDates } = useMemo(() => {
         const booked: string[] = [];
         const out: Record<string, string> = {};
         for (let d = rules.earliestDate; d <= rules.latestDate; d = addDaysISO(d, 1)) {
             if (isSunday(d)) out[d] = `${Noun}s are held Monday to Saturday.`;
+            else if (rules.holidays?.[d]) out[d] = `Closed for ${rules.holidays[d]}.`;
             else if (!availableSlots[d]) booked.push(d);
         }
         return { bookedDates: booked, unavailableDates: out };
@@ -107,7 +108,7 @@ export function SlotPicker({
                     bookedText="All time slots on this day are taken."
                     unavailableDates={unavailableDates}
                     tooSoonText={`Please book at least ${rules.leadDays} days ahead.`}
-                    hint={`Monday to Saturday, ${firstStart} – ${lastEnd}. Book at least ${rules.leadDays} days ahead and before your event date.`}
+                    hint={`Monday to Saturday except holidays, ${firstStart} – ${lastEnd}. Book at least ${rules.leadDays} days ahead and before your event date.`}
                     hasError={!!errors.date}
                 />
             </Field>

@@ -115,6 +115,8 @@ export type AppointmentRules = {
     slotTimes: string[]; // start times, e.g. ['09:00', '10:00', …] or ['09:00', '11:00', …]
     slotMinutes: number;
     reasonMax: number;
+    /** Closed general holidays in the window: { '2026-12-25': 'Christmas Day' }. */
+    holidays?: Record<string, string>;
 };
 
 export type ConsultationRules = AppointmentRules;

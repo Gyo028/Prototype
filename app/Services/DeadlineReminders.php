@@ -2,18 +2,17 @@
 
 namespace App\Services;
 
+use App\Models\Project;
 use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use Illuminate\Support\Carbon;
 
 /**
- * Capstone Scope #11: outside employees get automated email "deadline reminders".
- * Decided by the leader (Nov 30): automated, 2 days before the deadline.
- *
- * Runs once a day (routes/console.php). It emails the Fabrication / Installation Head
- * of every open phase whose target completion date is exactly 2 days away, so each
- * phase gets one reminder. A rescheduled phase is a new schedule, so its new date
- * gets its own reminder.
+ * Automated deadline reminders, emailed 2 days before the deadline. Runs once a day
+ * (routes/console.php), so each deadline gets one reminder:
+ *  - the Fabrication / Installation Head of every open phase whose target completion
+ *    date is 2 days away (a rescheduled phase is a new schedule with its own reminder);
+ *  - the Design Specialist whose next proposal version is due in 2 days.
  */
 class DeadlineReminders
 {
@@ -36,6 +35,30 @@ class DeadlineReminders
         $sent = 0;
         foreach ($schedules as $schedule) {
             if (ProjectNotices::deadlineReminder($schedule)) {
+                $sent++;
+            }
+        }
+
+        return $sent + $this->designDeadlines($due);
+    }
+
+    /** Reminds each Design Specialist whose next version is due on that day. */
+    private function designDeadlines(string $due): int
+    {
+        $projects = Project::query()
+            ->where('current_status_id', ProjectStatus::idFor(ProjectStatus::DESIGNING))
+            ->whereNotNull('design_specialist_id')
+            ->whereDate('design_deadline', $due)
+            ->with([
+                'status',
+                'designSpecialist.user',
+                'designProposals:design_proposal_id,project_id,version_number,status,pm_review_decision,owner_review_decision,customer_decision',
+            ])
+            ->get();
+
+        $sent = 0;
+        foreach ($projects as $project) {
+            if (DesignDeadlines::designerWorking($project) && ProjectNotices::designDeadlineReminder($project)) {
                 $sent++;
             }
         }

@@ -215,6 +215,7 @@ Route::middleware(['auth', 'verified', 'role:project_manager'])
         Route::get('projects/{project}/site-access-documents/{document}', [PmSiteAccessDocumentController::class, 'show'])->name('projects.site-access-documents.show');
         // Assign a Design Specialist
         Route::patch('projects/{project}/design-assignment', [PmDesignAssignmentController::class, 'update'])->name('projects.design-assignment');
+        Route::patch('projects/{project}/design-assignment/deadline', [PmDesignAssignmentController::class, 'deadline'])->name('projects.design-assignment.deadline');
         // Review the design proposal
         Route::patch('projects/{project}/design-proposal/approve', [PmDesignProposalController::class, 'approve'])->name('projects.design-proposal.approve');
         Route::patch('projects/{project}/design-proposal/return', [PmDesignProposalController::class, 'returnForRevision'])->name('projects.design-proposal.return');

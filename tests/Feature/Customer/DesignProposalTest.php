@@ -235,7 +235,9 @@ test('a revision request is saved, and the step shows the revision in progress',
     $proposal->refresh();
     expect($proposal->customer_decision)->toBe(DesignProposal::REVISION_REQUESTED)
         ->and($proposal->customer_remarks)->toBe('Please change the backdrop to sage green.')
-        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::DESIGNING);
+        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::DESIGNING)
+        // The Design Specialist's next version is due in 3 working days, set automatically.
+        ->and($this->project->design_deadline?->toDateString())->toBe(App\Services\DesignDeadlines::automatic($this->project)?->toDateString());
 
     dpPage($this, $this->project)->assertInertia(fn (Assert $page) => $page
         ->where('nextAction.title', 'Revision in progress')

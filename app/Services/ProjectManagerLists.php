@@ -44,7 +44,7 @@ class ProjectManagerLists
     public function projects(): array
     {
         return Project::query()
-            ->select(['project_id', 'project_code', 'service_request_id', 'current_status_id', 'design_specialist_id', 'customer_proceed_decision', 'ocular_visit_required', 'created_at'])
+            ->select(['project_id', 'project_code', 'service_request_id', 'current_status_id', 'design_specialist_id', 'design_deadline', 'customer_proceed_decision', 'ocular_visit_required', 'created_at'])
             ->with([
                 'status:status_id,status_name',
                 'serviceRequest:service_request_id,customer_id,event_type_id,request_type,project_title,start_date,end_date',
@@ -247,16 +247,25 @@ class ProjectManagerLists
             ->first();
         $designer = $p->designSpecialist?->first_name ?? 'the Design Specialist';
 
-        if ($latest === null) {
-            return $wait("Waiting for {$designer} to submit the design proposal");
-        }
-
-        $v = $latest->version_number;
-        $returned = collect([$latest->pm_review_decision, $latest->owner_review_decision, $latest->customer_decision])
+        $v = $latest?->version_number;
+        $returned = $latest !== null && collect([$latest->pm_review_decision, $latest->owner_review_decision, $latest->customer_decision])
             ->contains(DesignProposal::REVISION_REQUESTED);
 
+        // While the designer owes a version, a missing or overdue deadline needs the Project Manager.
+        if ($latest === null || $returned) {
+            $next = $latest === null ? 'the design proposal' : 'version '.($v + 1);
+
+            if ($p->design_deadline === null) {
+                return $todo("Set the deadline for {$next}");
+            }
+            if ($p->design_deadline->toDateString() < DesignDeadlines::today()->toDateString()) {
+                return $todo(ucfirst($next).' is overdue (due '.$p->design_deadline->format('M j').')');
+            }
+
+            return $wait($latest === null ? "Waiting for {$designer} to submit the design proposal" : "Waiting for {$designer} to revise version {$v}");
+        }
+
         return match (true) {
-            $returned => $wait("Waiting for {$designer} to revise version {$v}"),
             $latest->pm_review_decision === DesignProposal::PENDING => $todo("Review version {$v} of the design proposal"),
             $latest->owner_review_decision === DesignProposal::PENDING => $wait("Version {$v} is with the Owner for review"),
             $latest->customer_decision === DesignProposal::PENDING => $wait("Version {$v} is with the customer for review"),

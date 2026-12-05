@@ -27,7 +27,7 @@ import type { ProjectStatus } from '@/data/project-manager/projects';
 export const projectStatusTone: Record<ProjectStatus, PillTone> = {
     Consultation: 'gray',
     'Ocular Visit': 'blue',
-    Design: 'purple',
+    Proposal: 'purple',
     Contract: 'cream',
     Fabrication: 'yellow',
     Installation: 'yellow',
