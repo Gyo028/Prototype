@@ -218,9 +218,13 @@ class ServiceRequestController extends Controller
         return $text === '' ? null : $text;
     }
 
-    /** "₱50,000 – ₱100,000", the label the customer picked. */
+    /** "₱50,000 – ₱100,000", the label the customer picked, or one amount for an exact budget. */
     private static function budgetLabel(ServiceRequest $r): string
     {
+        if ($r->hasExactBudget()) {
+            return '₱'.number_format((float) $r->budget_min);
+        }
+
         foreach (ServiceRequest::BUDGET_RANGES as $label => [$min, $max]) {
             $sameMax = $max === null ? $r->budget_max === null : ($r->budget_max !== null && (float) $r->budget_max === (float) $max);
             if ((float) $r->budget_min === (float) $min && $sameMax) {
@@ -261,6 +265,8 @@ class ServiceRequestController extends Controller
             'venueSetting' => null, // not stored in the database
             'guests' => $r->guest_count,
             'budget' => self::budgetLabel($r),
+            'budgetMin' => (float) $r->budget_min,
+            'budgetMax' => $r->budget_max === null ? null : (float) $r->budget_max,
             'description' => (string) $r->project_description,
             'services' => $r->services->map(fn (ServiceRequestService $line) => [
                 'id' => $line->request_service_id,

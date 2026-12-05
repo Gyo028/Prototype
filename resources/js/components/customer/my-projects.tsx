@@ -1,7 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { FolderOpen, Info } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { ListCard, ListEmpty, ListPager, ListTable, ListToolbar, pageSlice } from '@/components/customer/list-parts';
+import { ListCard, ListEmpty, ListPager, ListTable, ListToolbar, UnpaidLine, pageSlice } from '@/components/customer/list-parts';
 import { formatDay, statusText } from '@/components/customer/project-types';
 import { PageHeader, Panel, Pill, cx } from '@/components/dashboard/ui';
 import type { PillTone } from '@/components/dashboard/ui';
@@ -217,6 +217,7 @@ export default function MyProjects({ items: rows, profileMissing, nextActions }:
                                         <Pill tone={listTone(i)} className="whitespace-nowrap">
                                             {statusText(i)}
                                         </Pill>
+                                        <UnpaidLine amount={i.unpaid} />
                                         <span className="mt-1 block text-xs whitespace-nowrap text-ink-soft">{sentOn(i.requestDate)}</span>
                                     </>
                                 ),
@@ -226,9 +227,12 @@ export default function MyProjects({ items: rows, profileMissing, nextActions }:
                             <ListCard
                                 top={<Code item={i} small />}
                                 tag={
-                                    <Pill tone={listTone(i)} className="whitespace-nowrap">
-                                        {statusText(i)}
-                                    </Pill>
+                                    <span className="flex flex-col items-end">
+                                        <Pill tone={listTone(i)} className="whitespace-nowrap">
+                                            {statusText(i)}
+                                        </Pill>
+                                        <UnpaidLine amount={i.unpaid} />
+                                    </span>
                                 }
                                 title={i.title}
                                 bottom={

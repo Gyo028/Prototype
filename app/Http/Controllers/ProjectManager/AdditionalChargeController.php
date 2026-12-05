@@ -15,22 +15,21 @@ use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Backlog #29: Add additional charges.
- * A cost outside the approved quotation is billed to the customer as an additional charge.
- *   1. The details, amount and reason are saved, an additional charge bill is issued and
- *      the customer's remaining balance is updated.
- *   2. Nothing is saved when the amount or the reason is missing.
+ * Additional charges: a cost outside the approved quotation, billed to the customer.
+ * The details (optional), amount and reason are saved, and an additional charge bill is
+ * issued, due 7 days later. Nothing is saved without the amount or the reason. Charges
+ * can be added once the contract is verified, including after the event, but not on a
+ * cancelled project.
  *
- * Decided with the user (Nov 26): the billings table has one text column, so the details and
- * the reason are saved together in `description` ("Extra lighting — Reason: …"); the bill is
- * due 7 days after it is issued (the down payment's rule in config/contract.php).
+ * The billings table has one text column, so the details and the reason are saved
+ * together in `description` ("Extra lighting — Reason: …").
  */
 class AdditionalChargeController extends Controller
 {
     /** Separates the details from the reason inside billings.description. */
     public const REASON_MARKER = ' — Reason: ';
 
-        /** Decided with the user (Nov 26): an additional charge is due 7 days after it is issued. */
+    /** An additional charge is due 7 days after it is issued. */
     public const DUE_DAYS = 7;
 
     public function store(Request $request, Project $project, Contracts $contracts): RedirectResponse
@@ -47,8 +46,8 @@ class AdditionalChargeController extends Controller
             'reason.max' => 'The reason can be up to 140 characters.',
         ]);
 
-        // My addition: only after the contract is verified, and not on a cancelled project.
-        // A completed project can still get one (Workflow: "during execution or after the event").
+        // Only after the contract is verified, and not on a cancelled project.
+        // A completed project can still get one (a cost found after the event).
         $project->loadMissing('status');
         $status = $project->status->status_name;
         if ($status === ProjectStatus::CANCELLED) {

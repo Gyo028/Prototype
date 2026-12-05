@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Ban, CalendarDays, Check, CheckCircle2, Clock, L
 import { useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import { toast } from 'sonner';
-import { budgetLabel, formatDate, formatTime, formatWhen, peso } from '@/components/customer/project-types';
+import { budgetLabel, formatDate, formatTime, formatWhen, peso, requestedNote } from '@/components/customer/project-types';
 import type { RequestDetail, RequestLayout } from '@/components/customer/project-types';
 import { Description, LayoutAndQuotation, Pairs, RequestFiles, spanDays } from '@/components/customer/request-details';
 import { Pill, cx } from '@/components/dashboard/ui';
@@ -289,7 +289,7 @@ function DetailsTab({ request: r }: { request: RequestDetail }) {
                     <Pairs
                         rows={[
                             ['Project title', r.projectTitle ?? '—'],
-                            [days === 1 ? 'Date' : 'Dates', formatWhen(r)],
+                            [days === 1 ? 'Date' : 'Dates', formatWhen(r), requestedNote(r, 'date')],
                             ['Length', `${days} ${days === 1 ? 'day' : 'days'}`],
                         ]}
                         columns={3}
@@ -300,9 +300,9 @@ function DetailsTab({ request: r }: { request: RequestDetail }) {
                     <Pairs
                         rows={[
                             ['Event type', r.eventType ?? '—'],
-                            ['Date', formatDate(r.startDate)],
-                            ['Time', r.startTime && r.endTime ? `${formatTime(r.startTime)} – ${formatTime(r.endTime)}` : '—'],
-                            ['Guests', r.guests === null ? '—' : String(r.guests)],
+                            ['Date', formatDate(r.startDate), requestedNote(r, 'date')],
+                            ['Time', r.startTime && r.endTime ? `${formatTime(r.startTime)} – ${formatTime(r.endTime)}` : '—', requestedNote(r, 'time')],
+                            ['Guests', r.guests === null ? '—' : String(r.guests), requestedNote(r, 'guests')],
                         ]}
                         columns={4}
                     />
@@ -312,8 +312,8 @@ function DetailsTab({ request: r }: { request: RequestDetail }) {
             <Part title="Venue and budget">
                 <Pairs
                     rows={[
-                        [custom ? 'Venue or mall location' : 'Venue', r.venue],
-                        [r.exactBudget ? 'Budget' : 'Budget range', budgetLabel(r.budgetMin, r.budgetMax)],
+                        [custom ? 'Venue or mall location' : 'Venue', r.venue, requestedNote(r, 'venue')],
+                        [r.exactBudget ? 'Budget' : 'Budget range', budgetLabel(r.budgetMin, r.budgetMax), requestedNote(r, 'budget')],
                         ['Reservation fee if approved', peso(r.reservationFee)],
                     ]}
                     columns={3}

@@ -207,7 +207,7 @@ test('the rows are light, newest first, and the number of queries does not grow 
 
     [$rows, $few] = $count();
     expect(collect($rows)->pluck('id')->all())->toBe([$newer->project_id, $older->project_id])
-        ->and(array_keys($rows[0]))->toEqualCanonicalizing(['id', 'code', 'title', 'custom', 'customer', 'startDate', 'endDate', 'status', 'next', 'attention']);
+        ->and(array_keys($rows[0]))->toEqualCanonicalizing(['id', 'code', 'title', 'custom', 'customer', 'startDate', 'endDate', 'status', 'next', 'attention', 'unpaid']);
 
     foreach (range(1, 5) as $i) {
         plProject($this, $i % 2 ? ProjectStatus::DESIGNING : ProjectStatus::CONSULTATION, $i % 2 ? $assigned : []);
@@ -215,4 +215,43 @@ test('the rows are light, newest first, and the number of queries does not grow 
     [, $many] = $count();
 
     expect($many)->toBe($few);
+});
+
+test('a completed project shows its unpaid balance until every bill is paid', function () {
+    $project = plProject($this, ProjectStatus::COMPLETED);
+    $bill = fn (string $type, float $amount, string $status) => Billing::create([
+        'project_id' => $project->project_id,
+        'amount' => $amount,
+        'billing_type' => $type,
+        'issued_at' => now()->subWeek(),
+        'due_date' => now()->addWeek()->toDateString(),
+        'status' => $status,
+    ]);
+
+    $bill(Billing::TYPE_RESERVATION_FEE, 25000, Billing::STATUS_PAID);
+    $final = $bill(Billing::TYPE_FINAL_BILLING, 120000, Billing::STATUS_ISSUED);
+    $bill(Billing::TYPE_ADDITIONAL_CHARGE, 5000, Billing::STATUS_OVERDUE);
+
+    expect(plRow($this, $project)['status'])->toBe(ProjectStatus::COMPLETED)
+        ->and((float) plRow($this, $project)['unpaid'])->toBe(125000.0);
+
+    $final->update(['status' => Billing::STATUS_PAID]);
+    expect((float) plRow($this, $project)['unpaid'])->toBe(5000.0);
+
+    Billing::where('project_id', $project->project_id)->update(['status' => Billing::STATUS_PAID]);
+    expect(plRow($this, $project)['unpaid'])->toBeNull();
+});
+
+test('a project still in progress has no unpaid line', function () {
+    $project = plProject($this, ProjectStatus::DESIGNING);
+    Billing::create([
+        'project_id' => $project->project_id,
+        'amount' => 25000,
+        'billing_type' => Billing::TYPE_RESERVATION_FEE,
+        'issued_at' => now()->subDay(),
+        'due_date' => now()->addDays(6)->toDateString(),
+        'status' => Billing::STATUS_ISSUED,
+    ]);
+
+    expect(plRow($this, $project)['unpaid'])->toBeNull();
 });

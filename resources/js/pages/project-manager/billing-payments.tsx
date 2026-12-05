@@ -1,18 +1,13 @@
 import { Head } from '@inertiajs/react';
-import BillingPayments from '@/components/project-manager/billing-payments';
-import type { Project } from '@/data/project-manager/projects';
+import BillingList from '@/components/project-manager/billing/billing-list';
+import type { BillingRow } from '@/components/project-manager/billing/billing-list';
 import ProjectManagerLayout from '@/layouts/project-manager-layout';
 
-type Props = {
-    /** Sent by the controller. While it is missing, the page shows sample data. */
-    projects?: Project[];
-};
-
-export default function BillingPaymentsPage({ projects }: Props) {
+export default function BillingPaymentsPage({ projects }: { projects: BillingRow[] }) {
     return (
         <ProjectManagerLayout>
-            <Head title="Billing and Payments" />
-            <BillingPayments projects={projects} />
+            <Head title="Billing & Payments" />
+            <BillingList projects={projects} />
         </ProjectManagerLayout>
     );
 }

@@ -37,6 +37,7 @@ use App\Http\Controllers\Owner\DesignProposalController as OwnerDesignProposalCo
 use App\Http\Controllers\ProjectManager\ConsultationController as PmConsultationController;
 use App\Http\Controllers\ProjectManager\PaymentController as PmPaymentController;
 use App\Http\Controllers\ProjectManager\SiteAssessmentController as PmSiteAssessmentController;
+use App\Http\Controllers\ProjectManager\OcularVisitController as PmOcularVisitController;
 use App\Http\Controllers\ProjectManager\SiteAccessDocumentController as PmSiteAccessDocumentController;
 use App\Http\Controllers\ProjectManager\DesignAssignmentController as PmDesignAssignmentController;
 use App\Http\Controllers\ProjectManager\DesignProposalController as PmDesignProposalController;
@@ -45,6 +46,7 @@ use App\Http\Controllers\ProjectManager\AdditionalChargeController as PmAddition
 use App\Http\Controllers\ProjectManager\DisputeController as PmDisputeController;
 use App\Http\Controllers\ProjectManager\ExecutionScheduleController as PmExecutionScheduleController;
 use App\Http\Controllers\ProjectManager\CalendarController as PmCalendarController;
+use App\Http\Controllers\ProjectManager\BillingController as PmBillingController;
 use App\Http\Controllers\ProjectManager\DashboardController as PmDashboardController;
 use App\Http\Controllers\ProjectManager\MeetingLinkController as PmMeetingLinkController;
 use App\Http\Controllers\ProjectManager\WorkOrderController as PmWorkOrderController;
@@ -169,60 +171,65 @@ Route::middleware(['auth', 'verified', 'role:project_manager'])
     ->prefix('project-manager')
     ->name('project-manager.')
     ->group(function () {
-                // The dashboard on real data (Nov 28)
+        // Dashboard
         Route::get('/', [PmDashboardController::class, 'index'])->name('dashboard');
-                // Backlog #13: Service Requests
+        // Service Requests
         Route::get('service-requests', [PmServiceRequestController::class, 'index'])->name('service-requests');
         Route::get('service-requests/{serviceRequest}', [PmServiceRequestController::class, 'show'])->name('service-requests.show');
         Route::patch('service-requests/{serviceRequest}/approve', [PmServiceRequestController::class, 'approve'])->name('service-requests.approve');
         Route::patch('service-requests/{serviceRequest}/reject', [PmServiceRequestController::class, 'reject'])->name('service-requests.reject');
         Route::get('service-requests/{serviceRequest}/files/{file}', [PmServiceRequestController::class, 'file'])->name('service-requests.file');
-                // Projects (connected step by step) and backlog #16: Consultation
+        // Projects and the consultation
         Route::get('projects', [PmProjectController::class, 'index'])->name('projects');
         Route::get('projects/{project}', [PmProjectController::class, 'show'])->name('projects.show');
         Route::patch('projects/{project}/consultation', [PmConsultationController::class, 'update'])->name('projects.consultation');
-                // Backlog #27: Verify online payments
+        Route::patch('projects/{project}/consultation/decision', [PmConsultationController::class, 'decide'])->name('projects.consultation.decision');
+        // Verify online payments
         Route::patch('projects/{project}/payments/{payment}/verify', [PmPaymentController::class, 'verify'])->name('projects.payments.verify');
         Route::patch('projects/{project}/payments/{payment}/reject', [PmPaymentController::class, 'reject'])->name('projects.payments.reject');
         Route::get('payments/{payment}/receipt', [PmPaymentController::class, 'receipt'])->name('payments.receipt');
-                // Backlog #28: Record cash / cheque payments
+        // Record cash / cheque payments
         Route::post('projects/{project}/payments', [PmPaymentController::class, 'record'])->name('projects.payments.record');
-                // Backlog #29: Add additional charges
+        // Add additional charges
         Route::post('projects/{project}/additional-charges', [PmAdditionalChargeController::class, 'store'])->name('projects.additional-charges');
-                // Backlog #31: Review and resolve billing disputes
+        // Review and resolve billing disputes
         Route::patch('projects/{project}/disputes/{billing}/review', [PmDisputeController::class, 'review'])->name('projects.disputes.review');
         Route::patch('projects/{project}/disputes/{billing}/resolve', [PmDisputeController::class, 'resolve'])->name('projects.disputes.resolve');
         Route::get('projects/{project}/disputes/{billing}/proof', [PmDisputeController::class, 'proof'])->name('projects.disputes.proof');
-                // Backlog #32: Schedule project execution
+        // Schedule project execution
         Route::put('projects/{project}/execution-schedule', [PmExecutionScheduleController::class, 'store'])->name('projects.execution-schedule');
         Route::put('projects/{project}/execution-schedule/{phase}/reschedule', [PmExecutionScheduleController::class, 'reschedule'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.execution-schedule.reschedule');
-                // Backlog #33: Generate and send work orders
+        // Generate and send work orders
         Route::post('projects/{project}/work-orders/{phase}', [PmWorkOrderController::class, 'send'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.work-orders.send');
-                // Backlog #35: Update the project's status
+        // Update the project's status
         Route::post('projects/{project}/assignments/{phase}/complete', [PmProjectStatusController::class, 'complete'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.assignments.complete');
         Route::patch('projects/{project}/status', [PmProjectStatusController::class, 'update'])->name('projects.status');
-                // Adviser revision G3: send the online consultation link
+        // The online consultation's meeting link, emailed to the customer
         Route::patch('projects/{project}/consultation/meeting-link', [PmMeetingLinkController::class, 'send'])->name('projects.consultation.meeting-link');
-                // Backlog #20: Site assessment (and the site access documents)
+        // Site assessment (and the site access documents)
         Route::post('projects/{project}/site-assessment', [PmSiteAssessmentController::class, 'store'])->name('projects.site-assessment');
         Route::get('projects/{project}/site-assessment/files/{file}', [PmSiteAssessmentController::class, 'file'])->name('projects.site-assessment.file');
-        Route::patch('projects/{project}/site-access-documents/{document}', [PmSiteAccessDocumentController::class, 'review'])->name('projects.site-access-documents.review');
+        Route::patch('projects/{project}/site-access-documents/confirm', [PmOcularVisitController::class, 'confirmDocuments'])->name('projects.site-access-documents.confirm');
+        Route::patch('projects/{project}/site-access-documents/reupload', [PmOcularVisitController::class, 'requestReupload'])->name('projects.site-access-documents.reupload');
+        Route::patch('projects/{project}/ocular-visit/reschedule', [PmOcularVisitController::class, 'reschedule'])->name('projects.ocular-visit.reschedule');
         Route::get('projects/{project}/site-access-documents/{document}', [PmSiteAccessDocumentController::class, 'show'])->name('projects.site-access-documents.show');
-                // Backlog #21: Assign a Design Specialist
+        // Assign a Design Specialist
         Route::patch('projects/{project}/design-assignment', [PmDesignAssignmentController::class, 'update'])->name('projects.design-assignment');
-                // Backlog #24: Review the design proposal
+        // Review the design proposal
         Route::patch('projects/{project}/design-proposal/approve', [PmDesignProposalController::class, 'approve'])->name('projects.design-proposal.approve');
         Route::patch('projects/{project}/design-proposal/return', [PmDesignProposalController::class, 'returnForRevision'])->name('projects.design-proposal.return');
         Route::get('projects/{project}/design-proposal/files/{file}', [PmDesignProposalController::class, 'file'])->name('projects.design-proposal.file');
-                // Capstone Scope #14: the finalized quotation as a PDF
+        // Capstone Scope #14: the finalized quotation as a PDF
         Route::get('projects/{project}/design-proposal/quotation', [PmDesignProposalController::class, 'quotation'])->name('projects.design-proposal.quotation');
-                // Backlog #18: Verify the project contract
+        // Verify the project contract
         Route::patch('projects/{project}/contract/approve', [PmContractController::class, 'approve'])->name('projects.contract.approve');
         Route::patch('projects/{project}/contract/reject', [PmContractController::class, 'reject'])->name('projects.contract.reject');
         Route::get('projects/{project}/contracts/{contract}/file', [PmContractController::class, 'file'])->name('projects.contract.file');
-                // Billing and Payments on real data (Nov 28)
-        Route::get('billing-payments', [PmDashboardController::class, 'billing'])->name('billing-payments');
-                // Adviser revision G1: the Calendar of event dates
+        // Billing & Payments: the list, one project's bills, one bill
+        Route::get('billing-payments', [PmBillingController::class, 'index'])->name('billing-payments');
+        Route::get('billing-payments/projects/{project}', [PmBillingController::class, 'project'])->name('billing-payments.project');
+        Route::get('billing-payments/bills/{billing}', [PmBillingController::class, 'show'])->name('billing-payments.bill');
+        // The calendar of event dates
         Route::get('calendar', [PmCalendarController::class, 'index'])->name('calendar');
     });
 
@@ -244,7 +251,7 @@ Route::middleware(['auth', 'verified', 'role:owner'])
     ->name('owner.')
     ->group(function () {
         Route::inertia('/', 'owner/dashboard')->name('dashboard');
-                // Owner review of the design proposal (leader, Nov 30: PM → Owner → customer)
+        // Owner review of the design proposal (Project Manager → Owner → customer)
         Route::get('design-proposals', [OwnerDesignProposalController::class, 'index'])->name('design-proposals.index');
         Route::get('design-proposals/{project}', [OwnerDesignProposalController::class, 'show'])->name('design-proposals.show');
         Route::patch('design-proposals/{project}/approve', [OwnerDesignProposalController::class, 'approve'])->name('design-proposals.approve');

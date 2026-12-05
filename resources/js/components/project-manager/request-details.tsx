@@ -6,7 +6,7 @@ import type { PillTone } from '@/components/dashboard/ui';
 import type { Consultation, ProjectRequest, RequestStatus } from '@/data/project-manager/project-requests';
 
 /*
- * Pieces shared by the Service Requests page (backlog #13) and the Projects page (backlog #16).
+ * Pieces shared by the Service Requests and Projects pages.
  * Keeping them in one file means both pages format and display a request the same way.
  */
 
@@ -63,15 +63,15 @@ export function Detail({ label, children }: { label: string; children: ReactNode
 
 /* ---------- everything the customer submitted ---------- */
 
-/** The tabs of a request's details (adviser revision G2, Nov 27). */
+/** The tabs of a request's details. */
 const REQUEST_TABS = ['Customer', 'Event Details', 'Description', 'Design Theme and Layout Assets', 'Preliminary Layout and Quotation', 'Reference Files'] as const;
 type RequestTab = (typeof REQUEST_TABS)[number];
 
 /**
- * A request's details. tabbed (the Service Request page, adviser revision G2): one section at a
+ * A request's details. tabbed: one section at a
  * time behind a segmented tab bar, so there is less scrolling. Otherwise (the project page) all
  * sections are shown. The separate "Services" box was removed in both: the services are already
- * listed in the Preliminary Layout and Quotation table (leader + adviser, Nov 27).
+ * listed in the Preliminary Layout and Quotation table.
  */
 export function RequestDetails({ request: r, tabbed = false }: { request: ProjectRequest; tabbed?: boolean }) {
     const [tab, setTab] = useState<RequestTab>('Customer');
@@ -276,7 +276,7 @@ function PreliminaryLayoutAndQuotation({ request: r }: { request: ProjectRequest
     );
 }
 
-/* ---------- consultation (backlog #16) ---------- */
+/* ---------- consultation ---------- */
 
 /** Read-only view of a saved consultation. */
 export function ConsultationSummary({ consultation: c }: { consultation: Consultation }) {
@@ -296,7 +296,7 @@ export function ConsultationSummary({ consultation: c }: { consultation: Consult
                 </div>
                 {c.additionalNotes && (
                     <div className="sm:col-span-3">
-                        <Detail label="Additional details">{c.additionalNotes}</Detail>
+                        <Detail label="Special requests or changes">{c.additionalNotes}</Detail>
                     </div>
                 )}
                 {c.decision === 'Do not proceed' && c.decisionReason && (

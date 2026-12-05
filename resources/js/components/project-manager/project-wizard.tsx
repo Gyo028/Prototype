@@ -1,6 +1,6 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { ArrowLeft, ArrowRight, Ban, Check, ChevronDown, Clock, Lock, X } from 'lucide-react';
-import { useState } from 'react';
+import { AlertCircle, ArrowLeft, ArrowRight, Ban, Check, CheckCircle2, ChevronDown, Clock, FileText, Lock, X, XCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DangerButton, GoldButton, Panel, Pill, cx } from '@/components/dashboard/ui';
 import ProjectStatusPanel, { CancelProjectForm, projectStatusTone } from '@/components/project-manager/project-status';
@@ -28,17 +28,24 @@ import {
     projectStatus,
     saveSampleProject,
     stepStates,
+    waitingReason,
 } from '@/data/project-manager/projects';
 import type { DesignSpecialist, PartKey, Project, StepKey, StepState } from '@/data/project-manager/projects';
+
+type StepDef = (typeof STEPS)[number];
 import { requestTitle } from '@/data/project-manager/project-requests';
 
 /*
- * The project wizard: one page per project, with the planning steps across the top.
- * Revision (leader, Nov 19): 7 steps. Some steps hold two parts, shown one under the other:
- *   Ocular Visit = Reservation Fee + Site Assessment, Design = Design Assignment + Design Proposal,
- *   Contract = Contract + Payments.
- * A step (and a part inside a step) can only be opened once the one before it is complete.
- * "Cancel Project" at the top works from any step.
+ * Project Manager > Projects > one project.
+ *
+ * Laid out like the customer's project page, in one container:
+ *  - the header: codes, title, customer, date and status, with "View request"; beside it a
+ *    band with what to do now (or a link back to the current step when viewing another)
+ *  - the seven steps in a row grouped by phase (a scrollable strip on phones)
+ *  - the selected step. Some steps hold two parts, one under the other:
+ *    Ocular Visit = Reservation Fee + Site Assessment, Design = Design Assignment + Design
+ *    Proposal, Contract = Contract + Payments.
+ * A step (and a part inside it) opens once the one before it is complete.
  */
 
 const stateLabel: Record<StepState, string> = {
@@ -63,10 +70,7 @@ const PART_TITLES: Record<PartKey, string> = {
     completed: 'Completed',
 };
 
-/**
- * Parts whose actions are connected to the backend so far (add each one as its backlog is connected).
- * With real data, the other parts show a notice instead of forms that would have nowhere to save yet.
- */
+/** Parts connected to the backend. With real data, any other part shows a notice instead of a form. */
 const CONNECTED_PARTS: PartKey[] = ['consultation', 'reservationFee', 'siteAssessment', 'designAssignment', 'designProposal', 'contract', 'payments', 'fabrication', 'installation'];
 
 /** A step is connected when at least one of its parts is. */
@@ -79,7 +83,7 @@ function NotConnected({ title }: { title: string }) {
         <div className="flex items-start gap-3 rounded-xl border border-dashed border-black/15 bg-neutral-50 p-4 text-sm text-ink-soft">
             <Lock className="mt-0.5 size-4 shrink-0" />
             <p>
-                <b className="text-ink">{title}</b> is not connected to the database yet. It will be connected with its backlog.
+                <b className="text-ink">{title}</b> is not connected to the database yet.
             </p>
         </div>
     );
@@ -136,7 +140,7 @@ export default function ProjectWizard({ project: serverProject, specialists, set
     const status = projectStatus(project);
     const notProceeding = isNotProceeding(project);
     const heads = setUpHeads ?? SAMPLE_SET_UP_HEADS;
-    // Cancelling is connected to the backend with backlog #35; until then, sample data only.
+    // Cancelling from this button is only available with the sample data.
     const canCancel = usingSample && !notProceeding && executionStatus(project) === null;
 
     const selectedIndex = STEPS.findIndex((s) => s.key === selected);
@@ -160,187 +164,371 @@ export default function ProjectWizard({ project: serverProject, specialists, set
 
     const ocularNotRequired = project.consultation?.ocularVisit.required === false;
 
+    const activeKey = activeStep(project);
+    const viewingOther = activeKey !== null && selected !== activeKey;
+    const custom = project.requestType === 'custom';
+    const dateText = custom && project.endDate && project.endDate !== project.eventDate
+        ? `${formatDate(project.eventDate)} – ${formatDate(project.endDate)}`
+        : formatDate(project.eventDate);
+
     return (
-        <>
+        <div className="mx-auto w-full max-w-[1150px]">
             <Head title={`${project.code} · Projects`} />
 
-            {/* Header */}
-            <Link href={PROJECTS_URL} className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-gold-dark hover:underline">
-                <ArrowLeft className="size-4" /> All Projects
+            <Link href={PROJECTS_URL} className="mb-4 inline-flex items-center gap-1.5 text-sm font-bold text-gold-dark hover:underline">
+                <ArrowLeft className="size-4" /> Projects
             </Link>
-
-            <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-                <div>
-                    <div className="flex flex-wrap items-center gap-3">
-                        <h1 className="text-2xl font-bold text-ink">
-                            {project.code} · {requestTitle(project)}
-                        </h1>
-                        <Pill tone={projectStatusTone[status]}>{status}</Pill>
-                        {project.onHold && <Pill tone="yellow">On hold</Pill>}
-                    </div>
-                    <p className="text-sm text-ink-soft">
-                        {project.customer.name} · {formatDate(project.eventDate)} · {project.venue}
-                        {project.requestCode && ` · Request ${project.requestCode}`}
-                    </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                    {canCancel && !cancelling && (
-                        <DangerButton onClick={() => setCancelling(true)}>
-                            <Ban className="size-4" /> Cancel Project
-                        </DangerButton>
-                    )}
-                    <button
-                        type="button"
-                        onClick={() => setShowDetails((s) => !s)}
-                        aria-expanded={showDetails}
-                        className="inline-flex items-center gap-1 rounded-lg border border-black/15 bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:border-gold"
-                    >
-                        Request details
-                        <ChevronDown className={cx('size-4 transition-transform', showDetails && 'rotate-180')} />
-                    </button>
-                </div>
-            </div>
 
             {cancelling && canCancel && <CancelProjectForm {...stepProps} setUpHeads={heads} onClose={() => setCancelling(false)} />}
 
-            {showDetails && (
-                <Panel className="mb-5">
-                    <RequestDetails request={project} />
-                </Panel>
-            )}
-
-            {executionStatus(project) === 'Cancelled' && (
-                <div role="status" className="mb-5 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-ink">
-                    <b>This project was cancelled.</b> {project.statusUpdates.at(-1)?.remarks ?? ''} The remaining steps are closed.
-                </div>
-            )}
-
-            {notProceeding && (
-                <div role="status" className="mb-5 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-ink">
-                    <b>This project will not proceed.</b> {project.consultation?.decisionReason ?? ''} The remaining steps are closed.
-                </div>
-            )}
-
-            
-            {/* Stepper */}
-            <Panel className="mb-5 overflow-x-auto p-4">
-                <ol className="flex min-w-[880px] items-start">
-                    {STEPS.map((step, index) => {
-                        const state = states[step.key];
-                        const open = canOpen(state, step.key) && !(state === 'closed' && notProceeding);
-                        const isSelected = step.key === selected;
-                        const finished = state === 'done' || state === 'skipped';
-
-                        return (
-                            <li key={step.key} className="flex flex-1 items-start">
+            {/* One container: the header, the steps, then the selected step. overflow-clip keeps sticky bars working. */}
+            <section className="overflow-clip rounded-2xl border border-black/10 bg-white shadow-sm">
+                <div className="flex flex-col border-b border-black/10 md:flex-row md:items-stretch">
+                    <div className="flex min-w-0 flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5 md:w-1/2 md:shrink-0 lg:px-6">
+                        <div className="min-w-0">
+                            <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                                {project.code}
+                                {project.requestCode && ` · ${project.requestCode}`} · {custom ? 'Custom' : 'Standard'}
+                            </p>
+                            <h1 className="mt-1 text-xl font-bold break-words text-ink sm:text-2xl">{requestTitle(project)}</h1>
+                            <p className="mt-0.5 text-sm break-words text-ink-soft">
+                                {project.customer.name} · {dateText}
+                            </p>
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                                <Pill tone={projectStatusTone[status]} className="whitespace-nowrap">
+                                    {status}
+                                </Pill>
+                                {project.onHold && <Pill tone="yellow">On hold</Pill>}
+                            </div>
+                        </div>
+                        <div className="flex shrink-0 flex-col gap-2 sm:items-end">
+                            {project.requestId ? (
+                                <Link
+                                    href={`/project-manager/service-requests/${project.requestId}`}
+                                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-gold bg-white px-3 py-2 text-sm font-bold whitespace-nowrap text-ink hover:bg-gold/10 sm:w-auto sm:py-1.5"
+                                >
+                                    <FileText className="size-4" /> View request
+                                </Link>
+                            ) : (
                                 <button
                                     type="button"
-                                    disabled={!open}
-                                    onClick={() => setSelected(step.key)}
-                                    aria-current={isSelected ? 'step' : undefined}
-                                    className={cx(
-                                        'flex w-full flex-col items-center gap-1.5 rounded-lg px-1 py-2 text-center transition',
-                                        open ? 'hover:bg-gold/10' : 'cursor-not-allowed opacity-60',
-                                        isSelected && 'bg-gold/10',
-                                    )}
+                                    onClick={() => setShowDetails((v) => !v)}
+                                    aria-expanded={showDetails}
+                                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-gold bg-white px-3 py-2 text-sm font-bold whitespace-nowrap text-ink hover:bg-gold/10 sm:w-auto sm:py-1.5"
                                 >
-                                    <span
-                                        className={cx(
-                                            'flex size-9 items-center justify-center rounded-full border-2 text-sm font-bold',
-                                            finished && 'border-green-600 bg-green-600 text-white',
-                                            state === 'current' && 'border-gold bg-gold text-white',
-                                            state === 'waiting' && 'border-sky-500 bg-sky-50 text-sky-600',
-                                            (state === 'locked' || state === 'closed') && 'border-black/15 bg-neutral-100 text-ink-soft',
-                                            isSelected && 'ring-4 ring-gold/30',
-                                        )}
-                                    >
-                                        {finished ? (
-                                            <Check className="size-4" />
-                                        ) : state === 'waiting' ? (
-                                            <Clock className="size-4" />
-                                        ) : state === 'locked' ? (
-                                            <Lock className="size-4" />
-                                        ) : state === 'closed' ? (
-                                            <X className="size-4" />
-                                        ) : (
-                                            index + 1
-                                        )}
-                                    </span>
-                                    <span className={cx('text-sm font-semibold', isSelected ? 'text-ink' : 'text-ink-soft')}>{step.title}</span>
-                                    <span className="text-xs text-ink-soft">{stateLabel[state]}</span>
+                                    <FileText className="size-4" /> Request details
+                                    <ChevronDown className={cx('size-4 transition-transform', showDetails && 'rotate-180')} />
                                 </button>
-                                {index < STEPS.length - 1 && (
-                                    <span aria-hidden className={cx('mt-6 h-0.5 w-6 shrink-0', finished ? 'bg-green-600' : 'bg-black/15')} />
-                                )}
-                            </li>
-                        );
-                    })}
-                </ol>
-            </Panel>
+                            )}
+                            {canCancel && !cancelling && (
+                                <DangerButton onClick={() => setCancelling(true)} className="w-full sm:w-auto">
+                                    <Ban className="size-4" /> Cancel Project
+                                </DangerButton>
+                            )}
+                        </div>
+                    </div>
+                    <StatusBand
+                        project={project}
+                        states={states}
+                        activeKey={activeKey}
+                        viewing={viewingOther ? STEPS[selectedIndex] : null}
+                        onBack={() => activeKey && setSelected(activeKey)}
+                    />
+                </div>
 
-            {/* Selected step */}
-            <Panel>
-                {!usingSample && !stepConnected(selected) ? (
-                    <NotConnected title={STEPS[selectedIndex].title} />
-                ) : (
-                    <div className="grid gap-6">
-                        {selected === 'consultation' && <ConsultationStep key={project.id} {...stepProps} />}
-
-                        {selected === 'ocularVisit' && (
-                            <>
-                                {part('reservationFee', null, <ReservationFeeStep key={project.id} {...stepProps} />)}
-                                {part(
-                                    'siteAssessment',
-                                    'reservationFee',
-                                    ocularNotRequired ? (
-                                        <p className="rounded-xl border border-black/10 p-4 text-sm text-ink-soft">
-                                            <b className="text-ink">Site Assessment:</b> not required. No ocular visit was needed for this project.
-                                        </p>
-                                    ) : (
-                                        <SiteAssessmentStep key={project.id} {...stepProps} />
-                                    ),
-                                )}
-                            </>
-                        )}
-
-                        {selected === 'design' && (
-                            <>
-                                {part(
-                                    'designAssignment',
-                                    null,
-                                    <DesignAssignmentStep key={project.id} {...stepProps} specialists={specialists ?? SAMPLE_SPECIALISTS} />,
-                                )}
-                                {part('designProposal', 'designAssignment', <DesignProposalStep key={project.id} {...stepProps} />)}
-                            </>
-                        )}
-
-                        {selected === 'contract' && (
-                            <>
-                                {part('contract', null, <ContractStep key={project.id} {...stepProps} />)}
-                                {part('payments', 'contract', <PaymentsStep key={project.id} {...stepProps} />)}
-                            </>
-                        )}
-
-                        {selected === 'fabrication' && (
-                            <ExecutionStep key={`${project.id}-fabrication`} {...stepProps} setUpHeads={heads} phaseKey="fabrication" />
-                        )}
-                        {selected === 'installation' && (
-                            <ExecutionStep key={`${project.id}-installation`} {...stepProps} setUpHeads={heads} phaseKey="installation" />
-                        )}
-
-                        {selected === 'completed' && <ProjectStatusPanel key={project.id} {...stepProps} setUpHeads={heads} />}
+                {showDetails && !project.requestId && (
+                    <div className="border-b border-black/10 p-4 sm:p-5">
+                        <RequestDetails request={project} />
                     </div>
                 )}
 
-                {/* Move on once the next step is unlocked */}
-                {canGoNext && (
-                    <div className="mt-6 flex justify-end border-t border-black/10 pt-4">
-                        <GoldButton onClick={() => setSelected(nextStep.key)}>
-                            Next: {nextStep.title} <ArrowRight className="size-4" />
-                        </GoldButton>
-                    </div>
-                )}
-            </Panel>
-        </>
+                <div className="border-b border-black/10 bg-black/[0.015]">
+                    <StepStrip states={states} selected={selected} notProceeding={notProceeding} onSelect={setSelected} />
+                    <StepRow states={states} selected={selected} notProceeding={notProceeding} onSelect={setSelected} />
+                </div>
+
+                {/* The selected step */}
+                <div className="min-w-0 p-4 sm:p-5 lg:p-6">
+                    {!usingSample && !stepConnected(selected) ? (
+                        <NotConnected title={STEPS[selectedIndex].title} />
+                    ) : (
+                        <div className="grid gap-6">
+                            {selected === 'consultation' && <ConsultationStep key={project.id} {...stepProps} />}
+
+                            {selected === 'ocularVisit' && (
+                                <>
+                                    {part('reservationFee', null, <ReservationFeeStep key={project.id} {...stepProps} />)}
+                                    {part(
+                                        'siteAssessment',
+                                        'reservationFee',
+                                        ocularNotRequired ? (
+                                            <p className="rounded-xl border border-black/10 p-4 text-sm text-ink-soft">
+                                                <b className="text-ink">Site Assessment:</b> not required. No ocular visit was needed for this project.
+                                            </p>
+                                        ) : (
+                                            <SiteAssessmentStep key={project.id} {...stepProps} />
+                                        ),
+                                    )}
+                                </>
+                            )}
+
+                            {selected === 'design' && (
+                                <>
+                                    {part(
+                                        'designAssignment',
+                                        null,
+                                        <DesignAssignmentStep key={project.id} {...stepProps} specialists={specialists ?? SAMPLE_SPECIALISTS} />,
+                                    )}
+                                    {part('designProposal', 'designAssignment', <DesignProposalStep key={project.id} {...stepProps} />)}
+                                </>
+                            )}
+
+                            {selected === 'contract' && (
+                                <>
+                                    {part('contract', null, <ContractStep key={project.id} {...stepProps} />)}
+                                    {part('payments', 'contract', <PaymentsStep key={project.id} {...stepProps} />)}
+                                </>
+                            )}
+
+                            {selected === 'fabrication' && (
+                                <ExecutionStep key={`${project.id}-fabrication`} {...stepProps} setUpHeads={heads} phaseKey="fabrication" />
+                            )}
+                            {selected === 'installation' && (
+                                <ExecutionStep key={`${project.id}-installation`} {...stepProps} setUpHeads={heads} phaseKey="installation" />
+                            )}
+
+                            {selected === 'completed' && <ProjectStatusPanel key={project.id} {...stepProps} setUpHeads={heads} />}
+                        </div>
+                    )}
+
+                    {/* Move on once the next step is unlocked */}
+                    {canGoNext && (
+                        <div className="mt-6 flex justify-end border-t border-black/10 pt-4">
+                            <GoldButton onClick={() => setSelected(nextStep.key)}>
+                                Next: {nextStep.title} <ArrowRight className="size-4" />
+                            </GoldButton>
+                        </div>
+                    )}
+                </div>
+            </section>
+        </div>
     );
 }
+
+/* ---------------- Header band and steps ---------------- */
+
+/** Beside the title: what to do now on the current step, or a link back to it from another step. */
+function StatusBand({
+    project,
+    states,
+    activeKey,
+    viewing,
+    onBack,
+}: {
+    project: Project;
+    states: Record<StepKey, StepState>;
+    activeKey: StepKey | null;
+    viewing: StepDef | null;
+    onBack: () => void;
+}) {
+    const closed = isNotProceeding(project) || executionStatus(project) === 'Cancelled' || project.statusName === 'Cancelled';
+    const completed = !closed && activeKey === null;
+    const active = activeKey ? STEPS.find((st) => st.key === activeKey) : undefined;
+    const part = (active?.parts as readonly PartKey[] | undefined)?.find((x) => !isStepComplete(project, x));
+    const reason = part ? waitingReason(project, part) : null;
+    const yourTurn = active !== undefined && states[active.key] === 'current';
+
+    const tone = viewing
+        ? 'border-black/15 bg-black/[0.03]'
+        : closed
+          ? 'border-red-300 bg-red-50'
+          : completed
+            ? 'border-green-300 bg-green-50'
+            : yourTurn
+              ? 'border-gold bg-gold/10'
+              : 'border-black/15 bg-black/[0.03]';
+    const Icon = closed ? XCircle : completed ? CheckCircle2 : yourTurn ? AlertCircle : Clock;
+
+    let label = 'Where things stand';
+    let title = '';
+    let detail = '';
+    if (closed) {
+        title = isNotProceeding(project) ? 'This project will not proceed' : 'This project was cancelled';
+        detail = (isNotProceeding(project) ? project.consultation?.decisionReason : project.statusUpdates.at(-1)?.remarks) ?? 'The remaining steps are closed.';
+    } else if (completed) {
+        title = 'Project completed';
+        detail = 'Every step is done.';
+    } else if (active) {
+        const partTitle = part ? PART_TITLES[part] : active.title;
+        label = yourTurn ? 'What to do now' : 'Where things stand';
+        title = yourTurn ? partTitle : `Waiting · ${partTitle}`;
+        detail = reason ?? 'Open the step below to continue.';
+    }
+
+    return (
+        <div className={cx('flex min-w-0 flex-1 border-t-[3px] px-4 py-3 sm:px-5 md:border-t-0 md:border-l-[3px] lg:px-6', tone)}>
+            {viewing && active ? (
+                <button type="button" onClick={onBack} className="group flex min-w-0 flex-1 items-center justify-between gap-3 text-left">
+                    <span className="min-w-0">
+                        <span className="block text-[11px] font-bold tracking-wide text-ink-soft uppercase">You&apos;re viewing {viewing.title}</span>
+                        <span className="block text-sm text-ink-soft">
+                            Now at: <span className="font-bold text-ink group-hover:underline">{active.title}</span>
+                            {yourTurn && part && <span className="text-ink"> · {PART_TITLES[part]}</span>}
+                        </span>
+                    </span>
+                    <ArrowRight className="size-5 shrink-0 text-gold-dark" />
+                </button>
+            ) : (
+                <div className="flex min-w-0 flex-1 items-start gap-3 md:items-center">
+                    <Icon className={cx('mt-0.5 size-5 shrink-0 md:mt-0', closed ? 'text-red-600' : completed ? 'text-green-700' : yourTurn ? 'text-gold-dark' : 'text-ink-soft')} />
+                    <div className="min-w-0">
+                        <p className="text-[11px] font-bold tracking-wide text-ink-soft uppercase">{label}</p>
+                        <p className="font-bold break-words text-ink">{title}</p>
+                        <p className="text-sm break-words text-ink-soft">{detail}</p>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+const PHASES: { label: string; keys: StepKey[] }[] = [
+    { label: 'Planning', keys: ['consultation', 'ocularVisit', 'design', 'contract'] },
+    { label: 'Execution', keys: ['fabrication', 'installation'] },
+    { label: 'Closing', keys: ['completed'] },
+];
+
+type StepsProps = { states: Record<StepKey, StepState>; selected: StepKey; notProceeding: boolean; onSelect: (k: StepKey) => void };
+
+const openable = (state: StepState, key: StepKey, notProceeding: boolean) => canOpen(state, key) && !(state === 'closed' && notProceeding);
+
+/** Medium screens and up: the steps in a row, grouped by phase. */
+function StepRow({ states, selected, notProceeding, onSelect }: StepsProps) {
+    const columns = { gridTemplateColumns: `repeat(${STEPS.length}, minmax(0, 1fr))` };
+    const passed = (key: StepKey | undefined) => key !== undefined && (states[key] === 'done' || states[key] === 'skipped');
+
+    return (
+        <nav aria-label="Project steps" className="hidden px-3 pt-3 pb-2 md:block lg:px-4">
+            <div className="grid" style={columns}>
+                {PHASES.map((g) => (
+                    <p
+                        key={g.label}
+                        style={{ gridColumn: `span ${g.keys.length}` }}
+                        className="mx-2 mb-1 border-b border-black/10 pb-1 text-center text-[11px] font-bold tracking-wide text-ink-soft uppercase"
+                    >
+                        {g.label}
+                    </p>
+                ))}
+            </div>
+            <ol className="grid" style={columns}>
+                {STEPS.map((step, i) => {
+                    const state = states[step.key];
+                    const open = openable(state, step.key, notProceeding);
+                    const active = step.key === selected;
+                    return (
+                        <li key={step.key} className="relative">
+                            {i > 0 && (
+                                <span aria-hidden className={cx('absolute left-0 h-0.5 w-1/2', passed(STEPS[i - 1].key) ? 'bg-green-300' : 'bg-black/10')} style={{ top: 23 }} />
+                            )}
+                            {i < STEPS.length - 1 && (
+                                <span aria-hidden className={cx('absolute right-0 h-0.5 w-1/2', passed(step.key) ? 'bg-green-300' : 'bg-black/10')} style={{ top: 23 }} />
+                            )}
+                            <button
+                                type="button"
+                                disabled={!open}
+                                aria-pressed={active}
+                                aria-current={state === 'current' ? 'step' : undefined}
+                                onClick={() => onSelect(step.key)}
+                                className={cx(
+                                    'relative mx-auto flex w-full flex-col items-center gap-1 rounded-xl px-1 pt-2 pb-2 text-center transition',
+                                    active && 'bg-gold/15 ring-1 ring-gold/60',
+                                    !active && open && 'hover:bg-black/[0.04]',
+                                    !open && 'cursor-not-allowed',
+                                )}
+                            >
+                                <StepIcon state={state} number={i + 1} />
+                                <span className={cx('text-xs leading-tight font-bold lg:text-sm', open ? 'text-ink' : 'text-ink-soft/70')}>{step.title}</span>
+                                <span className="text-[11px] leading-tight text-ink-soft">{stateLabel[state]}</span>
+                            </button>
+                        </li>
+                    );
+                })}
+            </ol>
+        </nav>
+    );
+}
+
+/** Phones: the steps as a scrollable row that keeps the selected step in view. */
+function StepStrip({ states, selected, notProceeding, onSelect }: StepsProps) {
+    const navRef = useRef<HTMLElement>(null);
+
+    useEffect(() => {
+        const nav = navRef.current;
+        const button = nav?.querySelector<HTMLElement>('[aria-pressed="true"]');
+        if (!nav || !button) return;
+        nav.scrollTo({ left: button.offsetLeft - (nav.clientWidth - button.offsetWidth) / 2, behavior: 'smooth' });
+    }, [selected]);
+
+    return (
+        <nav ref={navRef} aria-label="Project steps" className="overflow-x-auto p-3 md:hidden">
+            <ol className="flex min-w-max items-center gap-1">
+                {STEPS.map((step, i) => {
+                    const state = states[step.key];
+                    const open = openable(state, step.key, notProceeding);
+                    const active = step.key === selected;
+                    return (
+                        <li key={step.key} className="flex items-center gap-1">
+                            <button
+                                type="button"
+                                disabled={!open}
+                                aria-pressed={active}
+                                aria-label={`${i + 1}. ${step.title} (${stateLabel[state]})`}
+                                onClick={() => onSelect(step.key)}
+                                className={cx('flex flex-col items-center gap-1 rounded-lg px-1.5 py-1', active && 'bg-gold/15', !open && 'cursor-not-allowed')}
+                            >
+                                <StepIcon state={state} number={i + 1} />
+                                <span className={cx('text-[11px] font-semibold whitespace-nowrap', active ? 'text-ink' : 'text-ink-soft')}>{step.title}</span>
+                            </button>
+                            {i < STEPS.length - 1 && <span aria-hidden className="h-0.5 w-3 bg-black/10" />}
+                        </li>
+                    );
+                })}
+            </ol>
+        </nav>
+    );
+}
+
+function StepIcon({ state, number }: { state: StepState; number: number }) {
+    const base = 'relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold';
+
+    switch (state) {
+        case 'done':
+        case 'skipped':
+            return (
+                <span className={cx(base, 'bg-green-100 text-green-700')}>
+                    <Check className="size-4" />
+                </span>
+            );
+        case 'current':
+            return <span className={cx(base, 'bg-gold text-white ring-4 ring-gold/20')}>{number}</span>;
+        case 'waiting':
+            return (
+                <span className={cx(base, 'border border-sky-300 bg-sky-50 text-sky-700')}>
+                    <Clock className="size-4" />
+                </span>
+            );
+        case 'closed':
+            return (
+                <span className={cx(base, 'bg-red-100 text-red-700')}>
+                    <X className="size-4" />
+                </span>
+            );
+        default:
+            return (
+                <span className={cx(base, 'border border-black/10 bg-white text-ink-soft/70')}>
+                    <Lock className="size-3.5" />
+                </span>
+            );
+    }
+}
+

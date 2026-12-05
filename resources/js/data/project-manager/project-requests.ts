@@ -11,7 +11,7 @@
 
 export type RequestStatus = 'Pending' | 'Approved' | 'Rejected';
 
-/* ---------- consultation (backlog #16) ---------- */
+/* ---------- consultation ---------- */
 
 export const CONSULTATION_OUTCOMES = ['Completed', 'Rescheduled', 'Customer did not attend'] as const;
 export type ConsultationOutcome = (typeof CONSULTATION_OUTCOMES)[number];
@@ -28,10 +28,16 @@ export const BUDGET_RANGES = [
     'Above ₱500,000',
 ];
 
+/** An event detail changed at the consultation, as the customer requested it and as agreed. */
+export type RequestChange = { from: string; to: string };
+
+/** Keys: date, time (standard events), venue, guests, budget. */
+export type RequestChanges = Partial<Record<'date' | 'time' | 'venue' | 'guests' | 'budget', RequestChange>>;
+
 export type Consultation = {
     outcome: ConsultationOutcome;
     summary: string; // what was discussed
-    additionalNotes: string | null; // extra project details from the consultation
+    additionalNotes: string | null; // special requests or changes
     ocularVisit: {
         required: boolean; // the customer books the actual date after paying the reservation fee
     };
@@ -39,6 +45,15 @@ export type Consultation = {
     decisionReason: string | null; // required when the decision is "Do not proceed"
     recordedBy: string;
     recordedAt: string; // ISO date-time
+
+    /* Sent by the backend only. */
+    date?: string; // 'YYYY-MM-DD', when it was held
+    startTime?: string; // 'HH:mm'
+    endTime?: string; // 'HH:mm'
+    mode?: 'online' | 'face_to_face' | null;
+    place?: string | null;
+    notesFile?: { id: number; name: string; url: string; viewable: boolean } | null;
+    requestChanges?: RequestChanges | null;
 };
 
 export type RequestedService = {
@@ -77,6 +92,8 @@ export type ProjectRequest = {
     venueSetting: 'Indoor' | 'Outdoor' | null; // null: not stored in the database yet
     guests: number | null; // null for Mall Activation (no guest count)
     budget: string; // the budget range the customer picked
+    budgetMin?: number; // sent by the backend
+    budgetMax?: number | null; // sent by the backend; equal to budgetMin for an exact budget
     description: string;
     services: RequestedService[];
     theme: string | null;

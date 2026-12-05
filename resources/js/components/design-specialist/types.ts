@@ -85,6 +85,7 @@ export type ConsultationData = {
     ocularVisitRequired: boolean | null;
     recordedBy: string;
     recordedAt: string;
+    notesFile: OutcomeFile | null;
 } | null;
 
 export type OutcomeFile = { id: number; name: string; url: string; viewable: boolean };

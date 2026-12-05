@@ -1,7 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { ArrowLeft, Printer } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { budgetLabel, formatDate, formatTime, formatWhen, peso } from '@/components/customer/project-types';
+import { budgetLabel, formatDate, formatTime, formatWhen, peso, requestedNote } from '@/components/customer/project-types';
 import type { RequestDetail, RequestLayout } from '@/components/customer/project-types';
 import { Description, LayoutAndQuotation, Pairs, RequestFiles, spanDays } from '@/components/customer/request-details';
 
@@ -42,7 +42,9 @@ export default function RequestSummary({ request: r, layout, isProject }: Props)
                             {r.code} · {custom ? 'Custom project' : 'Standard event styling'}
                         </p>
                         <h1 className="mt-1 text-xl font-bold break-words text-ink sm:text-2xl">{r.title}</h1>
-                        <p className="mt-0.5 text-sm text-ink-soft">Your request, as sent on {formatDate(r.requestDate)}</p>
+                        <p className="mt-0.5 text-sm text-ink-soft">
+                            {r.changes ? `Sent on ${formatDate(r.requestDate)}, updated at your consultation` : `Your request, as sent on ${formatDate(r.requestDate)}`}
+                        </p>
                     </div>
                     <button
                         type="button"
@@ -58,7 +60,7 @@ export default function RequestSummary({ request: r, layout, isProject }: Props)
                         <Pairs
                             rows={[
                                 ['Project title', r.projectTitle ?? '—'],
-                                [days === 1 ? 'Date' : 'Dates', formatWhen(r)],
+                                [days === 1 ? 'Date' : 'Dates', formatWhen(r), requestedNote(r, 'date')],
                                 ['Length', `${days} ${days === 1 ? 'day' : 'days'}`],
                             ]}
                             columns={3}
@@ -69,9 +71,9 @@ export default function RequestSummary({ request: r, layout, isProject }: Props)
                         <Pairs
                             rows={[
                                 ['Event type', r.eventType ?? '—'],
-                                ['Date', formatDate(r.startDate)],
-                                ['Time', r.startTime && r.endTime ? `${formatTime(r.startTime)} – ${formatTime(r.endTime)}` : '—'],
-                                ['Guests', r.guests === null ? '—' : String(r.guests)],
+                                ['Date', formatDate(r.startDate), requestedNote(r, 'date')],
+                                ['Time', r.startTime && r.endTime ? `${formatTime(r.startTime)} – ${formatTime(r.endTime)}` : '—', requestedNote(r, 'time')],
+                                ['Guests', r.guests === null ? '—' : String(r.guests), requestedNote(r, 'guests')],
                             ]}
                             columns={4}
                         />
@@ -81,8 +83,8 @@ export default function RequestSummary({ request: r, layout, isProject }: Props)
                 <Section title="Venue and budget">
                     <Pairs
                         rows={[
-                            [custom ? 'Venue or mall location' : 'Venue', r.venue],
-                            [r.exactBudget ? 'Budget' : 'Budget range', budgetLabel(r.budgetMin, r.budgetMax)],
+                            [custom ? 'Venue or mall location' : 'Venue', r.venue, requestedNote(r, 'venue')],
+                            [r.exactBudget ? 'Budget' : 'Budget range', budgetLabel(r.budgetMin, r.budgetMax), requestedNote(r, 'budget')],
                             ['Reservation fee', peso(r.reservationFee)],
                         ]}
                         columns={3}

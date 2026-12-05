@@ -673,8 +673,8 @@ export function Block({ title, children }: { title: string | null; children: Rea
     );
 }
 
-/** Label/value pairs, two columns (one on phones). */
-export function Pairs({ rows, columns = 2 }: { rows: [string, string][]; columns?: 2 | 3 | 4 }) {
+/** Label/value pairs, two columns (one on phones). An optional third item is a note under the value. */
+export function Pairs({ rows, columns = 2 }: { rows: ([string, string] | [string, string, string | null])[]; columns?: 2 | 3 | 4 }) {
     return (
         <dl
             className={cx(
@@ -683,10 +683,13 @@ export function Pairs({ rows, columns = 2 }: { rows: [string, string][]; columns
                 columns === 4 && 'lg:grid-cols-4',
             )}
         >
-            {rows.map(([label, value], i) => (
+            {rows.map(([label, value, note], i) => (
                 <div key={`${label}-${i}`} className="min-w-0">
                     <dt className="text-xs text-ink-soft">{label}</dt>
-                    <dd className="mt-0.5 font-semibold break-words text-ink">{value}</dd>
+                    <dd className="mt-0.5 font-semibold break-words text-ink">
+                        {value}
+                        {note && <span className="mt-0.5 block text-xs font-normal text-gold-dark">{note}</span>}
+                    </dd>
                 </div>
             ))}
         </dl>

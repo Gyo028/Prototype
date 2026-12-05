@@ -300,3 +300,13 @@ export function pageSlice<T>(rows: T[], page: number, pageSize: number) {
     const start = (current - 1) * pageSize;
     return { current, visible: rows.slice(start, start + pageSize) };
 }
+
+/** Under "Completed": the balance still owed, until every issued bill is paid. */
+export function UnpaidLine({ amount }: { amount: number | null | undefined }) {
+    if (!amount) return null;
+    return (
+        <span className="mt-1 block text-xs font-semibold whitespace-nowrap text-red-600">
+            Unpaid balance ₱{amount.toLocaleString('en-PH', { maximumFractionDigits: 2 })}
+        </span>
+    );
+}

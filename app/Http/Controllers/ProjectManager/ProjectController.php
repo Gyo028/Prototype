@@ -16,10 +16,14 @@ use App\Models\Project;
 use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Models\SiteAccessDocument;
+use App\Services\ConsultationScheduler;
+use App\Services\OcularVisitScheduler;
 use App\Services\ExecutionSchedules;
 use App\Services\DesignSpecialistProposals;
+use App\Services\ProjectManagerBilling;
 use App\Services\ProjectManagerLists;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -38,7 +42,6 @@ class ProjectController extends Controller
         'serviceRequest.eventType',
         'serviceRequest.services.service',
         'serviceRequest.files',
-        'serviceRequest.project.projectManager',
         'status',
         'schedules.outcome.recordedBy',
         'schedules.outcome.files',
@@ -54,7 +57,7 @@ class ProjectController extends Controller
         'schedules.assignedEmployee',
     ];
 
-    /** The database status → the status shown on the pages (revision, Nov 19). */
+    /** The database status → the status shown on the pages. */
     public const STATUS_NAMES = [
         ProjectStatus::CONSULTATION => 'Consultation',
         ProjectStatus::BOOKED => 'Ocular Visit',
@@ -107,22 +110,29 @@ class ProjectController extends Controller
 
                 return self::toArray($project);
             },
-            // Backlog #21: the Design Specialists the project can be assigned to
+            // The Design Specialists the project can be assigned to
             'specialists' => fn () => self::specialists(),
-            // Backlog #32: the Fabrication and Installation Heads
+            // The Fabrication and Installation Heads
             'setUpHeads' => fn () => ExecutionScheduleController::heads(),
-            // Dec 4: one design proposal version's pop-up (?version=N): files, reviews, quotation and the designer's note.
+            // One design proposal version's pop-up (?version=N): files, reviews, quotation and the designer's note.
             'versionDetail' => Inertia::optional(fn () => $proposals->versionDetail(
                 $project,
                 (int) $request->query('version'),
                 fn (DesignProposalFile $f) => "/project-manager/projects/{$project->project_id}/design-proposal/files/{$f->proposal_file_id}",
             )),
+            // The free ocular visit slots, only when the Reschedule pop-up opens.
+            'ocularSlots' => Inertia::optional(fn () => [
+                'slots' => app(OcularVisitScheduler::class)->availableSlots($project),
+                'rules' => app(OcularVisitScheduler::class)->rules($project),
+            ]),
         ]);
     }
 
         /** @return array<string, mixed> */
     public static function toArray(Project $p): array
     {
+        // The request's project is this one: link it instead of loading it again.
+        $p->serviceRequest->setRelation('project', $p);
         $request = ServiceRequestController::toArray($p->serviceRequest);
         $schedules = $p->schedules;
 
@@ -131,8 +141,8 @@ class ProjectController extends Controller
         $held = $consultations->first(fn (ProjectSchedule $s) => $s->schedule_status === ProjectSchedule::STATUS_COMPLETED);
         $closed = $consultations->first(fn (ProjectSchedule $s) => $s->schedule_status === ProjectSchedule::STATUS_CANCELLED);
 
-        $ocular = self::ofType($schedules, ProjectSchedule::TYPE_OCULAR_VISIT)
-            ->first(fn (ProjectSchedule $s) => $s->schedule_status !== ProjectSchedule::STATUS_CANCELLED);
+        $ocularVisits = self::ofType($schedules, ProjectSchedule::TYPE_OCULAR_VISIT);
+        $ocular = $ocularVisits->first(fn (ProjectSchedule $s) => $s->schedule_status !== ProjectSchedule::STATUS_CANCELLED);
 
         $fee = $p->billings->first(fn (Billing $b) => $b->billing_type === Billing::TYPE_RESERVATION_FEE);
         $statusName = $p->status->status_name;
@@ -145,26 +155,48 @@ class ProjectController extends Controller
             'stage' => self::STAGES[$statusName] ?? null,
             'onHold' => $p->isOnHold(),
 
-            // Step 1 · Consultation (backlog #16)
+            'requestId' => $p->service_request_id,
+
+            // Consultation
             'consultationAt' => $booked ? self::slot($booked) : null,
             'consultationNote' => ! $booked && ! $held ? $closed?->remarks : null,
             'consultation' => self::consultation($p, $held),
-            // Adviser revision G3: online (with the link sent) or face to face (with the place)
+            // How the booked consultation is held: online (with the link sent) or face to face (with the place).
             'consultationMeeting' => $booked ? MeetingLinkController::page($booked) : null,
+            'consultationBooking' => $booked ? self::booking($booked) : null,
+            // Earlier bookings that were closed (rescheduled, did not attend, cancelled), newest first.
+            'consultationHistory' => $consultations
+                ->filter(fn (ProjectSchedule $s) => $s->schedule_status === ProjectSchedule::STATUS_CANCELLED)
+                ->map(fn (ProjectSchedule $s) => [
+                    'id' => $s->schedule_id,
+                    'date' => $s->start_datetime->toDateString(),
+                    'startTime' => $s->start_datetime->format('H:i'),
+                    'remarks' => $s->remarks,
+                ])->values()->all(),
 
-            // Step 2 · Ocular Visit: the reservation fee (backlog #27); the site assessment comes with #20
+            // Ocular Visit: the reservation fee
             'reservationFee' => [
                 'amount' => $fee ? (float) $fee->amount : $p->serviceRequest->reservationFee(),
                 'paid' => $fee !== null && ($fee->status === Billing::STATUS_PAID
                     || $fee->payments->contains('status', Payment::STATUS_VERIFIED)),
             ],
-            // Site assessment (backlog #20)
+            // Ocular Visit: the site assessment
             'ocularVisitAt' => $ocular ? self::slot($ocular) : null,
             'ocularVisitStatus' => $ocular?->schedule_status, // pending | tentative | confirmed | completed
             'siteAccessDocuments' => $p->siteAccessDocuments->whereNull('replaced_at')->sortBy('document_type')
                 ->map(fn (SiteAccessDocument $d) => self::document($p, $d))->values()->all(),
             'siteAssessment' => self::siteAssessment($p, $ocular),
-            // Step 3 · Design: the assignment (backlog #21)
+            // The booked visit (not yet held) and the earlier bookings that were closed, newest first.
+            'ocularBooking' => self::ocularBooking($p, $ocularVisits),
+            'ocularHistory' => $ocularVisits
+                ->filter(fn (ProjectSchedule $s) => $s->schedule_status === ProjectSchedule::STATUS_CANCELLED)
+                ->map(fn (ProjectSchedule $s) => [
+                    'id' => $s->schedule_id,
+                    'date' => $s->start_datetime->toDateString(),
+                    'startTime' => $s->start_datetime->format('H:i'),
+                    'remarks' => $s->remarks,
+                ])->values()->all(),
+            // Design: the assignment
             'assignment' => $p->designSpecialist ? [
                 'specialistId' => $p->designSpecialist->employee_id,
                 'specialistName' => $p->designSpecialist->full_name,
@@ -173,16 +205,18 @@ class ProjectController extends Controller
                 'assignedAt' => ($p->design_assigned_at ?? $p->updated_at)->toIso8601String(),
             ] : null,
             'assignmentLocked' => $p->designSpecialist !== null && DesignAssignmentController::proposalSubmitted($p),
-                // Step 3 · Design: the design proposal (backlog #24)
+            // Design: the design proposal
             'designProposal' => self::designProposal($p, $request['customer']['name']),
-                 // Step 4 · Contract (backlog #18)
+            // Contract
             'contract' => self::contract($p),
-                        // Step 4 · Contract: the bills issued after the contract and every payment (backlog #27)
+            // Contract: the bills issued after the contract and every payment
             'billings' => array_values(array_map(fn (array $b) => $b['page'], self::bills($p))),
             'payments' => self::payments($p),
-                        // Billing disputes (backlog #31)
+            // Billing disputes
             'disputes' => self::disputes($p),
-                        // Step 5 · Fabrication and Step 6 · Installation (backlog #32)
+            // Every bill as a card linking to its page in Billing & Payments.
+            'billCards' => app(ProjectManagerBilling::class)->cards($p->billings),
+            // Fabrication and Installation
             'execution' => ExecutionScheduleController::page($p, app(ExecutionSchedules::class)),
             'statusUpdates' => ProjectStatusController::page($p),
         ]);
@@ -287,7 +321,7 @@ class ProjectController extends Controller
             'status' => $status,
             'submittedBy' => $d->designSpecialist?->full_name ?? $p->designSpecialist?->full_name ?? 'Design Specialist',
             'submittedAt' => $at($d->submitted_at),
-            'notes' => (string) $d->designer_notes, // the Design Specialist's note (Dec 4)
+            'notes' => (string) $d->designer_notes, // the Design Specialist's note
             'layoutSnapshotUrl' => null, // not stored
             'file' => null,
             'files' => $d->files->where('is_current', true)->values()
@@ -305,7 +339,7 @@ class ProjectController extends Controller
                 'discount' => 0,
             ],
             'review' => $review,
-            // Dec 4: every submitted version, newest first (the table); a version's details load when it's opened.
+            // Every submitted version, newest first (the table); a version's details load when it's opened.
             'history' => $p->designProposals
                 ->where('status', DesignProposal::STATUS_SUBMITTED)
                 ->sortByDesc('version_number')
@@ -329,7 +363,10 @@ class ProjectController extends Controller
         $url = fn (AppointmentOutcomeFile $f) => "/project-manager/projects/{$p->project_id}/site-assessment/files/{$f->outcome_file_id}";
 
         return [
-            'assessedOn' => $visit->start_datetime->toDateString(), // the visit's date (no separate column)
+            'assessedOn' => $visit->start_datetime->toDateString(), // the visit's date
+            'startTime' => $visit->start_datetime->format('H:i'),
+            'endTime' => $visit->end_datetime->format('H:i'),
+            'ownership' => $visit->venue_ownership,
             'findings' => $outcome->notes,
             'report' => [
                 'name' => $report->file_name,
@@ -341,6 +378,53 @@ class ProjectController extends Controller
                 ->values()->all(),
             'recordedBy' => $outcome->recordedBy?->name ?? 'Project Manager',
             'recordedAt' => $outcome->recorded_at->toIso8601String(),
+        ];
+    }
+
+    /**
+     * The booked ocular visit that is not held yet: when, whose venue, its status, from when
+     * the outcome can be recorded, and both site access documents (null when not uploaded).
+     *
+     * @param  Collection<int, ProjectSchedule>  $visits
+     * @return array<string, mixed>|null
+     */
+    private static function ocularBooking(Project $p, Collection $visits): ?array
+    {
+        $s = $visits->first(fn (ProjectSchedule $v) => in_array($v->schedule_status, ProjectSchedule::ACTIVE_STATUSES, true));
+
+        if ($s === null) {
+            return null;
+        }
+
+        $current = $p->siteAccessDocuments->whereNull('replaced_at');
+
+        return [
+            'date' => $s->start_datetime->toDateString(),
+            'startTime' => $s->start_datetime->format('H:i'),
+            'endTime' => $s->end_datetime->format('H:i'),
+            'ownership' => $s->venue_ownership, // own_property | third_party
+            'status' => $s->schedule_status, // pending | confirmed
+            'venue' => (string) $p->serviceRequest->venue,
+            'recordFrom' => Carbon::parse($s->start_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE)->toIso8601String(),
+            'documents' => $s->venue_ownership === ProjectSchedule::VENUE_THIRD_PARTY
+                ? collect(SiteAccessDocument::TYPES)->map(function (string $label, string $type) use ($p, $current) {
+                    $d = $current->firstWhere('document_type', $type);
+
+                    return [
+                        'type' => $type,
+                        'label' => $label,
+                        'file' => $d ? [
+                            'id' => $d->document_id,
+                            'name' => $d->file_name,
+                            'url' => "/project-manager/projects/{$p->project_id}/site-access-documents/{$d->document_id}",
+                            'isImage' => in_array(strtolower(pathinfo($d->file_name, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png', 'webp'], true),
+                            'status' => $d->status, // submitted | approved | rejected
+                            'remarks' => $d->remarks,
+                            'uploadedAt' => $d->uploaded_at?->toIso8601String(),
+                        ] : null,
+                    ];
+                })->values()->all()
+                : [],
         ];
     }
 
@@ -358,7 +442,7 @@ class ProjectController extends Controller
         ];
     }
         /**
-     * The customer's billing disputes, newest first (backlog #31). A reservation fee dispute
+     * The customer's billing disputes, newest first. A reservation fee dispute
      * shows on the Reservation Fee part; the others on Payments.
      *
      * @return list<array<string, mixed>>
@@ -388,7 +472,7 @@ class ProjectController extends Controller
             ->map(function (Billing $b) {
                 $type = $b->billing_type === Billing::TYPE_ADDITIONAL_CHARGE ? 'Additional Charge' : 'Final Bill';
 
-            // Additional charges keep the details and the reason together in description (backlog #29).
+            // Additional charges keep the details and the reason together in description.
                 [$details, $reason] = $type === 'Additional Charge'
                     ? AdditionalChargeController::split($b->description)
                     : [$b->description, null];
@@ -462,7 +546,7 @@ class ProjectController extends Controller
             'receipt' => $pay->receipt_file_path
                 ? ['name' => $pay->receipt_file_name ?: basename($pay->receipt_file_path), 'url' => "/project-manager/payments/{$pay->payment_id}/receipt"]
                 : null,
-            'chequeNo' => $pay->payment_method === Payment::METHOD_CHEQUE ? $pay->payment_reference : null, // kept in payment_reference (backlog #28)
+            'chequeNo' => $pay->payment_method === Payment::METHOD_CHEQUE ? $pay->payment_reference : null, // kept in payment_reference
             'submittedAt' => $pay->submitted_at->toIso8601String(),
             'status' => self::PAYMENT_STATUSES[$pay->status] ?? $pay->status,
             'review' => $decided ? [
@@ -483,6 +567,8 @@ class ProjectController extends Controller
         $outcome = $held->outcome;
         [$summary, $additional, $reason] = self::splitNotes($outcome?->notes);
 
+        $file = $outcome?->files->firstWhere('file_type', AppointmentOutcomeFile::TYPE_ATTACHMENT);
+
         return [
             'outcome' => 'Completed',
             'summary' => $summary,
@@ -492,6 +578,18 @@ class ProjectController extends Controller
             'decisionReason' => $reason,
             'recordedBy' => $outcome?->recordedBy?->name ?? 'Project Manager',
             'recordedAt' => ($outcome?->recorded_at ?? $held->end_datetime)->toIso8601String(),
+            'date' => $held->start_datetime->toDateString(),
+            'startTime' => $held->start_datetime->format('H:i'),
+            'endTime' => $held->end_datetime->format('H:i'),
+            'mode' => $held->meeting_mode,
+            'place' => $held->meeting_place ?: null,
+            'notesFile' => $file ? [
+                'id' => $file->outcome_file_id,
+                'name' => $file->file_name,
+                'url' => "/project-manager/projects/{$p->project_id}/site-assessment/files/{$file->outcome_file_id}",
+                'viewable' => $file->isViewable(),
+            ] : null,
+            'requestChanges' => $outcome?->request_changes ?: null,
         ];
     }
 
@@ -526,6 +624,25 @@ class ProjectController extends Controller
             ->where('schedule_type', $type)
             ->sortByDesc(fn (ProjectSchedule $s) => [$s->start_datetime->timestamp, $s->schedule_id])
             ->values();
+    }
+
+    /**
+     * The booked consultation: when, how it is held, and from when its outcome can be recorded.
+     *
+     * @return array<string, mixed>
+     */
+    private static function booking(ProjectSchedule $s): array
+    {
+        return [
+            'date' => $s->start_datetime->toDateString(),
+            'startTime' => $s->start_datetime->format('H:i'),
+            'endTime' => $s->end_datetime->format('H:i'),
+            'mode' => $s->meeting_mode, // online | face_to_face
+            'place' => $s->meeting_place ?: null,
+            'link' => $s->meeting_link ?: null,
+            // Recording opens at the start time (Philippine time); the page compares it with the clock.
+            'recordFrom' => Carbon::parse($s->start_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE)->toIso8601String(),
+        ];
     }
 
     /** "2026-11-30T10:00" (Manila time, as stored). */

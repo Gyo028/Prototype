@@ -174,13 +174,15 @@ class ProjectController extends Controller
         $held = $p->schedules()
             ->where('schedule_type', ProjectSchedule::TYPE_CONSULTATION)
             ->where('schedule_status', ProjectSchedule::STATUS_COMPLETED)
-            ->with('outcome.recordedBy')
+            ->with('outcome.recordedBy', 'outcome.files')
             ->orderByDesc('start_datetime')
             ->first();
 
         if ($held === null) {
             return null;
         }
+
+        $file = $held->outcome?->files->firstWhere('file_type', AppointmentOutcomeFile::TYPE_ATTACHMENT);
 
         $outcome = $held->outcome;
         [$summary, $additional] = PmProjectController::splitNotes($outcome?->notes);
@@ -202,6 +204,12 @@ class ProjectController extends Controller
             'ocularVisitRequired' => $p->ocular_visit_required,
             'recordedBy' => $outcome?->recordedBy?->name ?? 'Project Manager',
             'recordedAt' => ($outcome?->recorded_at ?? $held->end_datetime)->toIso8601String(),
+            'notesFile' => $file ? [
+                'id' => $file->outcome_file_id,
+                'name' => $file->file_name,
+                'url' => "/design-specialist/projects/{$p->project_id}/site-assessment/files/{$file->outcome_file_id}",
+                'viewable' => $file->isViewable(),
+            ] : null,
         ];
     }
 

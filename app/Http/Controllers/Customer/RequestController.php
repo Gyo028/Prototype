@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Customer;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppointmentOutcome;
 use App\Models\PreliminaryLayoutItem;
+use App\Models\ProjectSchedule;
 use App\Models\ServiceRequest;
 use App\Models\ServiceRequestFile;
 use App\Models\ServiceRequestService;
@@ -136,7 +138,35 @@ class RequestController extends Controller
                 'isImage' => in_array(strtolower(pathinfo($f->file_name, PATHINFO_EXTENSION)), self::IMAGE_EXTENSIONS, true),
                 'url' => $fileUrl($f),
             ])->values(),
+            // Event details changed at the consultation: requested → agreed (null when none changed).
+            'changes' => self::changesAtConsultation($r),
         ];
+    }
+
+    /**
+     * The event details the Project Manager changed when recording the consultation,
+     * as {"guests": {"from": "80", "to": "90"}, …}. One query, and only for approved requests.
+     *
+     * @return array<string, array{from: string, to: string}>|null
+     */
+    public static function changesAtConsultation(ServiceRequest $r): ?array
+    {
+        if ($r->request_status !== ServiceRequest::STATUS_APPROVED) {
+            return null;
+        }
+
+        $json = AppointmentOutcome::query()
+            ->join('project_schedules', 'project_schedules.schedule_id', '=', 'appointment_outcomes.schedule_id')
+            ->join('projects', 'projects.project_id', '=', 'project_schedules.project_id')
+            ->where('projects.service_request_id', $r->service_request_id)
+            ->where('project_schedules.schedule_type', ProjectSchedule::TYPE_CONSULTATION)
+            ->where('project_schedules.schedule_status', ProjectSchedule::STATUS_COMPLETED)
+            ->whereNotNull('appointment_outcomes.request_changes')
+            ->value('appointment_outcomes.request_changes');
+
+        $changes = is_string($json) ? json_decode($json, true) : $json;
+
+        return is_array($changes) && $changes !== [] ? $changes : null;
     }
 
     /**

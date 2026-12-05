@@ -4,25 +4,26 @@
  * An approved service request becomes a project. Its planning follows the
  * "Plan Project" use case, one step at a time:
  *
- *   1. Consultation        (backlog #16)
- *   2. Reservation Fee     (backlog #27)  needs: the customer's reservation fee payment
- *   3. Site Assessment     (backlog #20)  needs: ocular visit booked by the customer
- *   4. Design Assignment   (backlog #21)
- *   5. Design Proposal     (backlog #24)
- *   6. Contract            (backlog #18)  needs: the customer's signed contract
- *   7. Payments            (backlog #27)  needs: the down payment / final payment billings paid
+ *   1. Consultation
+ *   2. Reservation Fee  needs: the customer's reservation fee payment
+ *   3. Site Assessment  needs: ocular visit booked by the customer
+ *   4. Design Assignment
+ *   5. Design Proposal
+ *   6. Contract  needs: the customer's signed contract
+ *   7. Payments  needs: the down payment / final payment billings paid
  *
  * A step stays locked until the step before it is complete.
  * The SAMPLE_PROJECTS list is only used while the backend is not ready yet.
  */
 
 import type { VersionRow } from '@/components/design-specialist/types';
+import type { BillCardData } from '@/components/project-manager/billing/billing-parts';
 import { billingStatus, samplePayment, verified } from '@/data/project-manager/payments';
 import type { Billing, BillingDispute, Payment } from '@/data/project-manager/payments';
 import type { ExecutionSchedule, ExecutionStatus, StatusUpdate } from '@/data/project-manager/execution';
 import type { ProjectRequest } from '@/data/project-manager/project-requests';
 
-/* ---------- site assessment (backlog #20) ---------- */
+/* ---------- site assessment ---------- */
 
 export const REPORT_EXTENSIONS = ['pdf', 'docx'] as const;
 export const REPORT_MAX_MB = 10;
@@ -37,12 +38,42 @@ export type StoredFile = {
 export type SitePhoto = StoredFile & { id: number };
 
 export type SiteAssessment = {
-    assessedOn: string; // 'YYYY-MM-DD'
+    assessedOn: string; // 'YYYY-MM-DD', the visit's date
+    startTime?: string; // backend only: 'HH:mm'
+    endTime?: string; // backend only
+    ownership?: 'own_property' | 'third_party' | null; // backend only
     findings: string | null;
     report: StoredFile & { type: 'pdf' | 'docx' };
     photos: SitePhoto[];
     recordedBy: string;
     recordedAt: string; // ISO date-time
+};
+
+/** One site access document slot of the booked visit; file is null until the customer uploads it. */
+export type BookingDocument = {
+    type: 'authorization_letter' | 'venue_permit';
+    label: string;
+    file: {
+        id: number;
+        name: string;
+        url: string;
+        isImage: boolean;
+        status: 'submitted' | 'approved' | 'rejected';
+        remarks: string | null;
+        uploadedAt: string | null;
+    } | null;
+};
+
+/** The booked ocular visit that is not held yet (backend only). */
+export type OcularBooking = {
+    date: string; // 'YYYY-MM-DD'
+    startTime: string; // 'HH:mm'
+    endTime: string;
+    ownership: 'own_property' | 'third_party' | null;
+    status: 'pending' | 'tentative' | 'confirmed';
+    venue: string;
+    recordFrom: string; // ISO date-time: the outcome can be recorded from the start time
+    documents: BookingDocument[]; // third-party venues only
 };
 
 /** A file the customer uploaded so the team may visit a third-party venue (backend only). */
@@ -55,7 +86,7 @@ export type SiteAccessDocument = {
     remarks: string | null; // the reason, when rejected
     uploadedAt: string | null; // ISO date-time
 };
-/* ---------- design assignment (backlog #21) ---------- */
+/* ---------- design assignment ---------- */
 
 export type DesignSpecialist = {
     id: number;
@@ -71,7 +102,7 @@ export type Assignment = {
     assignedAt: string; // ISO date-time
 };
 
-/* ---------- design proposal and quotation (backlog #24) ---------- */
+/* ---------- design proposal and quotation ---------- */
 
 /** One line of the project quotation. */
 export type QuotationItem = {
@@ -109,7 +140,7 @@ export type DesignProposal = {
     files?: (StoredFile & { category: string })[]; // backend only: the designer's files (2D design, 3D visualization, other)
     externalLink?: string | null; // backend only: e.g. a shared folder with large 3D files
     quotationPdfUrl?: string | null; // backend only: the finalized quotation PDF, once the PM approved (Scope #14)
-    history?: VersionRow[]; // backend only (Dec 4): every submitted version, newest first; one opens in a pop-up
+    history?: VersionRow[]; // backend only: every submitted version, newest first; one opens in a pop-up
     review: {
         decision: 'approve' | 'return';
         remarks: string | null; // required when returned for revision
@@ -118,7 +149,7 @@ export type DesignProposal = {
     } | null;
 };
 
-/* ---------- contract (backlog #18) ---------- */
+/* ---------- contract ---------- */
 
 export type ContractStatus = 'For Review' | 'Approved' | 'Rejected';
 
@@ -149,13 +180,28 @@ export type ContractSubmission = {
 
 /* ---------- the project ---------- */
 
-/** An approved service request plus everything recorded while planning it. */
-/** Adviser revision G3: how the booked consultation is held (sent by the backend only). */
+/** How the booked consultation is held (sent by the backend only). */
 export type ConsultationMeeting = {
     mode: 'Online' | 'Face to face';
     place: string | null; // face to face: where it is held
     link: string | null; // online: the meeting link the Project Manager sent
-};  
+};
+
+/** The booked consultation (sent by the backend only). */
+export type ConsultationBooking = {
+    date: string; // 'YYYY-MM-DD'
+    startTime: string; // 'HH:mm'
+    endTime: string; // 'HH:mm'
+    mode: 'online' | 'face_to_face' | null;
+    place: string | null;
+    link: string | null;
+    recordFrom: string; // ISO date-time: the outcome can be recorded from the start time
+};
+
+/** An earlier consultation booking that was closed (sent by the backend only). */
+export type ClosedBooking = { id: number; date: string; startTime: string; remarks: string | null };
+
+/** An approved service request plus everything recorded while planning it. */
 export type Project = ProjectRequest & {
     reservationFee: { amount: number; paid: boolean }; // billed after the consultation, verified in step 2
     ocularVisitAt: string | null; // 'YYYY-MM-DDTHH:mm', booked by the customer
@@ -165,9 +211,9 @@ export type Project = ProjectRequest & {
     contract: ContractSubmission | null;
     billings: Billing[]; // issued to the customer after the contract (down payment, final payment, additional charges)
     payments: Payment[]; // every payment the customer submitted, for the reservation fee and the billings
-    disputes: BillingDispute[]; // billing disputes raised by the customer (backlog #31)
-    execution: ExecutionSchedule | null; // fabrication and installation schedule (backlog #32)
-    statusUpdates: StatusUpdate[]; // project status history, oldest first (backlog #35)
+    disputes: BillingDispute[]; // billing disputes raised by the customer
+    execution: ExecutionSchedule | null; // fabrication and installation schedule
+    statusUpdates: StatusUpdate[]; // project status history, oldest first
     
     /* Sent by the backend only (left out in the sample data). */
     requestCode?: string; // the service request's number, e.g. "REQ-26-0011" (the project's own is `code`, e.g. "PRJ-26-0004")
@@ -176,12 +222,18 @@ export type Project = ProjectRequest & {
     onHold?: boolean; // the customer is still deciding after the consultation
     consultationAt?: string | null; // 'YYYY-MM-DDTHH:mm', the consultation the customer booked; null when none is booked
     consultationNote?: string | null; // why the last booking was closed (rescheduled / did not attend)
-    consultationMeeting?: ConsultationMeeting | null; // adviser revision G3: how the booked consultation is held
+    consultationMeeting?: ConsultationMeeting | null; // how the booked consultation is held
+    consultationBooking?: ConsultationBooking | null;
+    consultationHistory?: ClosedBooking[]; // newest first
+    requestId?: number; // the service request's id, for its page
+    billCards?: BillCardData[]; // every bill, linking to its page in Billing & Payments
+    ocularBooking?: OcularBooking | null;
+    ocularHistory?: ClosedBooking[]; // earlier ocular visit bookings that were closed, newest first
     ocularVisitStatus?: 'pending' | 'tentative' | 'confirmed' | 'completed' | null; // pending = waiting for the site access documents
     siteAccessDocuments?: SiteAccessDocument[]; // third-party venues only: authorization letter + venue permit
     assignmentLocked?: boolean; // the designer already submitted a design proposal, so they can no longer be changed
 };
-/* ---------- wizard steps (revision, Nov 19) ---------- */
+/* ---------- wizard steps ---------- */
 
 /**
  * The pieces of planning work. Each wizard step groups one or more of them:
@@ -227,7 +279,7 @@ const peso = (n: number) => `₱${n.toLocaleString('en-PH')}`;
 
 export const isNotProceeding = (p: Project) => p.consultation?.decision === 'Do not proceed';
 
-/** The last status the Project Manager set (Completed or Cancelled), or null (backlog #35). */
+/** The last status the Project Manager set (Completed or Cancelled), or null. */
 export const executionStatus = (p: Project): ExecutionStatus | null => p.statusUpdates.at(-1)?.status ?? null;
 
 export const isCancelled = (p: Project) => executionStatus(p) === 'Cancelled' || (p.statusName === 'Cancelled' && !isNotProceeding(p));
@@ -275,7 +327,7 @@ export function waitingReason(p: Project, key: PartKey): string | null {
             return null;
         case 'reservationFee': {
             const pending = p.payments.some((x) => x.type === 'Reservation Fee' && x.status === 'For Verification');
-                        // A reservation fee dispute needs the Project Manager (backlog #31).
+                        // A reservation fee dispute needs the Project Manager.
             if (p.disputes.some((d) => d.billingType === 'Reservation Fee' && d.status !== 'Resolved')) return null;
             if (!pending) return `Waiting for the customer to pay the reservation fee (${peso(p.reservationFee.amount)}) and upload the receipt.`;
             return null;
@@ -330,7 +382,7 @@ export function isWizardStepComplete(p: Project, key: StepKey): boolean {
         if (index < stageIndex) return true;
         if (index > stageIndex) return false;
     }
-    // Nov 30 (group's update): fabrication starts once the contract is verified; the final bill is paid before completion.
+    // Fabrication starts once the contract is verified; the final bill is paid before completion.
     if (key === 'contract') return isStepComplete(p, 'contract');
     return partsOf(key).every((part) => isStepComplete(p, part));
 }
@@ -368,7 +420,7 @@ export function activeStep(p: Project): StepKey | null {
 }
 
 /**
- * The project status shown on the lists = the step the project is in (revision, Nov 19),
+ * The project status shown on the lists = the step the project is in,
  * plus Completed and Cancelled. "Do not proceed" after the consultation counts as Cancelled.
  */
 export type ProjectStatus = (typeof STEPS)[number]['title'] | 'Cancelled';
@@ -707,15 +759,15 @@ const SAMPLE_PROJECTS: Project[] = [
             },
         },
         billings: [
-            { id: 1, type: 'Down Payment', amount: 149000, issuedAt: '2026-11-04T10:05:00+08:00' },
-            { id: 2, type: 'Final Payment', amount: 149000, issuedAt: '2026-11-04T10:05:00+08:00' },
+            { id: 1, type: 'Final Bill', amount: 149000, issuedAt: '2026-11-04T10:05:00+08:00' },
+            { id: 2, type: 'Additional Charge', amount: 149000, issuedAt: '2026-11-04T10:05:00+08:00' },
         ],
         payments: [
             samplePayment({ id: 4, type: 'Reservation Fee', amount: 15000, submittedAt: '2026-10-05T09:10:00+08:00', status: 'Verified', review: verified('2026-10-05T13:00:00+08:00') }),
             samplePayment({
                 id: 5,
                 billingId: 1,
-                type: 'Down Payment',
+                type: 'Final Bill',
                 amount: 149000,
                 method: 'Bank Transfer',
                 referenceNo: 'BPI-44120933',
@@ -727,7 +779,7 @@ const SAMPLE_PROJECTS: Project[] = [
             samplePayment({
                 id: 6,
                 billingId: 2,
-                type: 'Final Payment',
+                type: 'Additional Charge',
                 amount: 149000,
                 method: 'Bank Transfer',
                 referenceNo: 'BPI-46001288',
@@ -829,15 +881,15 @@ const SAMPLE_PROJECTS: Project[] = [
             },
         },
         billings: [
-            { id: 3, type: 'Down Payment', amount: 110000, issuedAt: '2026-11-09T10:05:00+08:00' },
-            { id: 4, type: 'Final Payment', amount: 110000, issuedAt: '2026-11-09T10:05:00+08:00' },
+            { id: 3, type: 'Final Bill', amount: 110000, issuedAt: '2026-11-09T10:05:00+08:00' },
+            { id: 4, type: 'Additional Charge', amount: 110000, issuedAt: '2026-11-09T10:05:00+08:00' },
         ],
         payments: [
             samplePayment({ id: 7, type: 'Reservation Fee', amount: 10000, submittedAt: '2026-10-08T09:00:00+08:00', status: 'Verified', review: verified('2026-10-08T12:00:00+08:00') }),
             samplePayment({
                 id: 8,
                 billingId: 3,
-                type: 'Down Payment',
+                type: 'Final Bill',
                 amount: 110000,
                 method: 'Bank Transfer',
                 referenceNo: 'BDO-88213409',

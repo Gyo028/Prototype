@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $outcome_id
  * @property int $schedule_id
  * @property string|null $notes
+ * @property array<string, array{from: string, to: string}>|null $request_changes
  * @property int|null $recorded_by
  * @property \Carbon\CarbonInterface $recorded_at
  */
@@ -19,11 +20,11 @@ class AppointmentOutcome extends Model
 {
     protected $primaryKey = 'outcome_id';
 
-    protected $fillable = ['schedule_id', 'notes', 'recorded_by', 'recorded_at'];
+    protected $fillable = ['schedule_id', 'notes', 'request_changes', 'recorded_by', 'recorded_at'];
 
     protected function casts(): array
     {
-        return ['recorded_at' => 'datetime'];
+        return ['recorded_at' => 'datetime', 'request_changes' => 'array'];
     }
 
     /** @return BelongsTo<ProjectSchedule, $this> */

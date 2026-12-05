@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { CalendarCheck, CalendarClock, CircleCheck, Clock, MapPin, Receipt, Ruler, Sparkles, Users, Video, X } from 'lucide-react';
+import { CalendarCheck, CalendarClock, CircleCheck, Clock, Download, Eye, FileText, MapPin, Receipt, Ruler, Sparkles, Users, Video, X } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -276,6 +276,23 @@ export default function ConsultationPanel({ projectId, consultation, availableSl
                             </>
                         )}
                     </p>
+                    {consultation.notesFile && (
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-black/10 px-4 py-3 text-sm">
+                            <FileText className="size-4 shrink-0 text-gold-dark" />
+                            <span className="min-w-0 flex-1 truncate text-ink" title={consultation.notesFile.name}>
+                                <span className="text-ink-soft">Consultation notes: </span>
+                                {consultation.notesFile.name}
+                            </span>
+                            {consultation.notesFile.viewable && (
+                                <a href={consultation.notesFile.url} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-xs font-bold text-gold-dark hover:underline">
+                                    <Eye className="size-3.5" /> View
+                                </a>
+                            )}
+                            <a href={`${consultation.notesFile.url}?download=1`} className="inline-flex items-center gap-1 text-xs font-bold text-gold-dark hover:underline">
+                                <Download className="size-3.5" /> Download
+                            </a>
+                        </div>
+                    )}
                     <HistoryFold earlier={earlier} />
                 </section>
             ) : (

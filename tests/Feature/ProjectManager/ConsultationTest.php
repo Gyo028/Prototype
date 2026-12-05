@@ -14,13 +14,15 @@ use App\Models\User;
 use Database\Seeders\ServiceAssetSeeder;
 use App\Mail\MeetingLinkMail;
 use App\Mail\NoticeMail;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * Record consultation outcomes.
- *   1. The outcome, notes, event details, ocular visit and decision are saved.
- *   2. Nothing is saved without the outcome, the ocular visit requirement and the decision.
+ * The Projects pages (real data) and recording a consultation's outcome:
+ * the summary, the decision, the ocular visit and, when they changed, the agreed event
+ * details (with the requested values kept), plus the on-hold decision and the notes file.
  */
 
 beforeEach(function () {
@@ -107,14 +109,45 @@ function csPayload(array $overrides = []): array
         'guests' => 180,
         'budget' => '₱250,000 – ₱500,000',
         'ocularVisitRequired' => true,
+        'detailsChanged' => true,
         'decision' => 'Proceed',
         'decisionReason' => null,
     ], $overrides);
 }
 
-function csSave($test, array $payload)
+/** Moves the booked consultation to an hour ago, so its outcome can be recorded. */
+function csStart($test): void
 {
+    $test->booking->update([
+        'start_datetime' => now('Asia/Manila')->subHour()->format('Y-m-d H:i:s'),
+        'end_datetime' => now('Asia/Manila')->format('Y-m-d H:i:s'),
+    ]);
+}
+
+/** Saves an outcome; the consultation is started first unless $started is false. */
+function csSave($test, array $payload, bool $started = true)
+{
+    if ($started && $test->booking->fresh()?->schedule_status === ProjectSchedule::STATUS_CONFIRMED) {
+        csStart($test);
+    }
+
     return $test->actingAs($test->pm)->patch(route('project-manager.projects.consultation', $test->project), $payload);
+}
+
+/** A custom project (mall display, ₱100,000 – ₱250,000) at the consultation, with a booking an hour ago. */
+function csCustomProject($test): Project
+{
+    $test->project->serviceRequest->update([
+        'request_type' => ServiceRequest::TYPE_CUSTOM,
+        'event_type_id' => null,
+        'project_title' => 'Christmas mall display',
+        'end_date' => now()->addMonths(3)->addDays(10)->toDateString(),
+        'event_start_time' => null,
+        'event_end_time' => null,
+        'guest_count' => null,
+    ]);
+
+    return $test->project->fresh();
 }
 
 /* ---------- the Projects pages ---------- */
@@ -147,7 +180,7 @@ test('the projects list and a project page come from the database', function () 
             ->where('project.reservationFee.amount', 25000));
 });
 
-/* ---------- acceptance criterion 1 ---------- */
+/* ---------- recording the outcome ---------- */
 
 test('a completed consultation saves the notes, the details and the decision, and issues the reservation fee', function () {
     csSave($this, csPayload())->assertSessionHasNoErrors();
@@ -225,15 +258,30 @@ test('"Rescheduled" closes the booking so the customer can book again', function
             ->where('project.consultationNote', 'Rescheduled: The client asked to move it to next week.'));
 });
 
-/* ---------- acceptance criterion 2 ---------- */
+/* ---------- required answers ---------- */
 
-test('nothing is saved without the outcome, the ocular visit requirement and the decision', function () {
+test('nothing is saved without the outcome, the summary and the decision', function () {
     csSave($this, csPayload(['outcome' => '']))->assertSessionHasErrors('outcome');
-    csSave($this, csPayload(['ocularVisitRequired' => null]))->assertSessionHasErrors('ocularVisitRequired');
+    csSave($this, csPayload(['summary' => '']))->assertSessionHasErrors('summary');
     csSave($this, csPayload(['decision' => '']))->assertSessionHasErrors('decision');
 
     expect($this->booking->fresh()->schedule_status)->toBe(ProjectSchedule::STATUS_CONFIRMED)
         ->and($this->project->fresh()->customer_proceed_decision)->toBeNull();
+});
+
+test('a custom project needs the ocular visit choice; a standard event always requires the visit', function () {
+    // Standard: "not required" is ignored, because the designer always checks the venue first.
+    csSave($this, csPayload(['ocularVisitRequired' => false]))->assertSessionHasNoErrors();
+    expect($this->project->fresh()->ocular_visit_required)->toBeTrue();
+});
+
+test('a custom project cannot be saved without the ocular visit choice', function () {
+    csCustomProject($this);
+
+    csSave($this, csPayload(['ocularVisitRequired' => null, 'detailsChanged' => false]))->assertSessionHasErrors('ocularVisitRequired');
+
+    csSave($this, csPayload(['ocularVisitRequired' => false, 'detailsChanged' => false]))->assertSessionHasNoErrors();
+    expect($this->project->fresh()->ocular_visit_required)->toBeFalse();
 });
 
 /* ---------- other rules ---------- */
@@ -241,7 +289,175 @@ test('nothing is saved without the outcome, the ocular visit requirement and the
 test('a consultation cannot be recorded before the customer books it', function () {
     $this->booking->delete();
 
-    csSave($this, csPayload())->assertSessionHasErrors('outcome');
+    $this->actingAs($this->pm)
+        ->patch(route('project-manager.projects.consultation', $this->project), csPayload())
+        ->assertSessionHasErrors('outcome');
+});
+
+test('the outcome can only be recorded once the consultation has started', function () {
+    // The booking is tomorrow at 10:00.
+    csSave($this, csPayload(), started: false)->assertSessionHasErrors('outcome');
+    csSave($this, ['outcome' => 'Customer did not attend', 'summary' => 'No show.'], started: false)->assertSessionHasErrors('outcome');
+    expect($this->booking->fresh()->schedule_status)->toBe(ProjectSchedule::STATUS_CONFIRMED);
+
+    csSave($this, csPayload())->assertSessionHasNoErrors();
+    expect($this->booking->fresh()->schedule_status)->toBe(ProjectSchedule::STATUS_COMPLETED);
+
+    $this->actingAs($this->pm)
+        ->get(route('project-manager.projects.show', $this->project))
+        ->assertInertia(fn (Assert $page) => $page->where('project.consultationBooking', null));
+});
+
+test('the page sends the booking, from when it can be recorded, and the earlier bookings', function () {
+    $this->project->schedules()->create([
+        'schedule_type' => ProjectSchedule::TYPE_CONSULTATION,
+        'start_datetime' => now()->subDays(3)->toDateString().' 09:00:00',
+        'end_datetime' => now()->subDays(3)->toDateString().' 10:00:00',
+        'schedule_status' => ProjectSchedule::STATUS_CANCELLED,
+        'remarks' => 'Rescheduled: Customer asked to move it.',
+    ]);
+
+    $this->actingAs($this->pm)
+        ->get(route('project-manager.projects.show', $this->project))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('project.consultationBooking.startTime', '10:00')
+            ->where('project.consultationBooking.mode', 'online')
+            ->where('project.consultationBooking.recordFrom', fn ($at) => str_starts_with($at, now()->addDay()->toDateString().'T10:00:00'))
+            ->where('project.consultationHistory.0.remarks', 'Rescheduled: Customer asked to move it.')
+            ->where('project.requestId', $this->project->service_request_id));
+});
+
+/* ---------- event details ---------- */
+
+test('unchanged event details leave the request as it was', function () {
+    $request = $this->project->serviceRequest;
+
+    csSave($this, csPayload(['detailsChanged' => false, 'guests' => 999, 'venue' => 'Somewhere else']))->assertSessionHasNoErrors();
+
+    $request->refresh();
+    expect($request->guest_count)->toBe(150)
+        ->and($request->venue)->toBe('Grand Palace Events Hall, Quezon City')
+        ->and($this->booking->fresh()->outcome->request_changes)->toBeNull();
+});
+
+test('changed event details keep what the customer requested', function () {
+    csSave($this, csPayload(['decision' => 'On hold']))->assertSessionHasNoErrors();
+
+    $changes = $this->booking->fresh()->outcome->request_changes;
+    expect($changes['guests'])->toBe(['from' => '150', 'to' => '180'])
+        ->and($changes['time'])->toBe(['from' => '2:00 PM – 10:00 PM', 'to' => '3:00 PM – 11:00 PM'])
+        ->and($changes['budget'])->toBe(['from' => '₱100,000 – ₱250,000', 'to' => '₱250,000 – ₱500,000'])
+        ->and($changes)->not->toHaveKey('venue');
+
+    // Changed again while on hold: the first requested value stays; a value changed back drops out.
+    csSave($this, csPayload(['decision' => 'On hold', 'guests' => 200, 'budget' => '₱100,000 – ₱250,000']))->assertSessionHasNoErrors();
+
+    $changes = $this->booking->fresh()->outcome->request_changes;
+    expect($changes['guests'])->toBe(['from' => '150', 'to' => '200'])
+        ->and($changes)->not->toHaveKey('budget');
+
+    // The customer's request page shows the agreed values with what they requested.
+    $this->actingAs($this->customer->user)
+        ->get(route('customer.requests.summary', $this->project->service_request_id))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('request.guests', 200)
+            ->where('request.changes.guests.from', '150'));
+});
+
+test('an agreed date must be at least two weeks after the consultation and not in the past', function () {
+    csSave($this, csPayload(['eventDate' => now()->addDays(10)->toDateString()]))->assertSessionHasErrors('eventDate');
+    csSave($this, csPayload(['eventDate' => now()->subDay()->toDateString()]))->assertSessionHasErrors('eventDate');
+
+    csSave($this, csPayload(['eventDate' => now()->addDays(16)->toDateString()]))->assertSessionHasNoErrors();
+});
+
+test('a standard event must still run the minimum hours', function () {
+    csSave($this, csPayload(['startTime' => '15:00', 'endTime' => '18:00']))->assertSessionHasErrors('endTime');
+});
+
+test('a custom project can keep an exact budget, and its reservation fee follows the agreed budget', function () {
+    csCustomProject($this);
+
+    csSave($this, csPayload([
+        'eventDate' => now()->addMonths(3)->toDateString(),
+        'endDate' => now()->addMonths(3)->addDays(5)->toDateString(),
+        'startTime' => null,
+        'endTime' => null,
+        'guests' => null,
+        'budget' => 'exact',
+        'budgetExact' => '180000',
+        'ocularVisitRequired' => false,
+    ]))->assertSessionHasNoErrors();
+
+    $request = $this->project->serviceRequest->fresh();
+    expect((float) $request->budget_min)->toBe(180000.0)
+        ->and((float) $request->budget_max)->toBe(180000.0);
+
+    $fee = $this->project->billings()->where('billing_type', Billing::TYPE_RESERVATION_FEE)->first();
+    expect((float) $fee->amount)->toBe(18000.0);
+});
+
+/* ---------- notes file ---------- */
+
+test('a PDF or DOCX notes file is attached to the consultation and shown to the customer', function () {
+    Storage::fake();
+
+    csSave($this, csPayload(['notesFile' => UploadedFile::fake()->create('notes.exe', 10, 'application/octet-stream')]))
+        ->assertSessionHasErrors('notesFile');
+
+    csSave($this, csPayload(['notesFile' => UploadedFile::fake()->create('Consultation notes.pdf', 200, 'application/pdf')]))
+        ->assertSessionHasNoErrors();
+
+    $file = $this->booking->fresh()->outcome->files->first();
+    expect($file->file_type)->toBe('attachment')
+        ->and($file->file_name)->toBe('Consultation notes.pdf');
+    Storage::assertExists($file->file_path);
+
+    $this->actingAs($this->pm)
+        ->get(route('project-manager.projects.show', $this->project))
+        ->assertInertia(fn (Assert $page) => $page->where('project.consultation.notesFile.name', 'Consultation notes.pdf'));
+
+    // The customer can open it through their project's file link.
+    $this->actingAs($this->customer->user)
+        ->get("/customer/projects/{$this->project->project_id}/site-assessment/files/{$file->outcome_file_id}")
+        ->assertOk();
+});
+
+/* ---------- on hold: the final decision ---------- */
+
+test('an on-hold project records the final decision in the pop-up', function () {
+    $decide = fn (array $data) => $this->actingAs($this->pm)->patch(route('project-manager.projects.consultation.decision', $this->project), $data);
+
+    // Not on hold yet.
+    $decide(['decision' => 'Proceed'])->assertSessionHasErrors('decision');
+
+    csSave($this, csPayload(['decision' => 'On hold', 'detailsChanged' => false]))->assertSessionHasNoErrors();
+    expect($this->project->billings()->count())->toBe(0);
+
+    $decide(['decision' => 'On hold'])->assertSessionHasErrors('decision');
+    $decide(['decision' => 'Proceed', 'ocularVisitRequired' => false])->assertSessionHasNoErrors();
+
+    $project = $this->project->fresh();
+    expect($project->customer_proceed_decision)->toBe(Project::DECISION_PROCEED)
+        ->and($project->ocular_visit_required)->toBeTrue() // standard event
+        ->and($project->billings()->count())->toBe(1);
+
+    // Decided: no second decision.
+    $decide(['decision' => 'Do not proceed', 'decisionReason' => 'Changed mind.'])->assertSessionHasErrors('decision');
+});
+
+test('"Do not proceed" from on hold needs a reason and cancels the project', function () {
+    csSave($this, csPayload(['decision' => 'On hold', 'detailsChanged' => false]))->assertSessionHasNoErrors();
+    $decide = fn (array $data) => $this->actingAs($this->pm)->patch(route('project-manager.projects.consultation.decision', $this->project), $data);
+
+    $decide(['decision' => 'Do not proceed'])->assertSessionHasErrors('decisionReason');
+    $decide(['decision' => 'Do not proceed', 'decisionReason' => 'The customer chose another supplier.'])->assertSessionHasNoErrors();
+
+    $project = $this->project->fresh('status');
+    expect($project->status->status_name)->toBe(ProjectStatus::CANCELLED)
+        ->and($this->booking->fresh()->outcome->notes)->toContain('Reason for not proceeding: The customer chose another supplier.')
+        ->and($this->booking->fresh()->outcome->notes)->toStartWith('Client confirmed the rustic theme');
 });
 
 test('a proceed decision is final', function () {
@@ -251,7 +467,7 @@ test('a proceed decision is final', function () {
     expect($this->project->fresh()->customer_proceed_decision)->toBe(Project::DECISION_PROCEED);
 });
 
-/* ---------- fix list (Nov 27): #16 email, adviser revision G3 meeting link ---------- */
+/* ---------- email and meeting link ---------- */
 
 test('the customer is emailed the consultation outcome with the reservation fee', function () {
     Mail::fake();

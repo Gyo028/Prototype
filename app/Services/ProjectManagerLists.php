@@ -55,8 +55,11 @@ class ProjectManagerLists
                     ->where('schedule_type', '!=', ProjectSchedule::TYPE_EVENT)
                     ->withExists('outcome'),
                 'billings' => fn ($q) => $q
-                    ->select(['billing_id', 'project_id', 'billing_type', 'status', 'dispute_status'])
-                    ->withExists(['payments as has_submitted_payment' => fn ($p) => $p->where('status', Payment::STATUS_SUBMITTED)]),
+                    ->select(['billing_id', 'project_id', 'billing_type', 'amount', 'status', 'dispute_status'])
+                    ->withExists([
+                        'payments as has_submitted_payment' => fn ($p) => $p->where('status', Payment::STATUS_SUBMITTED),
+                        'payments as has_verified_payment' => fn ($p) => $p->where('status', Payment::STATUS_VERIFIED),
+                    ]),
                 'siteAccessDocuments:document_id,project_id,status,replaced_at',
                 'contracts:contract_id,project_id,version_number,status',
                 'designProposals:design_proposal_id,project_id,version_number,status,pm_review_decision,owner_review_decision,customer_decision',
@@ -81,10 +84,22 @@ class ProjectManagerLists
                     'status' => ProjectController::STATUS_NAMES[$statusName] ?? (string) $statusName,
                     'next' => $next['text'],
                     'attention' => $next['attention'],
+                    // A completed project (the event is done) can still have bills to pay.
+                    'unpaid' => $statusName === ProjectStatus::COMPLETED ? self::unpaid($p) : null,
                 ];
             })
             ->values()
             ->all();
+    }
+
+    /** What is still owed on the project's bills (issued or overdue, with no verified payment), or null when nothing is. */
+    public static function unpaid(Project $p): ?float
+    {
+        $owed = $p->billings
+            ->filter(fn ($b) => $b->status !== Billing::STATUS_PAID && ! $b->has_verified_payment)
+            ->sum(fn ($b) => (float) $b->amount);
+
+        return $owed > 0 ? round($owed, 2) : null;
     }
 
     /**

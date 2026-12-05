@@ -9,7 +9,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The Project Manager dashboard on real data (revision R5, Nov 22; connected Nov 28).
+ * The Project Manager dashboard.
  * Sends the same projects and service requests as the Projects and Service Requests pages,
  * so the "Needs your attention" cards and the project overview count the real records:
  *   - pending service requests,
@@ -39,20 +39,5 @@ class DashboardController extends Controller
             'projects' => $projects,
             'requests' => $requests,
         ]);
-    }
-
-        /**
-     * The Billing and Payments page on real data (revision R4, Nov 22; connected Nov 28).
-     * Lists every project's bills and payments (read only; the actions stay in the steps).
-     */
-    public function billing(): Response
-    {
-        $projects = Project::query()
-            ->with(ProjectController::RELATIONS)
-            ->get()
-            ->map(fn (Project $p) => ProjectController::toArray($p))
-            ->values();
-
-        return Inertia::render('project-manager/billing-payments', ['projects' => $projects]);
     }
 }

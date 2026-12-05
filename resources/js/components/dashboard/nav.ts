@@ -29,7 +29,7 @@ export const projectManagerNav: NavGroup[] = [
         items: [
             { title: 'Service Requests', href: '/project-manager/service-requests' },
             { title: 'Projects', href: '/project-manager/projects' },
-            { title: 'Billing and Payments', href: '/project-manager/billing-payments' },
+            { title: 'Billing & Payments', href: '/project-manager/billing-payments' },
             { title: 'Calendar', href: '/project-manager/calendar' }, // adviser revision G1
         ],
     },

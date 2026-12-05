@@ -18,17 +18,13 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Backlog #31: Review and resolve billing disputes.
- * The customer disputes a bill on their billing page (the group's Billings::dispute).
- *   1. Start Review sets the status to "Reviewed"; resolving records the decision and the
- *      resolved date, and a corrected amount updates the bill.
- *   2. The customer sees the resolution and the remarks on their billing page.
- *   3. Without a decision, the dispute is not marked as resolved.
- *
- * Decided with the user (Nov 26): follow the group's Billings::resolveDispute, so Upheld and
- * Adjusted both need the corrected amount (Rejected keeps it), remarks are required, and the
- * PM picks the bill's new due date (7 days from today by default). A reservation fee dispute
- * shows on the Reservation Fee part; the others on Payments.
+ * Billing disputes. The customer disputes a bill on their billing page; the Project Manager
+ * handles it on the bill's page in Billing & Payments:
+ *  - Start review sets the status to "Reviewed".
+ *  - Resolving records the decision (Upheld, Adjusted or Rejected), the remarks and the
+ *    bill's new due date; Upheld and Adjusted also set the corrected amount. Without a
+ *    decision, the dispute is not resolved.
+ *  - The customer sees the resolution on their billing page and is emailed it.
  */
 class DisputeController extends Controller
 {
@@ -59,7 +55,7 @@ class DisputeController extends Controller
         self::ensureBelongs($project, $billing);
         $today = Carbon::today(ConsultationScheduler::TIMEZONE)->toDateString();
 
-        // Acceptance criterion 3: no decision, no resolution.
+        // No decision, no resolution.
         $data = $request->validate([
             'decision' => ['required', 'in:'.implode(',', array_keys(self::DECISIONS))],
             'newAmount' => ['nullable', 'required_unless:decision,Rejected', 'numeric', 'min:0', 'max:9999999999.99'],
@@ -91,14 +87,14 @@ class DisputeController extends Controller
             Carbon::parse($data['dueDate'], ConsultationScheduler::TIMEZONE),
         );
 
-        // A lower amount may now be covered by payments already verified (#27 / #28).
+        // A lower amount may now be covered by a payment already verified.
         $billing->refresh();
         PaymentController::settle($billing, $project->loadMissing('status'));
         if ($billing->billing_type === Billing::TYPE_FINAL_BILLING && $billing->fresh()->status === Billing::STATUS_PAID) {
             $contracts->startFabricationIfReady($project);
         }
 
-        // Acceptance criterion 2: the customer is notified of the resolution (by email, fix list Nov 27).
+        // The customer is emailed the resolution.
         self::notifyResolution($project, $billing->fresh());
         return back();
     }

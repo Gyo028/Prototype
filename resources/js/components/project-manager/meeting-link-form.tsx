@@ -1,30 +1,20 @@
 import { router } from '@inertiajs/react';
-import { MapPin, Send, Video } from 'lucide-react';
+import { Loader2, Send } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Field, GoldButton, cx, inputClass } from '@/components/dashboard/ui';
+import { cx, inputClass } from '@/components/dashboard/ui';
 import { PROJECTS_URL } from '@/components/project-manager/steps/step-ui';
-import type { ConsultationMeeting } from '@/data/project-manager/projects';
 
 /*
- * Adviser revision G3 (Nov 27): the online meeting link of an online consultation.
- * Online: the Project Manager pastes the meeting link (e.g. Google Meet) and sends it; it is
- * saved and emailed to the customer, can be sent again, and is not required before recording
- * the outcome. Face to face: shows where it is held (the groupmate's meeting_place).
+ * The meeting link of an online consultation, inside the booked consultation's card.
+ * The Project Manager pastes the link (e.g. Google Meet) and sends it: it is saved and
+ * emailed to the customer, and can be changed and sent again. It is not required
+ * before recording the outcome.
  */
-export default function MeetingLinkForm({ projectId, meeting }: { projectId: number; meeting: ConsultationMeeting }) {
-    const [link, setLink] = useState(meeting.link ?? '');
+export default function MeetingLinkForm({ projectId, link: sent }: { projectId: number; link: string | null }) {
+    const [link, setLink] = useState(sent ?? '');
     const [error, setError] = useState('');
     const [saving, setSaving] = useState(false);
-
-    if (meeting.mode === 'Face to face') {
-        return (
-            <p className="mb-4 flex items-center gap-2 text-sm text-ink">
-                <MapPin className="size-4 text-gold-dark" />
-                Face-to-face consultation{meeting.place ? <> at <b>{meeting.place}</b></> : ''}.
-            </p>
-        );
-    }
 
     const send = () => {
         const text = link.trim();
@@ -46,39 +36,51 @@ export default function MeetingLinkForm({ projectId, meeting }: { projectId: num
     };
 
     return (
-        <div className="mb-4 grid gap-3 rounded-xl border border-gold/40 bg-gold/5 p-4">
-            <p className="flex items-center gap-2 text-sm font-bold text-ink">
-                <Video className="size-4 text-gold-dark" /> Online consultation
-            </p>
-
-            {meeting.link && (
-                <p className="text-sm break-all text-ink">
-                    Link sent to the customer:{' '}
-                    <a href={meeting.link} target="_blank" rel="noreferrer" className="font-semibold text-gold underline-offset-2 hover:underline">
-                        {meeting.link}
-                    </a>
+        <div className="grid gap-2">
+            <label htmlFor="meeting-link" className="text-xs font-bold tracking-wide text-ink-soft uppercase">
+                Meeting link
+            </label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                    id="meeting-link"
+                    type="url"
+                    inputMode="url"
+                    maxLength={500}
+                    value={link}
+                    onChange={(e) => {
+                        setLink(e.target.value);
+                        if (error) setError('');
+                    }}
+                    placeholder="https://meet.google.com/abc-defg-hij"
+                    aria-invalid={!!error}
+                    className={cx(inputClass, 'min-w-0 flex-1', error && 'border-red-500')}
+                />
+                <button
+                    type="button"
+                    onClick={send}
+                    disabled={saving}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-sm font-bold whitespace-nowrap text-white hover:bg-gold-dark disabled:opacity-60"
+                >
+                    {saving ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                    {saving ? 'Sending…' : sent ? 'Send again' : 'Send link'}
+                </button>
+            </div>
+            {error ? (
+                <p className="text-xs text-red-600">{error}</p>
+            ) : (
+                <p className="text-xs text-ink-soft">
+                    {sent ? (
+                        <>
+                            Sent to the customer:{' '}
+                            <a href={sent} target="_blank" rel="noreferrer" className="font-semibold break-all text-gold-dark hover:underline">
+                                {sent}
+                            </a>
+                        </>
+                    ) : (
+                        'Emailed to the customer when you send it. You can change it and send it again.'
+                    )}
                 </p>
             )}
-
-            <Field label={meeting.link ? 'Change the meeting link' : 'Meeting link (e.g. Google Meet)'} htmlFor="meeting-link" error={error}>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                        id="meeting-link"
-                        type="url"
-                        maxLength={500}
-                        value={link}
-                        onChange={(e) => {
-                            setLink(e.target.value);
-                            if (error) setError('');
-                        }}
-                        placeholder="https://meet.google.com/abc-defg-hij"
-                        className={cx(inputClass, 'flex-1', error && 'border-red-500')}
-                    />
-                    <GoldButton onClick={send} disabled={saving}>
-                        <Send className="size-4" /> {saving ? 'Sending...' : meeting.link ? 'Send Again' : 'Send Link'}
-                    </GoldButton>
-                </div>
-            </Field>
         </div>
     );
 }

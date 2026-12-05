@@ -7,9 +7,11 @@ use App\Mail\NoticeMail;
 use App\Models\Billing;
 use App\Models\Payment;
 use App\Models\Project;
+use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Services\ConsultationScheduler;
 use App\Services\Contracts;
+use App\Services\ProjectManagerBilling;
 use App\Services\ProjectNotices;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,21 +22,22 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Backlog #27: Verify online payments.
- * The customer pays a bill by QR Ph and uploads the receipt; the Project Manager
- * verifies or rejects the payment.
- *   1. The decision and the payment status are saved; the bill is marked paid once
- *      its verified payments cover the amount.
- *   2. A payment with a missing or invalid receipt cannot be verified.
- *   3. A rejection needs remarks (shown to the customer).
+ * Project Manager > Billing & Payments > a bill: the payments.
  *
- * Verifying the reservation fee moves the project from Consultation to Booked
- * (the customer can then book the ocular visit). Work starts when the contract is
- * verified; verifying the final bill lets the project be completed.
+ *  - verify   a QR Ph payment the customer sent: needs a valid receipt (an image or a PDF);
+ *             the customer is emailed a payment confirmation
+ *  - reject   needs remarks; the customer is emailed them and can pay again
+ *  - record   a cash or cheque payment received in person, for the bill's full amount,
+ *             saved as verified (a cheque also needs its number and a photo of it)
+ *
+ * Bills are paid in full in one payment. A paid reservation fee books the project and
+ * confirms its event date; a verified final bill lets fabrication start once the contract
+ * is verified. Payments can still be recorded on a completed project, since completion
+ * and payment are tracked separately.
  */
 class PaymentController extends Controller
 {
-    /** Receipt files the Project Manager can verify (the customer's upload allows pdf, jpg, jpeg, png). */
+    /** Receipt files that can be verified (the customer's upload allows pdf, jpg, jpeg, png). */
     public const RECEIPT_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png', 'webp'];
 
     public function verify(Request $request, Project $project, Payment $payment, Contracts $contracts): RedirectResponse
@@ -42,10 +45,10 @@ class PaymentController extends Controller
         $data = $request->validate(['remarks' => ['nullable', 'string', 'max:255']]);
         $billing = self::billingOf($project, $payment);
 
-        // Acceptance criterion 2: a missing or invalid receipt cannot be verified.
+        // A missing or invalid receipt cannot be verified.
         if (! self::receiptIsValid($payment)) {
             throw ValidationException::withMessages([
-                'receipt' => 'This payment has no valid receipt (an image or a PDF), so it cannot be verified. Reject it and ask the customer to upload one.',
+                'receipt' => 'This payment has no valid receipt (an image or a PDF), so it cannot be verified. Reject it and ask the customer to send a new one.',
             ]);
         }
 
@@ -56,80 +59,6 @@ class PaymentController extends Controller
                 'remarks' => self::clean($data['remarks'] ?? null),
             ]);
 
-        self::settle($billing, $project);
-        });
-
-        if ($billing->billing_type === Billing::TYPE_FINAL_BILLING) {
-            $contracts->startFabricationIfReady($project);
-        }
-
-        // Use Case / Workflow: a payment confirmation after verifying (fix list, Nov 27).
-        self::sendConfirmation($project, $billing->fresh(), $payment->fresh());
-        return back();
-    }
-
-        /**
-     * Backlog #28: Record a cash or cheque payment the customer paid in person.
-     *   1. Amount, method, date and (for cheques) the cheque number are saved as verified,
-     *      and the bill is marked paid once it is covered.
-     *   2. Nothing is saved when a required detail is missing.
-     * billingId null = the reservation fee. The cheque number is kept in payment_reference.
-     */
-    public function record(Request $request, Project $project, Contracts $contracts): RedirectResponse
-    {
-        $data = $request->validate([
-            'billingId' => ['nullable', 'integer'],
-            'method' => ['required', 'in:Cash,Cheque'],
-            'amount' => ['required', 'numeric', 'gt:0', 'max:9999999999.99'],
-            'paidOn' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.Carbon::now(ConsultationScheduler::TIMEZONE)->toDateString()],
-            'chequeNo' => ['nullable', 'required_if:method,Cheque', 'string', 'max:100'],
-        ], [
-            'method.required' => 'Select the payment method.',
-            'amount.required' => 'Enter the amount received.',
-            'amount.gt' => 'Enter the amount received.',
-            'paidOn.required' => 'Enter the date the payment was received.',
-            'paidOn.before_or_equal' => 'The payment date cannot be in the future.',
-            'chequeNo.required_if' => 'Enter the cheque number.',
-        ]);
-
-        $project->loadMissing('status');
-        if (in_array($project->status->status_name, [ProjectStatus::CANCELLED, ProjectStatus::COMPLETED], true)) {
-            throw ValidationException::withMessages(['target' => 'This project is '.strtolower($project->status->status_name).'.']);
-        }
-
-        $billing = $data['billingId'] === null
-            ? $project->billings()->where('billing_type', Billing::TYPE_RESERVATION_FEE)->first()
-            : $project->billings()->whereKey($data['billingId'])->first();
-
-        if ($billing === null) {
-            throw ValidationException::withMessages(['target' => 'Select what the payment is for.']);
-        }
-
-        // My addition: no more than what is still owed.
-        $paid = (float) $billing->payments()->where('status', Payment::STATUS_VERIFIED)->sum('amount_paid');
-        $balance = round((float) $billing->amount - $paid, 2);
-        if ($balance <= 0) {
-            throw ValidationException::withMessages(['target' => 'This bill is already paid.']);
-        }
-        if (round((float) $data['amount'], 2) > $balance) {
-            throw ValidationException::withMessages(['amount' => 'The amount is more than the remaining balance (₱'.number_format($balance, 2).').']);
-        }
-
-        DB::transaction(function () use ($request, $project, $billing, $data) {
-            $now = Carbon::now(ConsultationScheduler::TIMEZONE);
-            $cheque = $data['method'] === 'Cheque';
-
-            $billing->payments()->create([
-                'amount_paid' => round((float) $data['amount'], 2),
-                'payment_reference' => $cheque ? trim((string) $data['chequeNo']) : 'Cash',
-                'payment_date' => $data['paidOn'],
-                'submitted_at' => $now,
-                'payment_method' => $cheque ? Payment::METHOD_CHEQUE : Payment::METHOD_CASH,
-                'status' => Payment::STATUS_VERIFIED,
-                'verified_at' => $now,
-                'recorded_by' => $request->user()->id,
-            ]);
-
             self::settle($billing, $project);
         });
 
@@ -137,14 +66,139 @@ class PaymentController extends Controller
             $contracts->startFabricationIfReady($project);
         }
 
-        // Acceptance criterion 1: "… and a payment confirmation is sent" (fix list, Nov 27).
-        self::sendConfirmation($project, $billing->fresh(), $billing->payments()->latest('payment_id')->first());
+        self::sendConfirmation($project, $billing->fresh(), $payment->fresh());
+
         return back();
     }
 
-        /**
-     * Emails the customer a payment confirmation (#28 cash / cheque, #27 verified GCash).
-     * After the reservation fee is fully paid it also prompts them to book the ocular visit (Workflow).
+    public function reject(Request $request, Project $project, Payment $payment): RedirectResponse
+    {
+        $data = $request->validate(
+            ['remarks' => ['required', 'string', 'max:255']],
+            ['remarks.required' => 'Remarks are required when rejecting a payment. Tell the customer what is wrong.'],
+        );
+
+        $billing = self::billingOf($project, $payment);
+
+        $payment->update([
+            'status' => Payment::STATUS_REJECTED,
+            'remarks' => self::clean($data['remarks']),
+        ]);
+
+        self::sendRejection($project, $billing, $payment->fresh());
+
+        return back();
+    }
+
+    /**
+     * A cash or cheque payment the customer paid in person, for the bill's full amount.
+     * The amount, method, date and (for cheques) the cheque number and photo are saved as
+     * verified. billingId null means the reservation fee.
+     */
+    public function record(Request $request, Project $project, Contracts $contracts): RedirectResponse
+    {
+        $photo = config('payments.receipt.max_mb', 5);
+        $data = $request->validate([
+            'billingId' => ['nullable', 'integer'],
+            'method' => ['required', 'in:Cash,Cheque'],
+            'paidOn' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.Carbon::now(ConsultationScheduler::TIMEZONE)->toDateString()],
+            'chequeNo' => ['nullable', 'required_if:method,Cheque', 'string', 'max:100'],
+            'chequePhoto' => [
+                'nullable', 'required_if:method,Cheque', 'file',
+                'mimes:'.implode(',', ProjectManagerBilling::CHEQUE_PHOTO_MIMES), 'max:'.((int) $photo * 1024),
+            ],
+        ], [
+            'method.required' => 'Select the payment method.',
+            'paidOn.required' => 'Enter the date the payment was received.',
+            'paidOn.before_or_equal' => 'The payment date cannot be in the future.',
+            'chequeNo.required_if' => 'Enter the cheque number.',
+            'chequePhoto.required_if' => 'Upload a photo of the cheque.',
+            'chequePhoto.mimes' => 'The cheque photo must be a JPG, PNG or PDF file.',
+            'chequePhoto.max' => 'The cheque photo must be '.$photo.' MB or smaller.',
+        ]);
+
+        $billing = $data['billingId'] === null
+            ? $project->billings()->where('billing_type', Billing::TYPE_RESERVATION_FEE)->first()
+            : $project->billings()->whereKey($data['billingId'])->first();
+
+        if ($billing === null) {
+            throw ValidationException::withMessages(['target' => 'Select the bill this payment is for.']);
+        }
+
+        if ($reason = ProjectManagerBilling::recordBlockedReason($billing)) {
+            throw ValidationException::withMessages(['target' => $reason]);
+        }
+
+        $cheque = $data['method'] === 'Cheque';
+        $file = $cheque ? $request->file('chequePhoto') : null;
+        $folder = sprintf('customers/%d/projects/%d/payments', $project->serviceRequest->customer_id, $project->project_id);
+        $stored = $file?->store($folder);
+
+        try {
+            DB::transaction(function () use ($request, $project, $billing, $data, $cheque, $file, $stored) {
+                $now = Carbon::now(ConsultationScheduler::TIMEZONE);
+
+                $billing->payments()->create([
+                    'amount_paid' => round((float) $billing->amount, 2), // always the full amount
+                    'payment_reference' => $cheque ? trim((string) $data['chequeNo']) : 'Cash',
+                    'payment_date' => $data['paidOn'],
+                    'receipt_file_name' => $file ? mb_substr($file->getClientOriginalName(), 0, 150) : null,
+                    'receipt_file_path' => $stored,
+                    'submitted_at' => $now,
+                    'payment_method' => $cheque ? Payment::METHOD_CHEQUE : Payment::METHOD_CASH,
+                    'status' => Payment::STATUS_VERIFIED,
+                    'verified_at' => $now,
+                    'recorded_by' => $request->user()->id,
+                ]);
+
+                self::settle($billing, $project->loadMissing('status'));
+            });
+        } catch (\Throwable $e) {
+            if ($stored) {
+                Storage::delete($stored); // nothing was saved, so remove the uploaded photo again
+            }
+
+            throw $e;
+        }
+
+        if ($billing->billing_type === Billing::TYPE_FINAL_BILLING) {
+            $contracts->startFabricationIfReady($project);
+        }
+
+        self::sendConfirmation($project, $billing->fresh(), $billing->payments()->latest('payment_id')->first());
+
+        return back();
+    }
+
+    /**
+     * After a payment is verified: the bill is paid once covered. A paid reservation fee
+     * books the project and confirms its event date, so the date is taken on the calendar.
+     */
+    public static function settle(Billing $billing, Project $project): void
+    {
+        $verified = (float) $billing->payments()->where('status', Payment::STATUS_VERIFIED)->sum('amount_paid');
+        if ($verified >= (float) $billing->amount) {
+            $billing->update(['status' => Billing::STATUS_PAID]);
+        }
+
+        if ($billing->billing_type !== Billing::TYPE_RESERVATION_FEE || $billing->fresh()->status !== Billing::STATUS_PAID) {
+            return;
+        }
+
+        $project->loadMissing('status');
+        if ($project->status->status_name === ProjectStatus::CONSULTATION) {
+            $project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::BOOKED)]);
+        }
+
+        $project->schedules()
+            ->where('schedule_type', ProjectSchedule::TYPE_EVENT)
+            ->where('schedule_status', ProjectSchedule::STATUS_TENTATIVE)
+            ->update(['schedule_status' => ProjectSchedule::STATUS_CONFIRMED]);
+    }
+
+    /**
+     * Emails the customer a payment confirmation (verified QR Ph, cash or cheque).
+     * After the reservation fee is paid it also prompts them to book the ocular visit.
      */
     public static function sendConfirmation(Project $project, Billing $billing, ?Payment $payment): void
     {
@@ -160,11 +214,10 @@ class PaymentController extends Controller
             Payment::METHOD_CHEQUE => 'Cheque no. '.$payment->payment_reference,
             default => 'QR Ph (ref. '.$payment->payment_reference.')',
         };
-        $bill = $billing->billing_type === Billing::TYPE_RESERVATION_FEE ? 'Reservation Fee' : ($billing->description ?: 'Project bill');
 
         $lines = ['We received and verified your payment. Thank you!'];
         if ($billing->billing_type === Billing::TYPE_RESERVATION_FEE && $balance <= 0) {
-            $lines[] = 'Your reservation is confirmed. Please log in and book your ocular visit.';
+            $lines[] = 'Your event date is confirmed. Please log in and book your ocular visit.';
         }
 
         ProjectNotices::toCustomer($project, new NoticeMail(
@@ -174,7 +227,7 @@ class PaymentController extends Controller
             lines: $lines,
             details: [
                 'Project' => (string) $project->project_code,
-                'Bill' => $bill,
+                'Bill' => self::billName($billing),
                 'Amount paid' => ProjectNotices::peso((float) $payment->amount_paid),
                 'Payment method' => $method,
                 'Payment date' => Carbon::parse($payment->payment_date)->format('M j, Y'),
@@ -182,39 +235,32 @@ class PaymentController extends Controller
             ],
         ));
     }
-    /** After a payment is verified: the bill is paid once covered; a paid reservation fee books the project. */
-    public static function settle(Billing $billing, Project $project): void
+
+    /** Emails the customer that their payment was not accepted, with the remarks, so they can pay again. */
+    public static function sendRejection(Project $project, Billing $billing, Payment $payment): void
     {
-        $verified = (float) $billing->payments()->where('status', Payment::STATUS_VERIFIED)->sum('amount_paid');
-        if ($verified >= (float) $billing->amount) {
-            $billing->update(['status' => Billing::STATUS_PAID]);
-        }
+        $project->loadMissing('serviceRequest.customer');
 
-        if ($billing->billing_type === Billing::TYPE_RESERVATION_FEE
-            && $billing->fresh()->status === Billing::STATUS_PAID
-            && $project->status->status_name === ProjectStatus::CONSULTATION) {
-            $project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::BOOKED)]);
-        }
-    }
-    public function reject(Request $request, Project $project, Payment $payment): RedirectResponse
-    {
-        // Acceptance criterion 3: no rejection without remarks.
-        $data = $request->validate(
-            ['remarks' => ['required', 'string', 'max:255']],
-            ['remarks.required' => 'Remarks are required when rejecting a payment. Tell the customer what is wrong.'],
-        );
-
-        self::billingOf($project, $payment);
-
-        $payment->update([
-            'status' => Payment::STATUS_REJECTED,
-            'remarks' => self::clean($data['remarks']),
-        ]);
-
-        return back();
+        ProjectNotices::toCustomer($project, new NoticeMail(
+            subjectLine: "Your payment was not accepted · {$project->project_code}",
+            heading: 'Your payment was not accepted',
+            greeting: 'Hi '.($project->serviceRequest?->customer?->full_name ?? 'there').',',
+            lines: [
+                'We checked the payment you sent and could not accept it. Please see the remarks below.',
+                'Please log in and send a new payment for this bill by its due date.',
+            ],
+            details: [
+                'Project' => (string) $project->project_code,
+                'Bill' => self::billName($billing),
+                'Amount' => ProjectNotices::peso((float) $payment->amount_paid),
+                'Reference no.' => (string) $payment->payment_reference,
+                'Remarks' => (string) $payment->remarks,
+                'Due date' => $billing->due_date->format('M j, Y'),
+            ],
+        ));
     }
 
-    /** Opens the customer's receipt (add ?download=1 to download it). */
+    /** Opens a payment's receipt or cheque photo (add ?download=1 to download it). */
     public function receipt(Request $request, Payment $payment): StreamedResponse
     {
         abort_unless($payment->receipt_file_path && Storage::exists($payment->receipt_file_path), 404);
@@ -222,6 +268,16 @@ class PaymentController extends Controller
         return $request->boolean('download')
             ? Storage::download($payment->receipt_file_path, $payment->receipt_file_name)
             : Storage::response($payment->receipt_file_path, $payment->receipt_file_name);
+    }
+
+    /** "Reservation fee", "Final bill", or the additional charge's details. */
+    private static function billName(Billing $billing): string
+    {
+        return match ($billing->billing_type) {
+            Billing::TYPE_RESERVATION_FEE => 'Reservation Fee',
+            Billing::TYPE_FINAL_BILLING => 'Final bill',
+            default => AdditionalChargeController::split($billing->description)[0] ?? 'Additional charge',
+        };
     }
 
     /** The payment's bill, after checking it belongs to this project and still waits for a decision. */
@@ -236,8 +292,8 @@ class PaymentController extends Controller
         }
 
         $project->loadMissing('status');
-        if (in_array($project->status->status_name, [ProjectStatus::CANCELLED, ProjectStatus::COMPLETED], true)) {
-            throw ValidationException::withMessages(['remarks' => 'This project is '.strtolower($project->status->status_name).'.']);
+        if ($project->status->status_name === ProjectStatus::CANCELLED) {
+            throw ValidationException::withMessages(['remarks' => 'This project was cancelled.']);
         }
 
         return $billing;

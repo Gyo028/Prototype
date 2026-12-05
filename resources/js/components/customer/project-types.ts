@@ -31,6 +31,8 @@ export type ProjectListItem = {
     requestDate: string;
     status: ProjectStatusInfo | null;
     nextAction: NextAction | null;
+    /** Completed projects only: the balance of the issued bills still unpaid, or null when fully paid. */
+    unpaid?: number | null;
 };
 
 /** The "What to do now" line. actionNeeded = the customer has something to do. */
@@ -100,6 +102,8 @@ export type ConsultationInfo = {
     /** Filled in by "Use GR3AT A's office" on the meeting place field. */
     officeAddress: string;
     placeMax: number;
+    /** The consultation notes file the Project Manager attached once it was held. */
+    notesFile?: { name: string; url: string; viewable: boolean } | null;
 };
 
 /** Booking rules for an appointment (AppointmentScheduler::rules on the server). */
@@ -375,7 +379,17 @@ export type RequestDetail = {
     services: { name: string; category: string | null; quantity: number; unit: string | null; unitPrice: number; subtotal: number }[];
     servicesTotal: number;
     files: { id: number; name: string; isImage: boolean; url: string }[];
+    /** Event details changed at the consultation: requested → agreed (null when none changed). */
+    changes?: Partial<Record<'date' | 'time' | 'venue' | 'guests' | 'budget', { from: string; to: string }>> | null;
 };
+
+/** "Requested: 80" for a detail the Project Manager changed at the consultation, or null. */
+export function requestedNote(r: Pick<RequestDetail, 'changes'>, ...keys: ('date' | 'time' | 'venue' | 'guests' | 'budget')[]): string | null {
+    const changed = keys.filter((k) => r.changes?.[k]);
+    if (changed.length === 0) return null;
+    const names = { date: 'date', time: 'time', venue: 'venue', guests: 'guests', budget: 'budget' };
+    return `Requested: ${changed.map((k) => (keys.length > 1 ? `${names[k]} ${r.changes![k]!.from}` : r.changes![k]!.from)).join(' · ')}`;
+}
 
 /** The preliminary layout saved with a standard request (null for custom projects and older requests). */
 export type RequestLayout = {

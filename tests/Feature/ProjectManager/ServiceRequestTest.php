@@ -317,7 +317,7 @@ test('the calendar shows the event dates of approved projects and hides cancelle
         ->assertInertia(fn (Assert $page) => $page->has('events', 0));
 });
 
-/* ---------- Dashboard and Billing and Payments on real data (Nov 28) ---------- */
+/* ---------- Dashboard and Billing & Payments ---------- */
 
 test('the dashboard shows the real projects and service requests', function () {
     pmRequest($this->customer);
@@ -331,11 +331,12 @@ test('the dashboard shows the real projects and service requests', function () {
             ->where('requests.0.status', 'Pending'));
 });
 
-test('the billing and payments page lists the real projects', function () {
+test('the billing and payments page lists only projects that have bills', function () {
     $approved = pmRequest($this->customer);
     $this->actingAs($this->pm)->patch(route('project-manager.service-requests.approve', $approved), ['remarks' => '']);
 
+    // Approved, but no reservation fee yet (that comes after the consultation).
     $this->actingAs($this->pm)->get(route('project-manager.billing-payments'))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('project-manager/billing-payments')
-            ->has('projects', 1));
+            ->has('projects', 0));
 });

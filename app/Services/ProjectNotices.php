@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Http\Controllers\Customer\RequestController as CustomerRequestController;
 use App\Mail\NoticeMail;
 use App\Models\Billing;
 use App\Models\ProjectSchedule;
@@ -11,7 +12,7 @@ use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
- * Sends the Project Manager side's email notices (fix list, Nov 27).
+ * Sends the Project Manager side's email notices.
  * A notice is sent AFTER the action is saved, and a failed email never undoes the action:
  * it is logged in storage/logs/laravel.log instead (Claude's addition — the work order email,
  * #33, is different: there the email IS the action, so it must succeed first).
@@ -48,7 +49,7 @@ class ProjectNotices
     {
         return '₱'.number_format($amount, 2);
     }
-    /* ---------- Workflow notices (fix list, Nov 27) ---------- */
+    /* ---------- Workflow notices ---------- */
 
     /** #16: the consultation outcome was recorded; when proceeding, the reservation bill was issued. */
     public static function consultationRecorded(Project $project): void
@@ -61,6 +62,13 @@ class ProjectNotices
             Project::DECISION_HOLD => 'On hold',
             default => 'Do not proceed',
         }];
+
+        // Event details agreed differently from the request, as "Guests: 80 → 90".
+        $changes = CustomerRequestController::changesAtConsultation($project->serviceRequest) ?? [];
+        $labels = ['date' => 'Event date', 'time' => 'Event time', 'venue' => 'Venue', 'guests' => 'Guests', 'budget' => 'Budget'];
+        foreach ($changes as $key => $change) {
+            $details[($labels[$key] ?? ucfirst($key)).' (updated)'] = $change['from'].' → '.$change['to'];
+        }
 
         $fee = $project->billings()->where('billing_type', Billing::TYPE_RESERVATION_FEE)->latest('billing_id')->first();
         if ($decision === Project::DECISION_PROCEED && $fee) {
@@ -78,7 +86,7 @@ class ProjectNotices
         ));
     }
 
-    /** #18: the signed contract was verified (execution starts) or rejected (resubmit with the remarks). */
+    /** The signed contract was verified (execution starts) or rejected (resubmit with the remarks). */
     public static function contractReviewed(Project $project, bool $verified, ?string $remarks = null): void
     {
         $project->loadMissing('serviceRequest.customer');
@@ -117,7 +125,7 @@ class ProjectNotices
         ));
     }
 
-    /** #24: the Project Manager returned the design proposal for revision (a new revision cycle). */
+    /** The Project Manager returned the design proposal for revision (a new revision cycle). */
     public static function revisionRequested(Project $project, string $remarks, string $by = 'The Project Manager'): void
     {
         $project->loadMissing('designSpecialist.user');
@@ -132,7 +140,7 @@ class ProjectNotices
         ));
     }
 
-        /* ---------- backlog #35 (Nov 28) ---------- */
+    /* ---------- Project status ---------- */
 
     /** Workflow: the customer is told when fabrication is done, and when installation is done (the project is completed). */
     public static function phaseDone(Project $project, string $phase): void
@@ -151,7 +159,7 @@ class ProjectNotices
         ));
     }
 
-    /** Acceptance criterion 2: the cancellation notice to both Heads; Use Case: the customer is notified too. */
+    /** The cancellation notice to both Heads; the customer is notified too. */
     public static function projectCancelled(Project $project, string $remarks): void
     {
         $project->loadMissing(['serviceRequest.customer', 'schedules.assignedEmployee']);
@@ -204,7 +212,7 @@ class ProjectNotices
         ));
     }
 
-        /** Capstone Scope #11 + leader (Nov 30): the Head is reminded 2 days before the target completion date. */
+    /** The Head is reminded 2 days before the target completion date. */
     public static function deadlineReminder(ProjectSchedule $schedule): bool
     {
         $head = $schedule->assignedEmployee;
@@ -222,6 +230,100 @@ class ProjectNotices
                 'Start date' => $schedule->start_datetime->format('M j, Y'),
                 'Target date' => $schedule->end_datetime->format('M j, Y'),
             ],
+        ));
+    }
+
+    /* ---------- Ocular visit ---------- */
+
+    /** "Friday, December 18, 2026 · 9:00 AM – 11:00 AM" */
+    private static function visitTime(ProjectSchedule $visit): string
+    {
+        return $visit->start_datetime->format('l, F j, Y · g:i A').' – '.$visit->end_datetime->format('g:i A');
+    }
+
+    private static function hi(Project $project): string
+    {
+        return 'Hi '.($project->serviceRequest?->customer?->full_name ?? 'there').',';
+    }
+
+    /** Both site access documents were confirmed, so the visit is confirmed. */
+    public static function ocularVisitConfirmed(Project $project, ProjectSchedule $visit): void
+    {
+        $project->loadMissing('serviceRequest.customer');
+
+        self::toCustomer($project, new NoticeMail(
+            subjectLine: "Your ocular visit is confirmed · {$project->project_code}",
+            heading: 'Your ocular visit is confirmed',
+            greeting: self::hi($project),
+            lines: ['We checked your authorization letter and venue permit, and your ocular visit is now confirmed.'],
+            details: ['Project' => (string) $project->project_code, 'When' => self::visitTime($visit), 'Venue' => (string) $project->serviceRequest?->venue],
+        ));
+    }
+
+    /** One or both site access documents need to be uploaded again. @param list<string> $labels */
+    public static function documentsReuploadRequested(Project $project, array $labels, string $reason): void
+    {
+        $project->loadMissing('serviceRequest.customer');
+
+        self::toCustomer($project, new NoticeMail(
+            subjectLine: "Please upload your site access documents again · {$project->project_code}",
+            heading: 'Please upload a new file',
+            greeting: self::hi($project),
+            lines: [
+                'We could not accept a site access document for your ocular visit. Please log in and upload a new file.',
+                'Your visit stays pending until the new file is checked.',
+            ],
+            details: ['Project' => (string) $project->project_code, 'Upload again' => implode(' and ', $labels), 'Reason' => $reason],
+        ));
+    }
+
+    /** The Project Manager moved the ocular visit. */
+    public static function ocularVisitRescheduled(Project $project, ProjectSchedule $old, ProjectSchedule $new, string $reason): void
+    {
+        $project->loadMissing('serviceRequest.customer');
+
+        self::toCustomer($project, new NoticeMail(
+            subjectLine: "Your ocular visit was moved · {$project->project_code}",
+            heading: 'Your ocular visit was moved',
+            greeting: self::hi($project),
+            lines: ['Our Project Manager moved your ocular visit to a new date and time.'],
+            details: [
+                'Project' => (string) $project->project_code,
+                'New date' => self::visitTime($new),
+                'Was' => self::visitTime($old),
+                'Reason' => $reason,
+            ],
+        ));
+    }
+
+    /** The visit did not take place: the booking was closed and the customer books again. */
+    public static function ocularVisitNotHeld(Project $project, ProjectSchedule $visit, string $remarks): void
+    {
+        $project->loadMissing('serviceRequest.customer');
+
+        self::toCustomer($project, new NoticeMail(
+            subjectLine: "Please book a new ocular visit · {$project->project_code}",
+            heading: 'Please book a new ocular visit',
+            greeting: self::hi($project),
+            lines: ['Your ocular visit did not take place, so we closed the booking. Please log in and book a new date.'],
+            details: ['Project' => (string) $project->project_code, 'Booked for' => self::visitTime($visit), 'Note' => $remarks],
+        ));
+    }
+
+    /** The site assessment was recorded; the report is on the customer's project page. */
+    public static function siteAssessmentRecorded(Project $project, ProjectSchedule $visit): void
+    {
+        $project->loadMissing('serviceRequest.customer');
+
+        self::toCustomer($project, new NoticeMail(
+            subjectLine: "Your ocular visit is done · {$project->project_code}",
+            heading: 'Your ocular visit is done',
+            greeting: self::hi($project),
+            lines: [
+                'Thank you for having us. The site assessment from your ocular visit is now on your project page.',
+                'Next, our Design Specialist prepares your design proposal.',
+            ],
+            details: ['Project' => (string) $project->project_code, 'Visited' => self::visitTime($visit)],
         ));
     }
 }

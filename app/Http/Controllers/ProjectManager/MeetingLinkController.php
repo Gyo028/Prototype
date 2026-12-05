@@ -13,13 +13,11 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * Adviser revision G3 (Nov 27): the online meeting link of an online consultation.
- * When the customer booked an online consultation, the Project Manager pastes the meeting
- * link (e.g. Google Meet) and sends it. The rest of the consultation step is unchanged.
- *
- * Decided with the user (Nov 27): the link is saved on the booking
- * (project_schedules.meeting_link) and emailed to the customer; it is not required before
- * recording the outcome, and it can be sent again or changed.
+ * The meeting link of an online consultation. When the customer books an online
+ * consultation, the Project Manager pastes the meeting link (e.g. Google Meet) and sends it.
+ * The link is saved on the booking (project_schedules.meeting_link) and emailed to the
+ * customer; it is not required before recording the outcome, and it can be changed and
+ * sent again.
  */
 class MeetingLinkController extends Controller
 {
@@ -82,7 +80,7 @@ class MeetingLinkController extends Controller
     {
         return [
             'mode' => $booking->meeting_mode === ProjectSchedule::MODE_ONLINE ? 'Online' : 'Face to face',
-            'place' => $booking->meeting_place ?: null, // the groupmate's column (face to face only)
+            'place' => $booking->meeting_place ?: null, // face to face only
             'link' => $booking->meeting_link ?: null,
         ];
     }

@@ -9,14 +9,14 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 /*
- * Plan Project, Slice 3: appointment_outcomes and appointment_outcome_files,
- * site_access_documents, and the sample data seeded until the Project Manager
- * side records and reviews them.
+ * appointment_outcomes and appointment_outcome_files, site_access_documents,
+ * and the sample data seeded for them.
  */
 
 test('the outcome tables have the agreed columns', function () {
     expect(Schema::getColumnListing('appointment_outcomes'))->toEqualCanonicalizing([
-        'outcome_id', 'schedule_id', 'notes', 'recorded_by', 'recorded_at', 'created_at', 'updated_at',
+        // request_changes: the event details changed at a consultation (requested → agreed).
+        'outcome_id', 'schedule_id', 'notes', 'request_changes', 'recorded_by', 'recorded_at', 'created_at', 'updated_at',
     ]);
     expect(Schema::getColumnListing('appointment_outcome_files'))->toEqualCanonicalizing([
         'outcome_file_id', 'outcome_id', 'file_type', 'file_name', 'file_path', 'uploaded_at',

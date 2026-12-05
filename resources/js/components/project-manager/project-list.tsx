@@ -1,7 +1,7 @@
 import { FolderOpen } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ListCard, ListEmpty, ListPager, ListTable, ListToolbar, pageSlice } from '@/components/customer/list-parts';
+import { ListCard, ListEmpty, ListPager, ListTable, ListToolbar, UnpaidLine, pageSlice } from '@/components/customer/list-parts';
 import { formatDay } from '@/components/customer/project-types';
 import { PageHeader, Panel, Pill, cx } from '@/components/dashboard/ui';
 import { projectStatusTone } from '@/components/project-manager/project-status';
@@ -37,6 +37,8 @@ export type ProjectRow = {
     next: string | null;
     /** True when the next step is the Project Manager's. */
     attention: boolean;
+    /** Completed projects only: the unpaid balance of the issued bills, or null when fully paid. */
+    unpaid: number | null;
 };
 
 type Filter = 'all' | 'attention' | ProjectStatus;
@@ -124,9 +126,12 @@ export default function ProjectList({ projects }: { projects: ProjectRow[] }) {
                             {
                                 header: 'Status',
                                 cell: (p) => (
-                                    <Pill tone={projectStatusTone[p.status] ?? 'gray'} className="whitespace-nowrap">
-                                        {p.status}
-                                    </Pill>
+                                    <>
+                                        <Pill tone={projectStatusTone[p.status] ?? 'gray'} className="whitespace-nowrap">
+                                            {p.status}
+                                        </Pill>
+                                        <UnpaidLine amount={p.unpaid} />
+                                    </>
                                 ),
                             },
                         ]}
@@ -134,9 +139,12 @@ export default function ProjectList({ projects }: { projects: ProjectRow[] }) {
                             <ListCard
                                 top={<Code code={p.code} attention={p.attention} small />}
                                 tag={
-                                    <Pill tone={projectStatusTone[p.status] ?? 'gray'} className="whitespace-nowrap">
-                                        {p.status}
-                                    </Pill>
+                                    <span className="flex flex-col items-end">
+                                        <Pill tone={projectStatusTone[p.status] ?? 'gray'} className="whitespace-nowrap">
+                                            {p.status}
+                                        </Pill>
+                                        <UnpaidLine amount={p.unpaid} />
+                                    </span>
                                 }
                                 title={p.title}
                                 bottom={

@@ -29,6 +29,7 @@ use App\Services\SiteAccessDocuments;
 use App\Support\PublicWebsite;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 use Inertia\Support\Header;
@@ -86,22 +87,7 @@ class ProjectController extends Controller
 
         return Inertia::render('customer/projects', [
             'profileMissing' => $customer === null,
-            'items' => fn () => $requests->map(fn (ServiceRequest $r) => [
-                'requestId' => $r->service_request_id,
-                'requestCode' => self::requestCode($r),
-                'projectId' => $r->project?->project_id,
-                'projectCode' => $r->project ? self::projectCode($r->project) : null,
-                'title' => self::titleOf($r),
-                'requestType' => $r->request_type,
-                'startDate' => $r->start_date->toDateString(),
-                'endDate' => $r->end_date->toDateString(),
-                'startTime' => $r->event_start_time ? substr($r->event_start_time, 0, 5) : null,
-                'endTime' => $r->event_end_time ? substr($r->event_end_time, 0, 5) : null,
-                'venue' => $r->venue,
-                'requestStatus' => $r->request_status,
-                'requestDate' => $r->request_date->toDateString(),
-                'status' => $r->project ? self::statusOf($r->project) : null,
-            ])->values(),
+            'items' => fn () => $this->listItems($requests),
             // { requestId: nextAction } for the "Action needed" filter.
             'nextActions' => Inertia::defer(function () use ($requests) {
                 $this->progress->preload(new EloquentCollection($requests->pluck('project')->filter()->values()->all()));
@@ -111,6 +97,57 @@ class ProjectController extends Controller
                     ->all();
             }, 'list'),
         ]);
+    }
+
+    /**
+     * The rows of My Projects.
+     *
+     * @param  Collection<int, ServiceRequest>  $requests
+     */
+    private function listItems(Collection $requests): Collection
+    {
+        $unpaid = self::unpaidOfCompleted($requests);
+
+        return $requests->map(fn (ServiceRequest $r) => [
+            'requestId' => $r->service_request_id,
+            'requestCode' => self::requestCode($r),
+            'projectId' => $r->project?->project_id,
+            'projectCode' => $r->project ? self::projectCode($r->project) : null,
+            'title' => self::titleOf($r),
+            'requestType' => $r->request_type,
+            'startDate' => $r->start_date->toDateString(),
+            'endDate' => $r->end_date->toDateString(),
+            'startTime' => $r->event_start_time ? substr($r->event_start_time, 0, 5) : null,
+            'endTime' => $r->event_end_time ? substr($r->event_end_time, 0, 5) : null,
+            'venue' => $r->venue,
+            'requestStatus' => $r->request_status,
+            'requestDate' => $r->request_date->toDateString(),
+            'status' => $r->project ? self::statusOf($r->project) : null,
+            // The event is done but a bill is still unpaid: shown under the status.
+            'unpaid' => $r->project ? ($unpaid[$r->project->project_id] ?? null) : null,
+        ])->values();
+    }
+
+    /**
+     * What each completed project still owes on its unpaid bills, by project id. One query,
+     * and none when no project is completed.
+     *
+     * @param  Collection<int, ServiceRequest>  $requests
+     * @return array<int, float>
+     */
+    private static function unpaidOfCompleted(Collection $requests): array
+    {
+        $ids = $requests->pluck('project')->filter(fn (?Project $p) => $p?->status?->status_name === ProjectStatus::COMPLETED)->pluck('project_id');
+
+        return $ids->isEmpty() ? [] : Billing::query()
+            ->whereIn('project_id', $ids)
+            ->whereIn('status', [Billing::STATUS_ISSUED, Billing::STATUS_OVERDUE])
+            ->whereDoesntHave('payments', fn ($q) => $q->where('status', Payment::STATUS_VERIFIED))
+            ->groupBy('project_id')
+            ->selectRaw('project_id, SUM(amount) as owed')
+            ->pluck('owed', 'project_id')
+            ->map(fn ($owed) => round((float) $owed, 2))
+            ->all();
     }
 
     public function show(Request $request, Project $project): Response
@@ -286,6 +323,11 @@ class ProjectController extends Controller
         $current = $this->scheduler->current($project);
         $history = $this->history($project, ProjectSchedule::TYPE_CONSULTATION, $current);
 
+        // The consultation notes file the Project Manager attached to the held consultation.
+        $held = $history->firstWhere('schedule_status', ProjectSchedule::STATUS_COMPLETED);
+        $held?->load('outcome.files');
+        $notesFile = $held?->outcome?->files->firstWhere('file_type', AppointmentOutcomeFile::TYPE_ATTACHMENT);
+
         $bookingBlocked = $this->scheduler->bookingBlockedReason($project);
         $changeBlocked = $current ? $this->scheduler->changeBlockedReason($project, $current) : null;
         $needsSlots = $bookingBlocked === null || ($current !== null && $changeBlocked === null);
@@ -301,6 +343,11 @@ class ProjectController extends Controller
                 // Filled in by "Use GR3AT A's office" on the meeting place field.
                 'officeAddress' => "GR3AT A's office, ".app(PublicWebsite::class)->contact()['address'],
                 'placeMax' => ConsultationRequest::PLACE_MAX,
+                'notesFile' => $notesFile ? [
+                    'name' => $notesFile->file_name,
+                    'url' => "/customer/projects/{$project->project_id}/site-assessment/files/{$notesFile->outcome_file_id}",
+                    'viewable' => $notesFile->isViewable(),
+                ] : null,
             ],
             'availableSlots' => $needsSlots ? $this->scheduler->availableSlots($project) : (object) [],
             'rules' => $this->scheduler->rules($project) + ['reasonMax' => ConsultationRequest::REASON_MAX],

@@ -2,7 +2,7 @@ import { Download, Eye, FileText, Image as ImageIcon, Info, MapPin, MessagesSqua
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import PhotoViewer from '@/components/customer/photo-viewer';
-import { budgetLabel, formatDate, formatTime, formatWhen } from '@/components/customer/project-types';
+import { budgetLabel, formatDate, formatTime, formatWhen, requestedNote } from '@/components/customer/project-types';
 import { Block, Description, LayoutAndQuotation, Pairs, RequestFiles } from '@/components/customer/request-details';
 import { Pill } from '@/components/dashboard/ui';
 import type { PillTone } from '@/components/dashboard/ui';
@@ -52,14 +52,14 @@ export function RequestDetailsPanel({ data }: { data: RequestDetailsData }) {
     const r = data.request;
     const custom = r.requestType === 'custom';
 
-    const rows: [string, string][] = [
-        [custom ? 'Project' : 'Event type', custom ? (r.projectTitle ?? r.title) : (r.eventType ?? '—')],
-        [custom ? 'Dates' : 'Date and time', formatWhen(r)],
-        ['Venue', r.venue],
-        ...(r.guests ? ([['Guests', String(r.guests)]] as [string, string][]) : []),
-        ['Budget', budgetLabel(r.budgetMin, r.budgetMax)],
+    const rows: [string, string, string | null][] = [
+        [custom ? 'Project' : 'Event type', custom ? (r.projectTitle ?? r.title) : (r.eventType ?? '—'), null],
+        [custom ? 'Dates' : 'Date and time', formatWhen(r), custom ? requestedNote(r, 'date') : requestedNote(r, 'date', 'time')],
+        ['Venue', r.venue, requestedNote(r, 'venue')],
+        ...(r.guests ? ([['Guests', String(r.guests), requestedNote(r, 'guests')]] as [string, string, string | null][]) : []),
+        ['Budget', budgetLabel(r.budgetMin, r.budgetMax), requestedNote(r, 'budget')],
         ...(!custom
-            ? ([['Services', r.services.length ? r.services.map((s) => s.name).join(', ') : 'None']] as [string, string][])
+            ? ([['Services', r.services.length ? r.services.map((s) => s.name).join(', ') : 'None', null]] as [string, string, string | null][])
             : []),
     ];
 
@@ -134,8 +134,13 @@ export function ConsultationPanel({ data }: { data: ConsultationData }) {
                     <Notes text={data.summary} />
                 </Block>
                 {data.additionalNotes && (
-                    <Block title="Additional notes">
+                    <Block title="Special requests or changes">
                         <Notes text={data.additionalNotes} />
+                    </Block>
+                )}
+                {data.notesFile && (
+                    <Block title="Consultation notes file">
+                        <FileLine file={data.notesFile} />
                     </Block>
                 )}
                 <Pairs

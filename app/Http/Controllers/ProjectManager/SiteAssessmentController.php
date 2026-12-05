@@ -10,26 +10,29 @@ use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Services\ConsultationScheduler;
 use App\Services\OcularVisitScheduler;
+use App\Services\ProjectNotices;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Backlog #20: Record site assessment details.
- * After the ocular visit, the Project Manager uploads the site assessment report
- * (PDF or DOCX) and venue photos, so the designer has complete information.
- *   1. The report and photos are saved and attached to the project.
- *   2. Nothing is saved without a report.
+ * Project Manager > Projects > Ocular Visit: recording the outcome, from the visit's start time.
  *
- * Saved in appointment_outcomes (+ appointment_outcome_files) on the ocular visit,
- * like the group's SiteAssessmentSeeder. Saving marks the visit as held (completed).
- * The assessment date is the visit's date (decided with the user: there is no separate column).
- * The project stays in Site Assessment until a Design Specialist is assigned (backlog #21).
+ *  - Held: the site assessment report (PDF or DOCX, required), up to 20 venue photos
+ *    (5 MB each) and notes for the designer. Saving marks the visit as held and emails
+ *    the customer the first time. The assessment can be updated while the project is in
+ *    Site Assessment (until a Design Specialist is assigned).
+ *  - Not held (the customer didn't attend, asked to move it, or the venue didn't allow
+ *    access): the booking is closed with a note and the customer books a new visit.
+ *
+ * Saved in appointment_outcomes and appointment_outcome_files on the ocular visit.
  */
 class SiteAssessmentController extends Controller
 {
@@ -41,17 +44,31 @@ class SiteAssessmentController extends Controller
 
     public const PHOTO_MAX_MB = 5;
 
-    /** My addition: a limit, so one save cannot upload hundreds of files. */
+    /** At most this many venue photos per assessment. */
     public const MAX_PHOTOS = 20;
+
+    /** Why the visit did not happen, as saved in the closed booking's remarks. */
+    public const NOT_HELD_REASONS = [
+        'Customer did not attend' => 'Customer did not attend',
+        'Rescheduled' => 'Customer asked to move it',
+        'No access' => 'Venue did not allow access',
+    ];
 
     public function store(Request $request, Project $project, OcularVisitScheduler $visits): RedirectResponse
     {
-        $visit = self::visitToRecord($project, $visits);
+        // A visit still waiting for its documents can be closed as not held, not recorded as held.
+        $visit = self::visitToRecord($project, $visits, allowPending: $request->input('held') === 'no');
         $outcome = $visit->outcome;
+
+        if ($request->input('held') === 'no') {
+            return $this->notHeld($request, $project, $visit);
+        }
+
+        $first = $outcome === null;
 
         $data = $request->validate([
             'findings' => ['nullable', 'string', 'max:2000'],
-            // Acceptance criterion 2: a report is required (the first time; later it can be kept).
+            // A report is required the first time; later the saved one can be kept.
             'report' => [$outcome ? 'nullable' : 'required', 'file', 'mimes:'.implode(',', self::REPORT_MIMES), 'max:'.(self::REPORT_MAX_MB * 1024)],
             'keepPhotoIds' => ['nullable', 'array'],
             'keepPhotoIds.*' => ['integer'],
@@ -115,9 +132,42 @@ class SiteAssessmentController extends Controller
 
         Storage::delete($removed->pluck('file_path')->all());
 
+        if ($first) {
+            ProjectNotices::siteAssessmentRecorded($project, $visit->refresh());
+        }
+
         return back();
     }
-        /** Opens a site assessment file (add ?download=1 to download it). */
+
+    /** The visit did not happen: close the booking with a note so the customer books again. */
+    private function notHeld(Request $request, Project $project, ProjectSchedule $visit): RedirectResponse
+    {
+        if ($visit->schedule_status === ProjectSchedule::STATUS_COMPLETED) {
+            throw ValidationException::withMessages(['visit' => 'This visit was already recorded as held.']);
+        }
+
+        $data = $request->validate([
+            'reason' => ['required', Rule::in(array_keys(self::NOT_HELD_REASONS))],
+            'note' => ['required', 'string', 'max:200'],
+        ], [
+            'reason.required' => 'Select what happened.',
+            'note.required' => 'Write a short note for the record.',
+        ]);
+
+        $remarks = Str::limit(self::NOT_HELD_REASONS[$data['reason']].': '.trim($data['note']), 255, '');
+
+        $visit->update([
+            'schedule_status' => ProjectSchedule::STATUS_CANCELLED,
+            'remarks' => $remarks,
+            'changed_by' => $request->user()->id,
+        ]);
+
+        ProjectNotices::ocularVisitNotHeld($project, $visit, $remarks);
+
+        return back();
+    }
+
+    /** Opens a site assessment file (add ?download=1 to download it). */
     public function file(Request $request, Project $project, AppointmentOutcomeFile $file): StreamedResponse
     {
         $file->loadMissing('outcome.schedule');
@@ -130,7 +180,7 @@ class SiteAssessmentController extends Controller
     }
 
     /** The ocular visit whose assessment can be recorded now, or a message why not. */
-    private static function visitToRecord(Project $project, OcularVisitScheduler $visits): ProjectSchedule
+    private static function visitToRecord(Project $project, OcularVisitScheduler $visits, bool $allowPending = false): ProjectSchedule
     {
         $project->loadMissing('status', 'serviceRequest');
         $fail = fn (string $message) => throw ValidationException::withMessages(['visit' => $message]);
@@ -151,7 +201,7 @@ class SiteAssessmentController extends Controller
             $fail('The customer has not booked the ocular visit yet.');
         }
 
-        if ($visit->schedule_status === ProjectSchedule::STATUS_PENDING) {
+        if ($visit->schedule_status === ProjectSchedule::STATUS_PENDING && ! $allowPending) {
             $fail('The ocular visit is waiting for the site access documents to be approved.');
         }
 

@@ -1,20 +1,20 @@
 /*
- * Payments: types and helpers (backlog #27).
+ * Payments: types and helpers.
  *
- * The customer pays a billing and uploads proof of payment. The Project Manager verifies or
- * rejects it inside the project wizard ("Manage Payments" use case):
- *   - Step 2 · Reservation Fee: the reservation fee billed after the consultation
- *   - Step 7 · Payments:        the down payment, final payment and additional charges
+ * The customer pays a bill and uploads proof of payment; the Project Manager verifies or
+ * rejects it, or records a cash or cheque payment, on the bill's page in Billing & Payments.
+ * Bills: the reservation fee (after the consultation), the final bill (with the contract)
+ * and additional charges.
  *
  * A project keeps its own `payments` (what the customer submitted) and `billings`
  * (what the system issued after the contract). Both live on the Project type in projects.ts.
  */
 
-export type PaymentType = 'Reservation Fee' | 'Final Bill' | 'Down Payment' | 'Final Payment' | 'Additional Charge';
+export type PaymentType = 'Reservation Fee' | 'Final Bill' | 'Additional Charge';
 export type BillingType = Exclude<PaymentType, 'Reservation Fee'>;
 export type PaymentMethod = 'QR Ph' | 'GCash' | 'Maya' | 'Bank Transfer' | 'Cash' | 'Cheque';
 
-/** Paid in person: recorded by the Project Manager and saved as verified right away (backlog #28). */
+/** Paid in person: recorded by the Project Manager and saved as verified right away. */
 export const RECORDED_METHODS = ['Cash', 'Cheque'] as const;
 export type RecordedMethod = (typeof RECORDED_METHODS)[number];
 export type PaymentStatus = 'For Verification' | 'Verified' | 'Rejected';
@@ -36,7 +36,7 @@ export type Billing = {
     type: BillingType;
     amount: number; // pesos
     issuedAt: string; // ISO date-time
-    description?: string | null; // additional charges only: what the charge is for (backlog #29)
+    description?: string | null; // additional charges only: what the charge is for
     reason?: string | null; // additional charges only: why it is outside the approved quotation
     recordedBy?: string | null; // additional charges only: the Project Manager who recorded it
 };
@@ -111,7 +111,7 @@ export const samplePayment = (p: PaymentInput): Payment => ({
 
 export const verified = (reviewedAt: string): Payment['review'] => ({ remarks: null, reviewedBy: 'Project Manager', reviewedAt });
 
-/* ---------- billing disputes (backlog #31) ---------- */
+/* ---------- billing disputes ---------- */
 
 /**
  * Submitted = the customer raised the dispute, not reviewed yet
@@ -133,7 +133,7 @@ export type BillingDispute = {
     id: number;
     code: string; // e.g. "DSP-0001"
     billingId: number; // the bill being disputed
-    billingType?: string; // backend only: "Reservation Fee", "Down Payment", "Final Payment" or "Additional Charge"
+    billingType?: string; // backend only: "Reservation Fee", "Final Bill" or "Additional Charge"
     currentAmount?: number; // backend only: the bill's amount now
     reason: string; // the customer's explanation
     submittedAt: string; // ISO date-time

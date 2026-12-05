@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\Role;
+use App\Models\Billing;
 use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
@@ -198,4 +199,34 @@ test('finished steps keep their details: a summary line and label/value rows', f
         ->toMatchArray(['Status' => 'In progress']);
     expect($steps['completed']['details'])->toBe([])
         ->and($steps['completed']['summary'])->toBeNull();
+});
+
+test('My Projects shows the unpaid balance under a completed project until it is paid', function () {
+    $customer = User::where('email', Role::Customer->value.'@example.com')->firstOrFail();
+    $project = ppProject(ProjectStatus::COMPLETED);
+    Billing::where('project_id', $project->project_id)->update(['status' => Billing::STATUS_PAID]);
+
+    $unpaid = function () use ($customer, $project) {
+        $item = null;
+        $this->actingAs($customer)->get('/customer/projects')
+            ->assertInertia(function (Assert $page) use (&$item, $project) {
+                $all = $page->toArray();
+                $item = collect(($all['props'] ?? $all)['items'])->firstWhere('projectId', $project->project_id);
+            });
+
+        return $item['unpaid'];
+    };
+
+    expect($unpaid())->toBeNull();
+
+    Billing::create([
+        'project_id' => $project->project_id,
+        'amount' => 8000,
+        'billing_type' => Billing::TYPE_ADDITIONAL_CHARGE,
+        'issued_at' => now()->subDay(),
+        'due_date' => now()->addWeek()->toDateString(),
+        'status' => Billing::STATUS_ISSUED,
+    ]);
+
+    expect((float) $unpaid())->toBe(8000.0);
 });
