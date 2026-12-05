@@ -18,7 +18,7 @@ import type { NextAction, ProjectListItem } from '@/components/customer/project-
  * gold under the title), and the "Action needed" chip lists only those.
  * The dashboard's Action needed panel is where actions get noticed.
  *
- * Columns: Code · Project (title, and what's next) · Event date · Status (and
+ * Columns: Code · Project (title, and what's next) · Schedule · Status (and
  * when it was sent). Status pills are grey while a project is in progress, so
  * gold only means "your turn". Closed projects (completed, cancelled, not
  * approved) stay in the same order as the rest; "Closed" in the Filter menu
@@ -209,7 +209,7 @@ export default function MyProjects({ items: rows, profileMissing, nextActions }:
                                     </>
                                 ),
                             },
-                            { header: 'Event date', cell: (i) => formatDay(i), className: 'whitespace-nowrap text-ink' },
+                            { header: 'Schedule', cell: (i) => formatDay(i), className: 'whitespace-nowrap text-ink' },
                             {
                                 header: 'Status',
                                 cell: (i) => (

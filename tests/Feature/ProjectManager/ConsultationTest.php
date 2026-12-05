@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * The Projects pages (real data) and backlog #16: Record consultation outcomes.
+ * Record consultation outcomes.
  *   1. The outcome, notes, event details, ocular visit and decision are saved.
  *   2. Nothing is saved without the outcome, the ocular visit requirement and the decision.
  */
@@ -127,14 +127,15 @@ test('the projects list and a project page come from the database', function () 
             $all = $page->toArray();
             $projects = ($all['props'] ?? $all)['projects'];
 
+            // The list carries one light row per project; the full details are on the project page.
             expect($projects)->toHaveCount(1)
                 ->and($projects[0]['code'])->toStartWith('PRJ-')
-                ->and($projects[0]['requestCode'])->toStartWith('REQ-')
-                ->and($projects[0]['title'])->toBe('Wedding')
-                ->and($projects[0]['statusName'])->toBe('Consultation')
-                ->and($projects[0]['stage'])->toBe('consultation')
-                ->and($projects[0]['consultationAt'])->toBe(now()->addDay()->toDateString().'T10:00')
-                ->and($projects[0]['consultation'])->toBeNull();
+                ->and($projects[0]['title'])->toBe("Andrea's Wedding")
+                ->and($projects[0]['customer'])->toBe('Andrea Santos')
+                ->and($projects[0]['status'])->toBe('Consultation')
+                ->and($projects[0]['next'])->toBe('Send the meeting link for the consultation')
+                ->and($projects[0]['attention'])->toBeTrue()
+                ->and($projects[0])->not->toHaveKey('consultation');
         });
 
     $this->actingAs($this->pm)

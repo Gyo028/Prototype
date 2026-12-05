@@ -18,6 +18,7 @@ use App\Models\ProjectStatus;
 use App\Models\SiteAccessDocument;
 use App\Services\ExecutionSchedules;
 use App\Services\DesignSpecialistProposals;
+use App\Services\ProjectManagerLists;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -26,10 +27,9 @@ use Inertia\Response;
 /**
  * Project Manager > Projects: the list and one project's page (the wizard).
  *
- * Each project is sent in the shape the Project Manager pages expect
- * (resources/js/data/project-manager/projects.ts, type Project).
- * Connected so far: the request details, the status and step 1 (Consultation, backlog #16).
- * The other steps are filled in as their backlogs are connected.
+ * The list sends one light row per project (ProjectManagerLists). The project page sends
+ * the project in the shape the wizard expects (resources/js/data/project-manager/projects.ts,
+ * type Project).
  */
 class ProjectController extends Controller
 {
@@ -92,15 +92,10 @@ class ProjectController extends Controller
 
     public const NOTE_REASON = "\n\nReason for not proceeding: ";
 
-    public function index(): Response
+    /** The Projects table: one light row per project, newest first (see ProjectManagerLists). */
+    public function index(ProjectManagerLists $lists): Response
     {
-        $projects = Project::query()
-            ->with(self::RELATIONS)
-            ->get()
-            ->map(fn (Project $p) => self::toArray($p))
-            ->values();
-
-        return Inertia::render('project-manager/projects', ['projects' => $projects]);
+        return Inertia::render('project-manager/projects', ['projects' => $lists->projects()]);
     }
 
     public function show(Request $request, Project $project, DesignSpecialistProposals $proposals): Response

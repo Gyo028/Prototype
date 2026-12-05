@@ -327,7 +327,7 @@ export function LayoutAndQuotation({ request: r, layout, staff = false }: { requ
                 <p>
                     <span className="font-bold">Initial estimate only.</span>{' '}
                     {staff
-                        ? "This is the customer's own preview from the layout tool, with the prices on the day they sent the request. Your design proposal sets the final design and quotation."
+                        ? "This is the customer's own preview from the layout tool, with the prices on the day they sent the request. The design proposal sets the final design and quotation."
                         : 'The layout is a preview for viewing, not the final design, and the prices may change. Your final design and quotation come with the design proposal.'}
                 </p>
             </div>

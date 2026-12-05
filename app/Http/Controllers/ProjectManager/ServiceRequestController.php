@@ -5,6 +5,7 @@ namespace App\Http\Controllers\ProjectManager;
 use App\Http\Controllers\Controller;
 use App\Mail\NoticeMail;
 use App\Http\Controllers\Customer\ProjectController as CustomerProjectController;
+use App\Http\Controllers\Customer\RequestController as CustomerRequestController;
 use App\Models\Employee;
 use App\Models\Project;
 use App\Models\ProjectSchedule;
@@ -12,6 +13,7 @@ use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
 use App\Models\ServiceRequestFile;
 use App\Models\ServiceRequestService;
+use App\Services\ProjectManagerLists;
 use App\Services\ProjectNotices;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,12 +25,12 @@ use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Backlog #13: Project Manager > Service Requests.
+ * Project Manager > Service Requests.
  *
- *  - index    every service request, first come, first served (oldest first)
- *  - show     one request on its own page (revision, Nov 19)
+ *  - index    every service request, newest first (light rows, see ProjectManagerLists)
+ *  - show     one request on its own page
  *  - approve  the request becomes a project (status "Consultation"); remarks optional
- *  - reject   remarks are required (acceptance criterion 2)
+ *  - reject   remarks are required
  *  - file     a reference file the customer uploaded
  *
  * The customer sees the decision (and the rejection remarks) on their own request page.
@@ -39,27 +41,53 @@ class ServiceRequestController extends Controller
 
     public const RELATIONS = ['customer.user', 'eventType', 'services.service', 'files', 'project.projectManager'];
 
-    public function index(): Response
-    {
-        $requests = ServiceRequest::query()
-            ->with(self::RELATIONS)
-            ->orderBy('created_at')
-            ->orderBy('service_request_id')
-            ->get()
-            ->map(fn (ServiceRequest $r) => self::toArray($r))
-            ->values();
+    /** Everything the request page reads, loaded up front so the query count stays fixed. */
+    private const SHOW_RELATIONS = [
+        'customer.user', 'eventType', 'services.service', 'files', 'project.projectManager',
+        'preliminaryLayout.theme', 'preliminaryLayout.items.asset',
+    ];
 
-        return Inertia::render('project-manager/service-requests', ['requests' => $requests]);
+    /** The Service Requests table: one light row per request, newest first (see ProjectManagerLists). */
+    public function index(ProjectManagerLists $lists): Response
+    {
+        return Inertia::render('project-manager/service-requests', ['requests' => $lists->requests()]);
     }
 
+    /**
+     * One request, in the same shape as the customer's request page: what was
+     * submitted (requestData), the preliminary layout with the initial quotation
+     * (layoutOf), who sent it, and the decision once there is one.
+     */
     public function show(ServiceRequest $serviceRequest): Response
     {
-        $serviceRequest->load(self::RELATIONS);
+        $r = $serviceRequest->load(self::SHOW_RELATIONS);
+        $customer = $r->customer;
+        $project = $r->project;
 
-        return Inertia::render('project-manager/service-request-show', ['request' => self::toArray($serviceRequest)]);
+        return Inertia::render('project-manager/service-request-show', [
+            'request' => CustomerRequestController::requestData(
+                $r,
+                fn (ServiceRequestFile $f) => "/project-manager/service-requests/{$r->service_request_id}/files/{$f->request_file_id}",
+            ),
+            'layout' => CustomerRequestController::layoutOf($r),
+            'customer' => [
+                'name' => $customer?->full_name ?? 'Customer',
+                'email' => $customer?->user?->email ?? '',
+                'phone' => $customer?->contact_number,
+            ],
+            'submittedAt' => ($r->created_at ?? $r->request_date)->toIso8601String(),
+            'decision' => $r->request_status === ServiceRequest::STATUS_PENDING ? null : [
+                'status' => $r->request_status,
+                'remarks' => $r->pm_remarks,
+                // Approvals are recorded on the project (its manager); rejections keep no name.
+                'decidedBy' => $project?->projectManager?->full_name,
+                'decidedAt' => ($r->reviewed_at ?? $r->updated_at)?->toIso8601String(),
+            ],
+            'project' => $project === null ? null : ['id' => $project->project_id, 'code' => (string) $project->project_code],
+        ]);
     }
 
-        /** Acceptance criterion 1: the decision is saved and the request becomes a project. */
+    /** Saves the approval and turns the request into a project (status "Consultation"). */
     public function approve(Request $request, ServiceRequest $serviceRequest): RedirectResponse
     {
         $data = $request->validate(['remarks' => ['nullable', 'string', 'max:1000']]);
@@ -96,12 +124,12 @@ class ServiceRequestController extends Controller
                 ]);
         });
 
-        // Acceptance criterion 1: the customer is notified (Workflow: by email).
+        // The customer is emailed the decision.
         self::notifyDecision($serviceRequest->fresh(), true);
         return back();
     }
 
-    /** Acceptance criterion 2: a rejection is never saved without remarks. */
+    /** Saves the rejection; remarks are required. */
     public function reject(Request $request, ServiceRequest $serviceRequest): RedirectResponse
     {
         $data = $request->validate(
@@ -117,14 +145,14 @@ class ServiceRequestController extends Controller
             'reviewed_at' => now(),
         ]);
 
-        // Acceptance criterion 1: the customer is notified (Workflow: by email).
+        // The customer is emailed the decision.
         self::notifyDecision($serviceRequest->fresh(), false);
         return back();
     }
 
-        /**
-     * Emails the customer the decision (fix list, Nov 27). Approved: prompts them to book a
-     * consultation (Workflow). Rejected: includes the remarks.
+    /**
+     * Emails the customer the decision. Approved: prompts them to book a consultation.
+     * Rejected: includes the remarks.
      */
     private static function notifyDecision(ServiceRequest $serviceRequest, bool $approved): void
     {
@@ -161,7 +189,7 @@ class ServiceRequestController extends Controller
             : Storage::response($file->file_path, $file->file_name);
     }
 
-        /* ---------- helpers ---------- */
+    /* ---------- helpers ---------- */
 
     /** Only a pending request can be approved or rejected (e.g. two tabs, or a double click). */
     private static function ensurePending(ServiceRequest $serviceRequest): void
@@ -203,7 +231,7 @@ class ServiceRequestController extends Controller
         return '₱'.number_format((float) $r->budget_min).($r->budget_max === null ? ' and above' : ' – ₱'.number_format((float) $r->budget_max));
     }
 
-        /**
+    /**
      * One request in the shape the Project Manager pages expect
      * (resources/js/data/project-manager/project-requests.ts, type ProjectRequest).
      *
@@ -216,7 +244,7 @@ class ServiceRequestController extends Controller
         return [
             'id' => $r->service_request_id,
             'code' => (string) $r->request_code,
-            'title' => $r->isCustom() ? (string) $r->project_title : ($r->eventType?->event_type_name ?? 'Event'), // leader: the event type only
+            'title' => $r->isCustom() ? (string) $r->project_title : ($r->eventType?->event_type_name ?? 'Event'), // the event type only
             'requestType' => $r->request_type,
             'customer' => [
                 'name' => $customer?->full_name ?? 'Customer',
@@ -260,7 +288,7 @@ class ServiceRequestController extends Controller
                 'decidedBy' => $r->project?->projectManager?->full_name ?? 'Project Manager',
                 'decidedAt' => ($r->reviewed_at ?? $r->updated_at)?->toIso8601String(),
             ],
-            'consultation' => null, // backlog #16
+            'consultation' => null, // filled in on the project page
         ];
     }
 }

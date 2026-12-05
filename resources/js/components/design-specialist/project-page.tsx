@@ -202,7 +202,7 @@ function Header({ project: p }: { project: ProjectHeader }) {
                     <dd className="font-semibold break-words text-ink">{p.customer}</dd>
                 </div>
                 <div className="min-w-0">
-                    <dt className="text-xs text-ink-soft">{p.requestType === 'custom' ? 'Project dates' : 'Event date'}</dt>
+                    <dt className="text-xs text-ink-soft">Schedule</dt>
                     <dd className="font-semibold text-ink">{formatWhen(p)}</dd>
                 </div>
                 <div className="min-w-0">

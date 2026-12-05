@@ -440,14 +440,19 @@ export const formatTime = (hhmm: string) => {
 /** Standard: "Dec 10, 2026 · 2:00 PM – 10:00 PM". Custom: "Dec 10 – Dec 14, 2026". */
 export function formatWhen(p: { startDate: string; endDate: string; startTime: string | null; endTime: string | null }) {
     if (p.startDate !== p.endDate) {
-        const start = fromISO(p.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-        return `${start} – ${formatDate(p.endDate)}`;
+        const start = fromISO(p.startDate);
+        const end = fromISO(p.endDate);
+        // "Dec 15 – 31, 2026" within a month, "Dec 28 – Jan 3, 2027" within a year, full dates across years.
+        if (start.getFullYear() !== end.getFullYear()) return `${formatDate(p.startDate)} – ${formatDate(p.endDate)}`;
+        const from = start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        const to = start.getMonth() === end.getMonth() ? String(end.getDate()) : end.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        return `${from} – ${to}, ${end.getFullYear()}`;
     }
 
     return p.startTime && p.endTime ? `${formatDate(p.startDate)} · ${formatTime(p.startTime)} – ${formatTime(p.endTime)}` : formatDate(p.startDate);
 }
 
-/** The date only, no time: "Dec 10, 2026", or "Dec 10 – Dec 14, 2026" for a multi-day project. Used in lists and headers. */
+/** The date only, no time: "Dec 10, 2026", or "Dec 10 – 14, 2026" for a multi-day project. Used in lists and headers. */
 export function formatDay(p: { startDate: string; endDate: string }) {
     return formatWhen({ ...p, startTime: null, endTime: null });
 }

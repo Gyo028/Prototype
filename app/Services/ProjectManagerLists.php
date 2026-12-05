@@ -1,0 +1,301 @@
+<?php
+
+namespace App\Services;
+
+use App\Http\Controllers\Customer\ProjectController as CustomerProjectController;
+use App\Http\Controllers\ProjectManager\ProjectController;
+use App\Models\Billing;
+use App\Models\Contract;
+use App\Models\DesignProposal;
+use App\Models\Payment;
+use App\Models\Project;
+use App\Models\ProjectSchedule;
+use App\Models\ProjectStatus;
+use App\Models\ServiceRequest;
+use App\Models\SiteAccessDocument;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+
+/**
+ * The rows of the Project Manager's Projects and Service Requests tables.
+ *
+ * Each row carries only what the table shows. For projects, the server also works out the
+ * next step and whether it is the Project Manager's turn ("Need attention"), from the
+ * statuses already saved, so the page does not need every project's full details.
+ *
+ * Related records are eager-loaded with only the columns the rules read, and the
+ * appointment outcomes and submitted payments are reduced to flags in the same queries.
+ */
+class ProjectManagerLists
+{
+    private CarbonInterface $now;
+
+    public function __construct()
+    {
+        $this->now = Carbon::now(AppointmentScheduler::TIMEZONE);
+    }
+
+    /**
+     * Every project, newest first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function projects(): array
+    {
+        return Project::query()
+            ->select(['project_id', 'project_code', 'service_request_id', 'current_status_id', 'design_specialist_id', 'customer_proceed_decision', 'ocular_visit_required', 'created_at'])
+            ->with([
+                'status:status_id,status_name',
+                'serviceRequest:service_request_id,customer_id,event_type_id,request_type,project_title,start_date,end_date',
+                'serviceRequest.customer:customer_id,first_name,last_name',
+                'serviceRequest.eventType:event_type_id,event_type_name',
+                'schedules' => fn ($q) => $q
+                    ->select(['schedule_id', 'project_id', 'schedule_type', 'schedule_status', 'start_datetime', 'end_datetime', 'meeting_mode', 'meeting_link'])
+                    ->where('schedule_type', '!=', ProjectSchedule::TYPE_EVENT)
+                    ->withExists('outcome'),
+                'billings' => fn ($q) => $q
+                    ->select(['billing_id', 'project_id', 'billing_type', 'status', 'dispute_status'])
+                    ->withExists(['payments as has_submitted_payment' => fn ($p) => $p->where('status', Payment::STATUS_SUBMITTED)]),
+                'siteAccessDocuments:document_id,project_id,status,replaced_at',
+                'contracts:contract_id,project_id,version_number,status',
+                'designProposals:design_proposal_id,project_id,version_number,status,pm_review_decision,owner_review_decision,customer_decision',
+                'designSpecialist:employee_id,first_name,last_name',
+            ])
+            ->orderByDesc('created_at')
+            ->orderByDesc('project_id')
+            ->get()
+            ->map(function (Project $p) {
+                $r = $p->serviceRequest;
+                $statusName = $p->status?->status_name;
+                $next = $this->nextStep($p, $statusName);
+
+                return [
+                    'id' => $p->project_id,
+                    'code' => (string) $p->project_code,
+                    'title' => CustomerProjectController::titleOf($r),
+                    'custom' => $r->isCustom(),
+                    'customer' => $r->customer?->full_name ?? '—',
+                    'startDate' => $r->start_date->toDateString(),
+                    'endDate' => $r->end_date->toDateString(),
+                    'status' => ProjectController::STATUS_NAMES[$statusName] ?? (string) $statusName,
+                    'next' => $next['text'],
+                    'attention' => $next['attention'],
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Every service request, newest first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function requests(): array
+    {
+        return ServiceRequest::query()
+            ->select(['service_request_id', 'request_code', 'customer_id', 'event_type_id', 'request_type', 'project_title', 'start_date', 'end_date', 'request_status', 'pm_remarks', 'reviewed_at', 'created_at'])
+            ->with([
+                'customer:customer_id,first_name,last_name',
+                'eventType:event_type_id,event_type_name',
+                'project:project_id,service_request_id,project_code',
+            ])
+            ->orderByDesc('created_at')
+            ->orderByDesc('service_request_id')
+            ->get()
+            ->map(fn (ServiceRequest $r) => [
+                'id' => $r->service_request_id,
+                'code' => (string) $r->request_code,
+                'title' => CustomerProjectController::titleOf($r),
+                'custom' => $r->isCustom(),
+                'customer' => $r->customer?->full_name ?? '—',
+                'startDate' => $r->start_date->toDateString(),
+                'endDate' => $r->end_date->toDateString(),
+                'status' => ucfirst($r->request_status),
+                'submittedAt' => $r->created_at?->toIso8601String(),
+                'decidedAt' => $r->reviewed_at?->toIso8601String(),
+                'remarks' => $r->pm_remarks,
+                'projectCode' => $r->project?->project_code,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The project's next step, and whether it is the Project Manager's turn.
+     *
+     * @return array{text: ?string, attention: bool}
+     */
+    private function nextStep(Project $p, ?string $statusName): array
+    {
+        $todo = fn (string $text) => ['text' => $text, 'attention' => true];
+        $wait = fn (?string $text) => ['text' => $text, 'attention' => false];
+
+        if ($statusName === ProjectStatus::COMPLETED) {
+            return $wait(null);
+        }
+        if ($statusName === ProjectStatus::CANCELLED) {
+            return $wait($p->customer_proceed_decision === Project::DECISION_CANCELLED ? 'The customer did not proceed' : null);
+        }
+
+        // Payments and disputes come first: they can arrive at any step.
+        $billings = $p->billings;
+        if ($billings->contains(fn (Billing $b) => $b->hasOpenDispute())) {
+            return $todo('Resolve the billing dispute');
+        }
+        if ($paying = $billings->first(fn (Billing $b) => (bool) $b->has_submitted_payment)) {
+            return $todo('Verify the '.self::billLabel($paying->billing_type).' payment');
+        }
+
+        $schedules = $p->schedules;
+
+        return match ($statusName) {
+            ProjectStatus::CONSULTATION => $this->consultationStep($p, $schedules, $todo, $wait),
+            ProjectStatus::BOOKED => $p->ocular_visit_required === false
+                ? $todo('Assign a Design Specialist')
+                : $wait('Waiting for the customer to book the ocular visit'),
+            ProjectStatus::SITE_ASSESSMENT => $this->ocularStep($p, $schedules, $todo, $wait),
+            ProjectStatus::DESIGNING => $this->designStep($p, $todo, $wait),
+            ProjectStatus::CONTRACT => $this->contractStep($p, $todo, $wait),
+            ProjectStatus::FABRICATING => $this->executionStep($schedules, ProjectSchedule::TYPE_FABRICATION, 'fabrication', $todo, $wait),
+            ProjectStatus::INSTALLING => $this->executionStep($schedules, ProjectSchedule::TYPE_INSTALLATION, 'installation', $todo, $wait),
+            default => $wait(null),
+        };
+    }
+
+    /** @param Collection<int, ProjectSchedule> $schedules */
+    private function consultationStep(Project $p, Collection $schedules, callable $todo, callable $wait): array
+    {
+        if ($p->isOnHold()) {
+            return $wait('On hold: the customer is still deciding');
+        }
+
+        $consultations = $schedules->where('schedule_type', ProjectSchedule::TYPE_CONSULTATION);
+        if ($consultations->contains(fn (ProjectSchedule $s) => $s->schedule_status === ProjectSchedule::STATUS_COMPLETED && ! $s->outcome_exists)) {
+            return $todo('Record the consultation outcome');
+        }
+
+        $booked = $consultations->first(fn (ProjectSchedule $s) => in_array($s->schedule_status, ProjectSchedule::ACTIVE_STATUSES, true));
+        if ($booked) {
+            if ($booked->start_datetime->lte($this->now)) {
+                return $todo('Record the consultation outcome');
+            }
+            if ($booked->meeting_mode === ProjectSchedule::MODE_ONLINE && blank($booked->meeting_link)) {
+                return $todo('Send the meeting link for the consultation');
+            }
+
+            return $wait('Consultation on '.self::when($booked->start_datetime));
+        }
+
+        if ($consultations->contains('schedule_status', ProjectSchedule::STATUS_COMPLETED)) {
+            return $wait('Waiting for the reservation fee payment');
+        }
+
+        return $wait('Waiting for the customer to book the consultation');
+    }
+
+    /** @param Collection<int, ProjectSchedule> $schedules */
+    private function ocularStep(Project $p, Collection $schedules, callable $todo, callable $wait): array
+    {
+        $visit = $schedules
+            ->where('schedule_type', ProjectSchedule::TYPE_OCULAR_VISIT)
+            ->first(fn (ProjectSchedule $s) => $s->schedule_status !== ProjectSchedule::STATUS_CANCELLED);
+
+        if ($visit === null) {
+            return $wait('Waiting for the customer to book the ocular visit');
+        }
+        if ($visit->schedule_status === ProjectSchedule::STATUS_COMPLETED) {
+            return $visit->outcome_exists ? $todo('Assign a Design Specialist') : $todo('Record the site assessment');
+        }
+        if ($visit->schedule_status === ProjectSchedule::STATUS_PENDING) {
+            $submitted = $p->siteAccessDocuments->contains(fn (SiteAccessDocument $d) => $d->replaced_at === null && $d->status === SiteAccessDocument::STATUS_SUBMITTED);
+
+            return $submitted ? $todo('Review the site access documents') : $wait('Waiting for the site access documents');
+        }
+        if ($visit->start_datetime->lte($this->now)) {
+            return $todo('Record the site assessment');
+        }
+
+        return $wait('Ocular visit on '.self::when($visit->start_datetime));
+    }
+
+    private function designStep(Project $p, callable $todo, callable $wait): array
+    {
+        if ($p->design_specialist_id === null) {
+            return $todo('Assign a Design Specialist');
+        }
+
+        $latest = $p->designProposals
+            ->where('status', DesignProposal::STATUS_SUBMITTED)
+            ->sortByDesc('version_number')
+            ->first();
+        $designer = $p->designSpecialist?->first_name ?? 'the Design Specialist';
+
+        if ($latest === null) {
+            return $wait("Waiting for {$designer} to submit the design proposal");
+        }
+
+        $v = $latest->version_number;
+        $returned = collect([$latest->pm_review_decision, $latest->owner_review_decision, $latest->customer_decision])
+            ->contains(DesignProposal::REVISION_REQUESTED);
+
+        return match (true) {
+            $returned => $wait("Waiting for {$designer} to revise version {$v}"),
+            $latest->pm_review_decision === DesignProposal::PENDING => $todo("Review version {$v} of the design proposal"),
+            $latest->owner_review_decision === DesignProposal::PENDING => $wait("Version {$v} is with the Owner for review"),
+            $latest->customer_decision === DesignProposal::PENDING => $wait("Version {$v} is with the customer for review"),
+            default => $wait("Version {$v} was approved by the customer"),
+        };
+    }
+
+    private function contractStep(Project $p, callable $todo, callable $wait): array
+    {
+        $contract = $p->contracts->sortByDesc('version_number')->first();
+
+        return match ($contract?->status) {
+            Contract::STATUS_SIGNED => $todo('Verify the signed contract'),
+            Contract::STATUS_REJECTED => $wait('Waiting for the customer to sign the contract again'),
+            default => $wait('Waiting for the customer to sign the contract'),
+        };
+    }
+
+    /** @param Collection<int, ProjectSchedule> $schedules */
+    private function executionStep(Collection $schedules, string $type, string $label, callable $todo, callable $wait): array
+    {
+        $work = $schedules
+            ->where('schedule_type', $type)
+            ->filter(fn (ProjectSchedule $s) => $s->schedule_status !== ProjectSchedule::STATUS_CANCELLED)
+            ->sortByDesc('start_datetime')
+            ->first();
+
+        if ($work === null) {
+            return $todo('Set the '.$label.' schedule');
+        }
+        if ($work->schedule_status === ProjectSchedule::STATUS_COMPLETED) {
+            return $type === ProjectSchedule::TYPE_INSTALLATION
+                ? $wait('Waiting for the final bill payment')
+                : $wait(ucfirst($label).' is done');
+        }
+        if ($work->end_datetime->lte($this->now)) {
+            return $todo('Record the '.$label.' as done');
+        }
+
+        return $wait(ucfirst($label).' from '.$work->start_datetime->format('M j').' to '.$work->end_datetime->format('M j'));
+    }
+
+    private static function billLabel(string $type): string
+    {
+        return match ($type) {
+            Billing::TYPE_RESERVATION_FEE => 'reservation fee',
+            Billing::TYPE_FINAL_BILLING => 'final bill',
+            default => 'additional charge',
+        };
+    }
+
+    /** "Dec 9, 10:00 AM". Accepts the immutable dates the models return as well as mutable ones. */
+    private static function when(CarbonInterface $at): string
+    {
+        return $at->format('M j, g:i A');
+    }
+}
