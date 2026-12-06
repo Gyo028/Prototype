@@ -23,9 +23,10 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * The customer reviews and signs the project contract (e-sign or
- * upload), the Project Manager verifies it (work starts), and the customer pays
- * the final bill any time before the project is completed.
+ * The customer reviews and signs the project contract (e-sign or upload), or
+ * reports a wrong detail first; the Project Manager verifies it (work starts).
+ * The final bill comes with the contract and is paid any time before the
+ * project is completed.
  *
  * The sample quotation is ₱380,000 and the reservation fee paid is ₱50,000,
  * so the final bill is ₱330,000, at the latest on the event day (Jan 16, 2027).
@@ -197,7 +198,10 @@ test('approving the design issues contract version 1 with its PDF, and signing i
         ->where('contract.signerName', 'Andrea Santos')
         ->where('contract.summary.finalBilling', fn ($v) => (float) $v === 330000.0)
         ->where('contract.summary.dueBy', '2027-01-16')
-        ->where('contract.finalBill', null));
+        ->where('contract.finalBill.amount', fn ($v) => (float) $v === 330000.0));
+
+    // The final bill is issued with the contract.
+    expect($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->count())->toBe(1);
 });
 
 test('a real PDF is made from the template: unsigned, e-signed and fully signed', function () {
@@ -351,16 +355,15 @@ test('a rejected contract comes back as the next version, with the remarks shown
     expect($v2->refresh()->status)->toBe(Contract::STATUS_SIGNED);
 });
 
-test('verifying creates the final bill and starts the work', function () {
+test('verifying makes the fully signed contract and starts the work; the final bill stays the one issued with it', function () {
     $contract = ctIssue($this);
     ctSign($this);
 
-    app(Contracts::class)->review($contract->refresh(), true, $this->manager, null, ['signed', 'details', 'amount', 'complete', 'made-up']);
+    app(Contracts::class)->review($contract->refresh(), true, $this->manager);
 
     $contract->refresh();
     expect($contract->status)->toBe(Contract::STATUS_VERIFIED)
-        ->and($contract->verified_at)->not->toBeNull()
-        ->and($contract->checklist)->toBe(Contracts::CHECKLIST);
+        ->and($contract->verified_at)->not->toBeNull();
 
     // The fully signed contract, with the Owner's signature.
     Storage::assertExists($contract->executed_contract_path);
@@ -470,8 +473,8 @@ test('the final bill is paid in full by QR Ph on its bill page, while the work g
     ctSign($this);
     $receipt = fn () => UploadedFile::fake()->create('receipt.pdf', 100, 'application/pdf');
 
-    // No bill before the contract is verified.
-    ctPage($this)->assertInertia(fn (Assert $page) => $page->where('contract.finalBill', null));
+    // The bill already came with the contract.
+    ctPage($this)->assertInertia(fn (Assert $page) => $page->where('contract.finalBill.amount', fn ($v) => (float) $v === 330000.0));
 
     app(Contracts::class)->review($contract->refresh(), true, $this->manager);
     $url = "/customer/billing/{$this->project->refresh()->finalBill->billing_id}/payments";
@@ -502,6 +505,81 @@ test('the final bill is paid in full by QR Ph on its bill page, while the work g
     $steps = collect(app(\App\Services\ProjectProgress::class)->for($this->project->refresh())['steps'])->keyBy('key');
     expect($steps['contract']['state'])->toBe('done')
         ->and($steps['contract']['note'])->toBe('Verified Nov 20');
+});
+
+/* ---------------- Corrections before signing ---------------- */
+
+test('the customer can report a wrong detail before signing', function () {
+    $contract = ctIssue($this);
+    $url = "/customer/projects/{$this->project->project_id}/contract/report";
+
+    $this->actingAs($this->user)->post($url, ['note' => '  '])->assertSessionHasErrors('note');
+
+    $this->actingAs($this->user)->post($url, ['note' => 'The venue should be the Grand Ballroom.'])->assertSessionHasNoErrors();
+
+    expect($contract->refresh()->correction_note)->toBe('The venue should be the Grand Ballroom.')
+        ->and($contract->correction_requested_at)->not->toBeNull();
+
+    ctPage($this)->assertInertia(fn (Assert $page) => $page
+        ->where('nextAction.title', 'Your correction request was sent')
+        ->where('nextAction.actionNeeded', false)
+        ->where('contract.current.correction.note', 'The venue should be the Grand Ballroom.')
+        ->where('contract.canSign', true));
+
+    // Once signed, it can no longer be reported.
+    ctSign($this)->assertSessionHasNoErrors();
+    $this->actingAs($this->user)->post($url, ['note' => 'Another problem.'])->assertSessionHasErrors('note');
+});
+
+test('saving a corrected name in My Profile reissues the unsigned contract with it', function () {
+    $v1 = ctIssue($this);
+
+    $this->actingAs($this->user)->patch(route('customer.profile.update'), [
+        'first_name' => 'Andrea',
+        'middle_name' => 'M.',
+        'last_name' => 'Santos',
+        'contact_number' => $this->customer->contact_number,
+        'company_name' => '',
+        'address' => (string) $this->customer->address,
+    ])->assertSessionHasNoErrors()->assertRedirect(route('customer.projects.show', $this->project->project_id));
+
+    $v2 = $this->project->contracts()->where('version_number', 2)->sole();
+    expect($v1->refresh()->status)->toBe(Contract::STATUS_REPLACED)
+        ->and($v1->replaced_reason)->toBe('Updated with the corrected details from My Profile.')
+        ->and($v2->status)->toBe(Contract::STATUS_ISSUED)
+        ->and($v2->contract_data['customer']['name'])->toBe('Andrea M. Santos')
+        ->and($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->count())->toBe(1);
+
+    ctPage($this)->assertInertia(fn (Assert $page) => $page
+        ->where('nextAction.title', 'Your contract was corrected')
+        ->where('contract.current.version', 2)
+        ->where('contract.signerName', 'Andrea M. Santos')
+        ->where('contract.history.0.status', 'replaced'));
+
+    // Saving again without changes doesn't make another version.
+    $this->actingAs($this->user)->patch(route('customer.profile.update'), [
+        'first_name' => 'Andrea',
+        'middle_name' => 'M.',
+        'last_name' => 'Santos',
+        'contact_number' => $this->customer->contact_number,
+        'company_name' => 'Acme',
+        'address' => (string) $this->customer->address,
+    ])->assertRedirect(route('customer.profile'));
+    expect($this->project->contracts()->count())->toBe(2);
+});
+
+test('a signed contract is not reissued when the profile changes', function () {
+    $contract = ctIssue($this);
+    ctSign($this);
+
+    $this->actingAs($this->user)->patch(route('customer.profile.update'), [
+        'first_name' => 'Andi',
+        'last_name' => 'Santos',
+        'contact_number' => $this->customer->contact_number,
+    ])->assertRedirect(route('customer.profile'));
+
+    expect($this->project->contracts()->count())->toBe(1)
+        ->and($contract->refresh()->status)->toBe(Contract::STATUS_SIGNED);
 });
 
 /* ---------------- Files and access ---------------- */

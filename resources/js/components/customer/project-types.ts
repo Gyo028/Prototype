@@ -317,7 +317,7 @@ export type ReservationFeeInfo = {
 /** Everything the customer submitted (Request Details / Project Details page). */
 /* ---------------- Contract (step 5) ---------------- */
 
-export type ContractStatus = 'issued' | 'signed' | 'verified' | 'rejected';
+export type ContractStatus = 'issued' | 'signed' | 'verified' | 'rejected' | 'replaced'; // replaced: superseded by a corrected version before signing
 
 export type ContractVersion = {
     id: number;
@@ -335,6 +335,8 @@ export type ContractVersion = {
     reviewedAt: string | null;
     verifiedAt: string | null;
     rejectionReason: string | null;
+    replacedReason: string | null;
+    correction: { note: string; requestedAt: string } | null; // what the customer reported, while it waits for the correction
 };
 
 export type ContractInfo = {
@@ -351,7 +353,8 @@ export type ContractInfo = {
     } | null;
     upload: { maxMb: number; types: string[] };
     pad: { width: number; height: number };
-    finalBill: BillCard | null; // once the contract is verified; paid on Billing & Payments
+    noteMax: number; // the longest problem report
+    finalBill: BillCard | null; // issued with the contract; paid on Billing & Payments
 };
 
 export type RequestDetail = {

@@ -74,6 +74,25 @@ test('later changes stay on My Profile, and the account name follows', function 
         ->and(Customer::where('user_id', $user->id)->value('address'))->toBe('Quezon City');
 });
 
+test('a middle name or initial is optional and becomes part of the full name', function () {
+    $user = pfNewCustomer();
+    $this->actingAs($user)->patch(route('customer.profile.update'), pfInput());
+
+    $this->actingAs($user)->patch(route('customer.profile.update'), pfInput(['middle_name' => ' M. ']))->assertSessionHasNoErrors();
+
+    $customer = Customer::where('user_id', $user->id)->firstOrFail();
+    expect($customer->middle_name)->toBe('M.')
+        ->and($customer->full_name)->toBe('Andrea M. Santos')
+        ->and($user->fresh()->name)->toBe('Andrea M. Santos');
+
+    $this->actingAs($user)->get(route('customer.profile'))->assertInertia(fn (Assert $page) => $page->where('profile.middleName', 'M.'));
+
+    // Cleared again: saved as empty, and the name goes back to first and last.
+    $this->actingAs($user)->patch(route('customer.profile.update'), pfInput(['middle_name' => '']));
+    expect(Customer::where('user_id', $user->id)->value('middle_name'))->toBeNull()
+        ->and($user->fresh()->name)->toBe('Andrea Santos');
+});
+
 test('a contact number belongs to one customer, whichever way it is written', function () {
     $other = User::factory()->create(['role' => Role::Customer]);
     Customer::create(['user_id' => $other->id, 'first_name' => 'Jo', 'last_name' => 'Cruz', 'contact_number' => '09171230001']);

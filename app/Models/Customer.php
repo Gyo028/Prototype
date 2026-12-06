@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $customer_id
  * @property int $user_id
  * @property string $first_name
+ * @property string|null $middle_name  optional, added in My Profile
  * @property string $last_name
  * @property string|null $company_name
  * @property string|null $contact_number  null until the customer completes My Profile
@@ -24,6 +25,7 @@ class Customer extends Model
     protected $fillable = [
         'user_id',
         'first_name',
+        'middle_name',
         'last_name',
         'company_name',
         'contact_number',
@@ -65,8 +67,9 @@ class Customer extends Model
         return filled($this->contact_number);
     }
 
+    /** "Andrea M. Santos": the middle name or initial only when the customer added one. */
     public function getFullNameAttribute(): string
     {
-        return $this->first_name.' '.$this->last_name;
+        return implode(' ', array_filter([$this->first_name, $this->attributes['middle_name'] ?? null, $this->last_name], fn ($part) => filled($part)));
     }
 }

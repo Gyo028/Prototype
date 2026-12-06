@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Http\Controllers\Customer\ProjectController;
 use App\Models\Billing;
 use App\Models\Contract;
+use App\Models\Customer;
 use App\Models\DesignProposal;
 use App\Models\Payment;
 use App\Models\Project;
@@ -22,30 +23,29 @@ use Illuminate\Support\Facades\Storage;
 /**
  * The project contract (Plan Project step 5), in one place.
  *
- *  - Issued automatically when the customer approves the design: the PDF is
- *    made from resources/views/pdf/contract.blade.php and config/contract.php,
- *    and the values it was made from are saved with it (contract_data).
+ *  - Issued automatically when the customer approves the design, together with
+ *    the final bill (the approved quotation minus the reservation fee, paid in
+ *    full any time until the project is completed, at the latest on the event
+ *    day). The PDF is made from resources/views/pdf/contract.blade.php and
+ *    config/contract.php, and the values it was made from are saved with it
+ *    (contract_data).
+ *  - Before it is signed it can be corrected: the customer reports what is wrong
+ *    (requestCorrection()), the Project Manager fixes the event details or the
+ *    customer fixes their name, contact number or address in My Profile, and
+ *    reissue() replaces the unsigned version with a corrected one.
  *  - The customer signs it electronically (drawn signature, with their name
- *    from the customers table and the date, stamped onto a new PDF) or uploads a physically signed copy
- *    (PDF, JPG or PNG, up to 10 MB).
+ *    from the customers table and the date, stamped onto a new PDF) or uploads a
+ *    physically signed copy (PDF, JPG or PNG, up to 10 MB).
  *  - The Project Manager verifies it, or rejects it with remarks; a rejection
  *    issues the next version for the customer to sign again. Verifying makes
- *    the fully signed PDF, with the Owner's signature from config/contract.php.
- *  - Verifying creates one final bill: the approved quotation minus the
- *    reservation fee, paid in full any time until the project is completed
- *    (its latest date is the event day), and moves the project to Fabricating.
+ *    the fully signed PDF, with the Owner's signature from config/contract.php,
+ *    and moves the project to Fabricating.
  *  - The project can't be marked completed until the final bill is paid
  *    (finalBillPaid(), checked by ExecutionSchedules).
- *
- * The customer side uses signElectronically() and upload(), then pays the final
- * bill on Billing & Payments. The Project Manager side uses review().
  */
 class Contracts
 {
     public const REMARKS_MAX = 1000;
-
-    /** What the Project Manager confirms before approving (matches the PM contract review screen). */
-    public const CHECKLIST = ['signed', 'details', 'amount', 'complete'];
 
     /** The signature pad's size; the drawn points use these coordinates. */
     public const PAD_WIDTH = 600;
@@ -132,7 +132,81 @@ class Contracts
 
         $project->unsetRelation('contracts');
 
+        // The final bill goes out with the first version; corrected versions keep it.
+        $this->issueFinalBill($project, $contract, $issuedAt);
+
         return $contract;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*  Corrections before signing                                         */
+    /* ------------------------------------------------------------------ */
+
+    /** The customer reports a wrong detail in the unsigned contract; the Project Manager sees the note. */
+    public function requestCorrection(Contract $contract, string $note): void
+    {
+        $contract->update([
+            'correction_note' => trim($note),
+            'correction_requested_at' => Carbon::now(ConsultationScheduler::TIMEZONE),
+        ]);
+    }
+
+    /**
+     * Replaces the unsigned version with a corrected one, made again from the project's
+     * current details and the same approved design. The price, items and dates don't
+     * change, so the final bill stays as issued. Returns the new version.
+     */
+    public function reissue(Contract $current, string $reason): Contract
+    {
+        if ($current->status !== Contract::STATUS_ISSUED) {
+            throw new \LogicException('Only an unsigned contract can be corrected.');
+        }
+
+        return DB::transaction(function () use ($current, $reason) {
+            $project = $current->project()->firstOrFail();
+            $proposal = $current->designProposal
+                ?? $project->designProposals()->where('customer_decision', DesignProposal::APPROVED)->latest('version_number')->firstOrFail();
+
+            $current->update(['status' => Contract::STATUS_REPLACED, 'replaced_reason' => $reason]);
+
+            return $this->issue($project, $proposal);
+        });
+    }
+
+    /**
+     * After the customer saves My Profile: every unsigned contract that shows an old name,
+     * contact number or address is reissued with the new ones. Returns the new versions.
+     *
+     * @return Collection<int, Contract>
+     */
+    public function refreshForCustomer(Customer $customer): Collection
+    {
+        $projects = Project::query()
+            ->where('current_status_id', ProjectStatus::idFor(ProjectStatus::CONTRACT))
+            ->whereHas('serviceRequest', fn ($q) => $q->where('customer_id', $customer->customer_id))
+            ->with('contracts')
+            ->get();
+
+        $now = ['name' => $customer->full_name, 'contact' => $customer->contact_number, 'address' => $customer->address];
+        $reissued = collect();
+
+        foreach ($projects as $project) {
+            $current = $this->current($project);
+
+            if ($current === null || $current->status !== Contract::STATUS_ISSUED) {
+                continue;
+            }
+
+            $printed = Arr::only($current->contract_data['customer'] ?? [], array_keys($now));
+
+            if ($printed == $now) {
+                continue;
+            }
+
+            $reissued->push($this->reissue($current, 'Updated with the corrected details from My Profile.'));
+        }
+
+        return $reissued;
     }
 
     /**
@@ -423,10 +497,8 @@ class Contracts
      * For the Project Manager side: verify a signed contract, or reject it with
      * remarks (required). A rejection issues the next version to sign; the new
      * version is returned.
-     *
-     * @param  list<string>  $checklist  ticked items from self::CHECKLIST
      */
-    public function review(Contract $contract, bool $approve, User $reviewer, ?string $remarks = null, array $checklist = []): ?Contract
+    public function review(Contract $contract, bool $approve, User $reviewer, ?string $remarks = null): ?Contract
     {
         if ($contract->status !== Contract::STATUS_SIGNED) {
             throw new \LogicException('Only a signed contract can be reviewed.');
@@ -436,7 +508,7 @@ class Contracts
             throw new \InvalidArgumentException('Remarks are required when rejecting a contract.');
         }
 
-        return DB::transaction(function () use ($contract, $approve, $reviewer, $remarks, $checklist) {
+        return DB::transaction(function () use ($contract, $approve, $reviewer, $remarks) {
             $now = Carbon::now(ConsultationScheduler::TIMEZONE);
 
             $contract->update([
@@ -445,11 +517,11 @@ class Contracts
                 'reviewed_at' => $now,
                 'verified_at' => $approve ? $now : null,
                 'rejection_reason' => $approve ? null : trim((string) $remarks),
-                'checklist' => array_values(array_intersect(self::CHECKLIST, $checklist)),
             ]);
 
             if ($approve) {
                 $this->execute($contract, $now);
+                // Already issued with the contract; this only covers a contract that has none.
                 $this->issueFinalBill($contract->project, $contract, $now);
                 $this->startFabricationIfReady($contract->project);
 
@@ -481,10 +553,10 @@ class Contracts
     /* ------------------------------------------------------------------ */
 
     /**
-     * The final bill, from the verified contract's amount: paid in full, any time
-     * until the project is completed, at the latest on the event day.
+     * The final bill, from the contract's amount: paid in full, any time until the
+     * project is completed, at the latest on the event day. Issued once per project.
      */
-    public function issueFinalBill(Project $project, Contract $contract, CarbonInterface $verifiedAt): Billing
+    public function issueFinalBill(Project $project, Contract $contract, CarbonInterface $issuedAt): Billing
     {
         $existing = $project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->orderBy('billing_id')->first();
 
@@ -497,7 +569,7 @@ class Contracts
         $bill = $project->billings()->create([
             'amount' => $payment['finalBilling'],
             'billing_type' => Billing::TYPE_FINAL_BILLING,
-            'issued_at' => $verifiedAt,
+            'issued_at' => $issuedAt,
             'due_date' => $this->finalDueDate($project)->toDateString(),
             'status' => Billing::STATUS_ISSUED,
             'description' => 'Final bill (contract price minus the reservation fee)',

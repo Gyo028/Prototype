@@ -267,6 +267,34 @@ class StaffNotifier
         ]);
     }
 
+    /** The customer reported a wrong detail in the unsigned contract. */
+    public function contractCorrectionRequested(Project $project, Contract $contract): void
+    {
+        $this->toProjectManager($project, [
+            'subject' => 'Contract correction requested',
+            'kicker' => 'Action needed · Contract',
+            'heading' => '%s reported a problem in the contract',
+            'intro' => 'the customer found a wrong detail in the contract for %s. Correct the event details, or reply to the customer if nothing needs to change.',
+            'rows' => [['Contract', $contract->code().' · version '.$contract->version_number]],
+            'quote' => $contract->correction_note,
+            'quoteLabel' => 'What the customer reported',
+            'button' => 'Open the contract',
+        ]);
+    }
+
+    /** The customer updated My Profile, so their unsigned contract was reissued with the new details. */
+    public function contractReissued(Project $project, Contract $contract): void
+    {
+        $this->toProjectManager($project, [
+            'subject' => 'Contract updated',
+            'kicker' => 'For your information · Contract',
+            'heading' => '%s updated their details',
+            'intro' => 'the customer corrected their name, contact number or address in My Profile, so a new contract version was issued for %s.',
+            'rows' => [['Contract', $contract->code().' · version '.$contract->version_number]],
+            'button' => 'Open the contract',
+        ]);
+    }
+
     /* ------------------------------------------------------------------ */
     /*  Billing                                                            */
     /* ------------------------------------------------------------------ */

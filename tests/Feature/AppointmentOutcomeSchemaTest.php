@@ -118,7 +118,7 @@ test('the contracts table has the agreed columns', function () {
     expect(Schema::getColumnListing('contracts'))->toEqualCanonicalizing([
         'contract_id', 'project_id', 'design_proposal_id', 'version_number', 'status', 'issued_at', 'contract_file_path', 'contract_data',
         'signed_at', 'sign_method', 'signer_name', 'signed_file_name', 'signed_contract_path', 'executed_contract_path',
-        'reviewed_by', 'reviewed_at', 'verified_at', 'rejection_reason', 'checklist', 'created_at', 'updated_at',
+        'reviewed_by', 'reviewed_at', 'verified_at', 'rejection_reason', 'checklist', 'replaced_reason', 'correction_note', 'correction_requested_at', 'created_at', 'updated_at',
     ]);
 });
 

@@ -53,7 +53,7 @@ class ProjectManagerLists
             ->with([
                 'status:status_id,status_name',
                 'serviceRequest:service_request_id,customer_id,event_type_id,request_type,project_title,start_date,end_date',
-                'serviceRequest.customer:customer_id,first_name,last_name',
+                'serviceRequest.customer:customer_id,first_name,middle_name,last_name',
                 'serviceRequest.eventType:event_type_id,event_type_name',
                 'schedules' => fn ($q) => $q
                     ->select(['schedule_id', 'project_id', 'schedule_type', 'schedule_status', 'start_datetime', 'end_datetime', 'meeting_mode', 'meeting_link'])
@@ -66,7 +66,7 @@ class ProjectManagerLists
                         'payments as has_verified_payment' => fn ($p) => $p->where('status', Payment::STATUS_VERIFIED),
                     ]),
                 'siteAccessDocuments:document_id,project_id,status,replaced_at',
-                'contracts:contract_id,project_id,version_number,status',
+                'contracts:contract_id,project_id,version_number,status,correction_requested_at',
                 'designProposals:design_proposal_id,project_id,version_number,status,pm_review_decision,owner_review_decision,customer_decision',
                 'designSpecialist:employee_id,first_name,last_name',
                 ...($forOwner ? ['projectManager:employee_id,first_name,last_name'] : []),
@@ -123,7 +123,7 @@ class ProjectManagerLists
         return ServiceRequest::query()
             ->select(['service_request_id', 'request_code', 'customer_id', 'event_type_id', 'request_type', 'project_title', 'start_date', 'end_date', 'request_status', 'pm_remarks', 'reviewed_at', 'created_at'])
             ->with([
-                'customer:customer_id,first_name,last_name',
+                'customer:customer_id,first_name,middle_name,last_name',
                 'eventType:event_type_id,event_type_name',
                 'project:project_id,service_request_id,project_code',
             ])
@@ -319,9 +319,11 @@ class ProjectManagerLists
     {
         $contract = $p->contracts->sortByDesc('version_number')->first();
 
-        return match ($contract?->status) {
-            Contract::STATUS_SIGNED => $todo('Verify the signed contract'),
-            Contract::STATUS_REJECTED => $wait('Waiting for the customer to sign the contract again'),
+        return match (true) {
+            $contract?->status === Contract::STATUS_SIGNED => $todo('Verify the signed contract'),
+            $contract?->status === Contract::STATUS_ISSUED && $contract->correction_requested_at !== null => $todo('Correct the contract details the customer reported'),
+            $contract !== null && $contract->version_number > 1 && $p->contracts->firstWhere('version_number', $contract->version_number - 1)?->status === Contract::STATUS_REJECTED
+                => $wait('Waiting for the customer to sign the contract again'),
             default => $wait('Waiting for the customer to sign the contract'),
         };
     }

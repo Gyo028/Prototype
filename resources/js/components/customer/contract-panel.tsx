@@ -1,6 +1,7 @@
-import { router } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import {
     ChevronDown,
+    CircleAlert,
     Download,
     Eraser,
     ExternalLink,
@@ -8,11 +9,12 @@ import {
     FileText,
     FileUp,
     History,
-    Lock,
     Maximize2,
+    MessageSquareWarning,
     PenLine,
     Upload,
     X,
+    UserRound,
     XCircle,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -22,26 +24,27 @@ import { Notice } from '@/components/customer/appointment-parts';
 import { BillStatePill } from '@/components/customer/bill-card';
 import { formatDate, fromISO, peso } from '@/components/customer/project-types';
 import type { BillCard, ContractInfo, ContractVersion } from '@/components/customer/project-types';
-import { Field, GoldButton, OutlineButton, Pill, cx } from '@/components/dashboard/ui';
+import { Field, GoldButton, OutlineButton, Pill, cx, textareaClass } from '@/components/dashboard/ui';
 
 /*
  * The Contract step, as one card:
  *
  *  - top: the contract code and version, its status and dates, and the contract price
- *  - a signed copy that wasn't accepted: the reason, in red
+ *  - a signed copy that wasn't accepted, or a version that was corrected: why, above the card body
  *  - while it waits for the signature: the 3 steps (read, sign, we verify and start work)
  *  - left: the contract (the fully signed one once verified) and your signed copy,
- *    then the payments: contract price, reservation fee paid, and the final bill
- *  - right: signing (draw, or upload a copy signed on paper); then what happens next;
- *    then, once verified, the payments with the final bill's status (it is paid from
- *    the bar under the project header, shown on every step)
+ *    Report a problem before signing, then the payments: contract price, reservation
+ *    fee paid, and the final bill with its status
+ *  - right: signing (draw, or upload a copy signed on paper); then what happens next
  *  - earlier versions, folded
  *
- * The final bill (contract price minus the reservation fee) is issued when the
- * Project Manager verifies the contract. Work starts right away; the bill is paid
- * in full any time before the project is completed (at the latest on the event day),
- * and the project can't be completed until it is paid. The header band already says
- * where things stand, so the card doesn't repeat it.
+ * The final bill (contract price minus the reservation fee) is issued with the
+ * contract and paid in full any time before the project is completed (at the latest
+ * on the event day); the project can't be completed until it is paid.
+ *
+ * A wrong detail is reported before signing: the customer's own name, contact number
+ * and address are fixed in My Profile (the contract is reissued when they save); any
+ * other detail is sent to the Project Manager, who issues a corrected version.
  */
 
 type Props = {
@@ -49,11 +52,12 @@ type Props = {
     contract: ContractInfo;
 };
 
-const STATUS: Record<ContractVersion['status'], { label: string; tone: 'yellow' | 'blue' | 'green' | 'red' }> = {
+const STATUS: Record<ContractVersion['status'], { label: string; tone: 'yellow' | 'blue' | 'green' | 'red' | 'gray' }> = {
     issued: { label: 'Waiting for your signature', tone: 'yellow' },
     signed: { label: 'Waiting for verification', tone: 'blue' },
     verified: { label: 'Verified', tone: 'green' },
     rejected: { label: 'Not accepted', tone: 'red' },
+    replaced: { label: 'Corrected', tone: 'gray' },
 };
 
 /** "Jan 16, 2027" */
@@ -106,6 +110,27 @@ export default function ContractPanel({ projectId, contract }: Props) {
                 </div>
             )}
 
+            {toSign && previous?.status === 'replaced' && !current.correction && (
+                <div className="flex items-start gap-3 border-b border-black/10 bg-sky-50 px-4 py-3 text-sm sm:px-5">
+                    <CircleAlert className="mt-0.5 size-5 shrink-0 text-sky-700" />
+                    <div>
+                        <p className="font-bold text-ink">This is a corrected contract</p>
+                        <p className="text-ink-soft">{previous.replacedReason ?? `It replaces version ${previous.version}.`} Please review it, then sign.</p>
+                    </div>
+                </div>
+            )}
+
+            {toSign && current.correction && (
+                <div role="status" className="flex items-start gap-3 border-b border-black/10 bg-amber-50 px-4 py-3 text-sm sm:px-5">
+                    <MessageSquareWarning className="mt-0.5 size-5 shrink-0 text-amber-700" />
+                    <div className="min-w-0">
+                        <p className="font-bold text-ink">You reported a problem · {day(current.correction.requestedAt)}</p>
+                        <p className="break-words whitespace-pre-line text-ink">“{current.correction.note}”</p>
+                        <p className="text-ink-soft">Our Project Manager will send a corrected contract. If the contract turns out to be right, you can still sign it.</p>
+                    </div>
+                </div>
+            )}
+
             {toSign && contract.canSign && (
                 <Guide
                     steps={[
@@ -138,8 +163,9 @@ export default function ContractPanel({ projectId, contract }: Props) {
                             />
                         )}
                     </div>
+                    {toSign && contract.canSign && !current.correction && <ReportProblem projectId={projectId} max={contract.noteMax} />}
                     {/* Once verified the payments move to the right, where the signing was. */}
-                    {summary && current.status !== 'verified' && <Payments summary={summary} />}
+                    {summary && current.status !== 'verified' && <Payments summary={summary} bill={contract.finalBill} />}
                 </div>
 
                 {/* Right: what to do now, or what happens next. */}
@@ -151,17 +177,9 @@ export default function ContractPanel({ projectId, contract }: Props) {
                         <div className="grid gap-3 text-sm">
                             <h3 className="font-bold text-ink">Next</h3>
                             <p className="text-ink-soft">
-                                Our Project Manager checks your signed copy. Once it is verified, work on your project starts and your final bill
-                                appears here.
+                                Our Project Manager checks your signed copy. Once it is verified, work on your project starts. Your final bill can be
+                                paid any time before the project is completed.
                             </p>
-                            {summary && (
-                                <p className="flex items-center justify-between gap-3 rounded-lg border border-dashed border-black/15 px-3 py-2 text-ink-soft">
-                                    <span className="inline-flex items-center gap-2">
-                                        <Lock className="size-4" /> Final bill · {peso(summary.finalBilling)}
-                                    </span>
-                                    <span className="text-xs">after verification</span>
-                                </p>
-                            )}
                         </div>
                     )}
 
@@ -558,6 +576,128 @@ function UploadForm({
     );
 }
 
+/* ---------------- Report a problem ---------------- */
+
+/**
+ * Before signing: what is wrong? The customer's own details are fixed in My Profile
+ * (the contract is reissued when they save); anything else goes to the Project Manager.
+ */
+function ReportProblem({ projectId, max }: { projectId: number; max: number }) {
+    const [open, setOpen] = useState(false);
+    const [kind, setKind] = useState<'mine' | 'event' | null>(null);
+    const [note, setNote] = useState('');
+    const [error, setError] = useState('');
+    const [saving, setSaving] = useState(false);
+
+    const close = () => {
+        setOpen(false);
+        setKind(null);
+        setNote('');
+        setError('');
+    };
+
+    const send = () => {
+        if (!note.trim()) {
+            setError('Tell us what is wrong in the contract.');
+            return;
+        }
+        router.post(
+            `/customer/projects/${projectId}/contract/report`,
+            { note: note.trim() },
+            {
+                preserveScroll: true,
+                onStart: () => setSaving(true),
+                onFinish: () => setSaving(false),
+                onSuccess: () => {
+                    close();
+                    toast.success('Sent to our Project Manager. We will email you the corrected contract.');
+                },
+                onError: (e) => setError(e.note ?? 'Your report could not be sent. Please try again.'),
+            },
+        );
+    };
+
+    if (!open) {
+        return (
+            <p className="text-sm text-ink-soft">
+                Something wrong in the contract?{' '}
+                <button type="button" onClick={() => setOpen(true)} className="font-bold text-gold-dark hover:underline">
+                    Report a problem
+                </button>
+            </p>
+        );
+    }
+
+    const choice = (value: 'mine' | 'event', label: string) => (
+        <label
+            className={cx(
+                'flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm transition',
+                kind === value ? 'border-gold bg-gold/10 text-ink' : 'border-black/10 text-ink hover:bg-black/[0.02]',
+            )}
+        >
+            <input type="radio" name="contract-problem" checked={kind === value} onChange={() => setKind(value)} className="mt-0.5 accent-[#C9A013]" />
+            {label}
+        </label>
+    );
+
+    return (
+        <div className="grid gap-3 rounded-xl bg-neutral-50 p-3">
+            <p className="text-sm font-bold text-ink">What is wrong in the contract?</p>
+            <div className="grid gap-2">
+                {choice('mine', 'My name, contact number or address')}
+                {choice('event', 'The event details or something else')}
+            </div>
+
+            {kind === 'mine' && (
+                <div className="grid gap-2 text-sm">
+                    <p className="text-ink-soft">These come from My Profile. Fix them there, and your contract is updated as soon as you save.</p>
+                    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <OutlineButton onClick={close}>Cancel</OutlineButton>
+                        <Link
+                            href="/customer/profile"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-sm font-bold text-white hover:bg-gold-dark"
+                        >
+                            <UserRound className="size-4" /> Go to My Profile
+                        </Link>
+                    </div>
+                </div>
+            )}
+
+            {kind === 'event' && (
+                <div className="grid gap-2">
+                    <Field label="Tell us what should change" htmlFor="contract-problem-note" required error={error}>
+                        <textarea
+                            id="contract-problem-note"
+                            maxLength={max}
+                            value={note}
+                            onChange={(e) => {
+                                setNote(e.target.value);
+                                if (error) setError('');
+                            }}
+                            placeholder="The venue should be the Grand Ballroom, not Function Room B."
+                            className={cx(textareaClass, 'min-h-20', error && 'border-red-500')}
+                        />
+                    </Field>
+                    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <OutlineButton onClick={close} disabled={saving}>
+                            Cancel
+                        </OutlineButton>
+                        <GoldButton onClick={send} disabled={saving}>
+                            {saving ? 'Sending...' : 'Send to Project Manager'}
+                        </GoldButton>
+                    </div>
+                </div>
+            )}
+
+            {kind === null && (
+                <div className="flex justify-end">
+                    <OutlineButton onClick={close}>Cancel</OutlineButton>
+                </div>
+            )}
+        </div>
+    );
+}
+
 /* ---------------- Pieces ---------------- */
 
 /** The 3 signing steps across the card. */
@@ -650,6 +790,7 @@ function EarlierVersions({ versions }: { versions: ContractVersion[] }) {
                                     </span>
                                     <Pill tone={s.tone}>{s.label}</Pill>
                                 </div>
+                                {c.replacedReason && <p className="mt-2 text-sm text-ink-soft">{c.replacedReason}</p>}
                                 {c.rejectionReason && (
                                     <p className="mt-2 text-sm">
                                         <span className="block text-xs font-semibold text-ink-soft">

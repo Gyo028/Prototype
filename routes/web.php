@@ -157,6 +157,7 @@ Route::middleware(['auth', 'verified', 'role:customer'])
         Route::get('projects/{project}/design-files/{file}', [DesignProposalController::class, 'file'])->name('projects.design.files.show');
         Route::post('projects/{project}/contract/sign', [CustomerContractController::class, 'sign'])->name('projects.contract.sign');
         Route::post('projects/{project}/contract/upload', [CustomerContractController::class, 'upload'])->name('projects.contract.upload');
+        Route::post('projects/{project}/contract/report', [CustomerContractController::class, 'report'])->name('projects.contract.report');
         Route::get('projects/{project}/contracts/{contract}/file', [CustomerContractController::class, 'file'])->name('projects.contract.file');
         Route::get('billing', [CustomerBillingController::class, 'index'])->name('billing');
         Route::get('billing/projects/{project}', [CustomerBillingController::class, 'project'])->name('billing.project');
@@ -224,7 +225,8 @@ Route::middleware(['auth', 'verified', 'role:project_manager'])
         Route::get('projects/{project}/design-proposal/files/{file}', [PmDesignProposalController::class, 'file'])->name('projects.design-proposal.file');
         // Capstone Scope #14: the finalized quotation as a PDF
         Route::get('projects/{project}/design-proposal/quotation', [PmDesignProposalController::class, 'quotation'])->name('projects.design-proposal.quotation');
-        // Verify the project contract
+        // The project contract: correct the event details before signing, then verify or reject it
+        Route::patch('projects/{project}/contract/details', [PmContractController::class, 'details'])->name('projects.contract.details');
         Route::patch('projects/{project}/contract/approve', [PmContractController::class, 'approve'])->name('projects.contract.approve');
         Route::patch('projects/{project}/contract/reject', [PmContractController::class, 'reject'])->name('projects.contract.reject');
         Route::get('projects/{project}/contracts/{contract}/file', [PmContractController::class, 'file'])->name('projects.contract.file');

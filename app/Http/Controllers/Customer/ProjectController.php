@@ -419,8 +419,8 @@ class ProjectController extends Controller
 
     /**
      * The contract (Plan Project step 5): the current version and how to sign
-     * it, earlier versions, the payment summary and, once verified, the final
-     * bill.
+     * it or report a wrong detail, earlier versions, the payment summary and
+     * the final bill.
      *
      * @return array<string, mixed>
      */
@@ -456,6 +456,12 @@ class ProjectController extends Controller
             'reviewedAt' => $c->reviewed_at?->toDateString(),
             'verifiedAt' => $c->verified_at?->toDateString(),
             'rejectionReason' => $c->rejection_reason,
+            'replacedReason' => $c->replaced_reason,
+            // What the customer reported as wrong, while this version waits for the correction.
+            'correction' => $c->correction_requested_at && $c->status === Contract::STATUS_ISSUED ? [
+                'note' => $c->correction_note,
+                'requestedAt' => $c->correction_requested_at->toIso8601String(),
+            ] : null,
         ];
 
         $payment = $current?->contract_data['payment'] ?? null;
@@ -476,7 +482,8 @@ class ProjectController extends Controller
             ] : null,
             'upload' => ['maxMb' => ContractUploadRequest::maxMb(), 'types' => config('contract.upload.mimes')],
             'pad' => ['width' => Contracts::PAD_WIDTH, 'height' => Contracts::PAD_HEIGHT],
-            // Paid on Billing & Payments; the Contract step shows it with "Pay now".
+            'noteMax' => Contracts::REMARKS_MAX,
+            // Issued with the contract and paid on Billing & Payments.
             'finalBill' => $final ? $this->billings->card($final) : null,
         ];
     }

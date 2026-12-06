@@ -11,14 +11,15 @@ use App\Models\ProjectSchedule;
 use App\Models\Project;
 use App\Models\User;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
  * Sends the Project Manager side's email notices.
- * A notice is sent AFTER the action is saved, and a failed email never undoes the action:
- * it is logged in storage/logs/laravel.log instead (Claude's addition — the work order email,
- * #33, is different: there the email IS the action, so it must succeed first).
+ * A notice is sent after the action is saved, and a failed email never undoes the action:
+ * it is logged in storage/logs/laravel.log instead. The work order email is different:
+ * there the email is the action, so it must succeed first.
  */
 class ProjectNotices
 {
@@ -54,7 +55,7 @@ class ProjectNotices
     }
     /* ---------- Workflow notices ---------- */
 
-    /** #16: the consultation outcome was recorded; when proceeding, the reservation bill was issued. */
+    /** The consultation outcome was recorded; when proceeding, the reservation bill was issued. */
     public static function consultationRecorded(Project $project): void
     {
         $project->loadMissing('serviceRequest.customer');
@@ -89,27 +90,50 @@ class ProjectNotices
         ));
     }
 
-    /** The signed contract was verified (execution starts) or rejected (resubmit with the remarks). */
+    /** The signed contract was verified (work starts) or not accepted (sign again, with the reason). */
     public static function contractReviewed(Project $project, bool $verified, ?string $remarks = null): void
     {
         $project->loadMissing('serviceRequest.customer');
-        $details = ['Project' => (string) $project->project_code, 'Result' => $verified ? 'Verified' : 'Returned for correction'];
+        $details = ['Project' => (string) $project->project_code, 'Result' => $verified ? 'Verified' : 'Not accepted'];
         if (! $verified && $remarks) {
-            $details['Remarks'] = $remarks;
+            $details['Reason'] = $remarks;
         }
 
         self::toCustomer($project, new NoticeMail(
-            subjectLine: 'Your contract was '.($verified ? 'verified' : 'returned')." · {$project->project_code}",
-            heading: $verified ? 'Your contract was verified' : 'Please resubmit your contract',
+            subjectLine: 'Your contract was '.($verified ? 'verified' : 'not accepted')." · {$project->project_code}",
+            heading: $verified ? 'Your contract was verified' : 'Please sign your contract again',
             greeting: 'Hi '.($project->serviceRequest?->customer?->full_name ?? 'there').',',
             lines: [$verified
-                ? 'Your signed contract was verified. Project execution and scheduling are now underway; please log in to pay your bill.'
-                : 'Your signed contract could not be verified. Please see the remarks, then sign and submit it again.'],
+                ? 'Your signed contract was verified. Work on your project has started. Your final bill can be paid any time before the project is completed.'
+                : 'Your signed contract could not be verified. Please see the reason below, then sign the new version.'],
             details: $details,
         ));
     }
 
-    /** #21: the Design Specialist was assigned to the project. */
+    /** The Project Manager corrected the event details; a corrected contract is ready to sign. */
+    public static function contractCorrected(Project $project): void
+    {
+        $project->loadMissing(['serviceRequest.customer', 'contracts']);
+        $request = $project->serviceRequest;
+        $version = $project->contracts->max('version_number');
+        $time = fn (?string $t) => $t ? Carbon::createFromFormat('H:i', substr($t, 0, 5))->format('g:i A') : null;
+
+        self::toCustomer($project, new NoticeMail(
+            subjectLine: "Your contract was corrected · {$project->project_code}",
+            heading: 'Your corrected contract is ready',
+            greeting: 'Hi '.($request?->customer?->full_name ?? 'there').',',
+            lines: ['We corrected the event details in your contract. Please log in to review and sign the new version.'],
+            details: array_filter([
+                'Project' => (string) $project->project_code,
+                'Contract version' => (string) $version,
+                'Venue' => $request?->venue,
+                'Guests' => $request?->guest_count ? (string) $request->guest_count : null,
+                'Event time' => $request?->event_start_time ? $time($request->event_start_time).' – '.$time($request->event_end_time) : null,
+            ]),
+        ));
+    }
+
+    /** The Design Specialist was assigned to the project. */
     public static function designerAssigned(Project $project): void
     {
         $project->loadMissing(['designSpecialist.user', 'serviceRequest']);

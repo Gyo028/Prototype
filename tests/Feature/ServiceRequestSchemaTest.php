@@ -44,7 +44,7 @@ function newStandardRequest(Customer $customer, array $overrides = []): ServiceR
 
 test('the tables follow the ERD column names', function () {
     expect(Schema::getColumnListing('customer'))->toEqualCanonicalizing([
-        'customer_id', 'user_id', 'first_name', 'last_name', 'company_name', 'contact_number', 'address', 'created_at', 'updated_at',
+        'customer_id', 'user_id', 'first_name', 'middle_name', 'last_name', 'company_name', 'contact_number', 'address', 'created_at', 'updated_at',
     ]);
     expect(Schema::getColumnListing('service_requests'))->toEqualCanonicalizing([
         'service_request_id', 'customer_id', 'request_type', 'event_type_id', 'project_title', 'request_date',

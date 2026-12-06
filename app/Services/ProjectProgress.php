@@ -590,15 +590,23 @@ class ProjectProgress
         }
 
         if ($contract->status === Contract::STATUS_ISSUED) {
-            $rejected = $project->contracts->firstWhere('version_number', $contract->version_number - 1);
+            $previous = $project->contracts->firstWhere('version_number', $contract->version_number - 1);
 
-            if ($rejected?->status === Contract::STATUS_REJECTED) {
+            if ($contract->correction_requested_at !== null) {
+                return $action('Your correction request was sent', 'Our Project Manager is checking what you reported and will send a corrected contract.');
+            }
+
+            if ($previous?->status === Contract::STATUS_REJECTED) {
                 return $action(
                     'Your signed contract was not accepted',
-                    ($rejected->rejection_reason ? 'Reason: '.rtrim($rejected->rejection_reason, '. ').'. ' : '').'Please review and sign the contract again.',
+                    ($previous->rejection_reason ? 'Reason: '.rtrim($previous->rejection_reason, '. ').'. ' : '').'Please review and sign the contract again.',
                     true,
                     'Sign contract',
                 );
+            }
+
+            if ($previous?->status === Contract::STATUS_REPLACED) {
+                return $action('Your contract was corrected', 'Please review the corrected details, then sign it.', true, 'Sign contract');
             }
 
             return $action('Review and sign your contract', 'Read the contract, then sign it here or upload a signed copy.', true, 'Sign contract');

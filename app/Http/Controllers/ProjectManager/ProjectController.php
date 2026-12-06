@@ -265,42 +265,68 @@ class ProjectController extends Controller
             ->values()->all();
     }
 
-            /**
-     * The contract the Project Manager reviews, in the page's shape, or null while the
-     * customer has not signed the first version. After a rejection the group's code issues
-     * the next version to sign; until it is signed, the rejected one is shown.
+    /**
+     * The contract in the page's shape, or null before it is issued: the newest version
+     * with its files, the final bill, what the customer reported as wrong, the event
+     * details the Project Manager can correct before it is signed, and the earlier versions.
      */
     private static function contract(Project $p): ?array
     {
         $versions = $p->contracts->sortByDesc('version_number')->values();
-        $c = $versions->first(fn (Contract $c) => $c->status !== Contract::STATUS_ISSUED);
+        $current = $versions->first();
 
-        if ($c === null) {
+        if ($current === null) {
             return null;
         }
 
-        return [
+        $base = "/project-manager/projects/{$p->project_id}/contracts";
+        $version = fn (Contract $c) => [
+            'id' => $c->contract_id,
             'code' => $c->code(),
             'version' => $c->version_number,
-            'amount' => (float) ($c->contract_data['quotation']['total'] ?? 0),
-            'file' => [
+            'status' => $c->status, // issued | signed | verified | rejected | replaced
+            'issuedAt' => $c->issued_at->toIso8601String(),
+            'file' => ['name' => $c->downloadName(), 'url' => "{$base}/{$c->contract_id}/file?file=contract"],
+            'signedFile' => $c->signed_contract_path ? [
                 'name' => $c->downloadName('signed'),
-                'url' => "/project-manager/projects/{$p->project_id}/contracts/{$c->contract_id}/file",
-            ],
-            'submittedAt' => ($c->signed_at ?? $c->issued_at)->toIso8601String(),
-            'status' => match ($c->status) {
-                Contract::STATUS_VERIFIED => 'Approved',
-                Contract::STATUS_REJECTED => 'Rejected',
-                default => 'For Review',
-            },
-            'review' => $c->reviewed_at ? [
-                'remarks' => $c->rejection_reason,
-                'checklist' => array_values($c->checklist ?? []),
-                'reviewedBy' => $c->reviewer?->name ?? 'Project Manager',
-                'reviewedAt' => $c->reviewed_at->toIso8601String(),
+                'url' => "{$base}/{$c->contract_id}/file",
+                'extension' => $c->signedExtension(),
+            ] : null,
+            'executedFile' => $c->executed_contract_path ? [
+                'name' => $c->downloadName('executed'),
+                'url' => "{$base}/{$c->contract_id}/file?file=executed",
+            ] : null,
+            'signedAt' => $c->signed_at?->toIso8601String(),
+            'signMethod' => $c->sign_method,
+            'signerName' => $c->signer_name,
+            'reviewedBy' => $c->reviewed_at ? ($c->reviewer?->name ?? 'Project Manager') : null,
+            'reviewedAt' => $c->reviewed_at?->toIso8601String(),
+            'rejectionReason' => $c->rejection_reason,
+            'replacedReason' => $c->replaced_reason,
+            'correction' => $c->correction_requested_at ? [
+                'note' => (string) $c->correction_note,
+                'requestedAt' => $c->correction_requested_at->toIso8601String(),
             ] : null,
         ];
+
+        $request = $p->serviceRequest;
+        $time = fn (?string $t) => $t ? substr($t, 0, 5) : null;
+        $final = $p->billings->where('billing_type', Billing::TYPE_FINAL_BILLING)->sortBy('billing_id')->first();
+
+        return $version($current) + [
+            'amount' => (float) ($current->contract_data['quotation']['total'] ?? 0),
+            'finalBill' => $final ? ['amount' => (float) $final->amount, 'dueDate' => $final->due_date->toDateString()] : null,
+            'canEdit' => $p->status->status_name === ProjectStatus::CONTRACT && $current->status === Contract::STATUS_ISSUED,
+            'details' => [
+                'venue' => $request->venue,
+                'guests' => $request->guest_count,
+                'startTime' => $time($request->event_start_time),
+                'endTime' => $time($request->event_end_time),
+            ],
+            'history' => $versions->slice(1)->map($version)->values()->all(),
+        ];
     }
+
     private const FILE_CATEGORIES = [
         DesignProposalFile::CATEGORY_2D => '2D design',
         DesignProposalFile::CATEGORY_3D => '3D visualization',

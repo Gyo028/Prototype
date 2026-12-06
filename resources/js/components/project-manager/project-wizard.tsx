@@ -286,7 +286,7 @@ export default function ProjectWizard({ project: serverProject, specialists, set
                             {selected === 'contract' && (
                                 <>
                                     {part('contract', null, <ContractStep key={project.id} {...stepProps} />)}
-                                    {part('payments', 'contract', <PaymentsStep key={project.id} {...stepProps} />)}
+                                    {part('payments', null, <PaymentsStep key={project.id} {...stepProps} />)}
                                 </>
                             )}
 

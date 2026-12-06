@@ -80,7 +80,6 @@ class ContractSeeder extends Seeder
             'reviewed_by' => $manager?->id,
             'reviewed_at' => $verifiedAt,
             'verified_at' => $verifiedAt,
-            'checklist' => Contracts::CHECKLIST,
         ]);
 
         $contracts->execute($contract->refresh(), $verifiedAt);

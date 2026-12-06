@@ -18,10 +18,15 @@ use App\Services\ReservationFees;
 use Database\Seeders\ServiceAssetSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use App\Mail\CustomerActionMail;
 use App\Mail\NoticeMail;
 use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
 
+/*
+ * Project Manager > Projects > Contract: correct the event details before the customer
+ * signs, then verify the signed contract or reject it with a reason.
+ */
 
 beforeEach(function () {
     $this->withoutVite();
@@ -117,50 +122,53 @@ function pmCtPage($test): array
     return $project;
 }
 
-test('the page waits for the signature, then shows the signed contract for review', function () {
-    expect(pmCtPage($this)['contract'])->toBeNull();
-
-    pmCtSign($this);
+test('the issued contract shows with its final bill and the details printed on it', function () {
     $contract = pmCtPage($this)['contract'];
 
     expect($contract['code'])->toBe($this->contract->code())
         ->and($contract['version'])->toBe(1)
+        ->and($contract['status'])->toBe('issued')
         ->and($contract['amount'])->toEqual(200000)
-        ->and($contract['status'])->toBe('For Review')
-        ->and($contract['file']['name'])->toBe('signed-contract.pdf')
-        ->and($contract['file']['url'])->toBe("/project-manager/projects/{$this->project->project_id}/contracts/{$this->contract->contract_id}/file")
-        ->and($contract['review'])->toBeNull();
+        ->and($contract['finalBill']['amount'])->toEqual(175000) // ₱200,000 − ₱25,000, issued with the contract
+        ->and($contract['canEdit'])->toBeTrue()
+        ->and($contract['details'])->toBe(['venue' => 'Grand Palace Events Hall, Quezon City', 'guests' => 150, 'startTime' => '14:00', 'endTime' => '22:00'])
+        ->and($contract['file']['url'])->toBe("/project-manager/projects/{$this->project->project_id}/contracts/{$this->contract->contract_id}/file?file=contract")
+        ->and($contract['signedFile'])->toBeNull()
+        ->and($contract['history'])->toBe([]);
 });
 
-test('approving needs every checklist item', function () {
+test('the signed copy shows for review, and the event details can no longer be edited', function () {
     pmCtSign($this);
+    $contract = pmCtPage($this)['contract'];
 
-    ctDecide($this, 'approve', ['checklist' => ['signed', 'details']])->assertSessionHasErrors('checklist');
-
-    expect($this->contract->refresh()->status)->toBe(Contract::STATUS_SIGNED);
+    expect($contract['status'])->toBe('signed')
+        ->and($contract['canEdit'])->toBeFalse()
+        ->and($contract['signedFile']['name'])->toBe('signed-contract.pdf')
+        ->and($contract['signedFile']['extension'])->toBe('pdf')
+        ->and($contract['signedFile']['url'])->toBe("/project-manager/projects/{$this->project->project_id}/contracts/{$this->contract->contract_id}/file")
+        ->and($contract['signMethod'])->toBe('upload');
 });
 
-test('approving verifies the contract, issues the final bill and starts fabrication', function () {
+test('verifying the contract makes the fully signed copy and starts fabrication, with no new bill', function () {
     pmCtSign($this);
 
-    ctDecide($this, 'approve', ['checklist' => Contracts::CHECKLIST])->assertSessionHasNoErrors();
+    ctDecide($this, 'approve', [])->assertSessionHasNoErrors();
 
     $this->contract->refresh();
     expect($this->contract->status)->toBe(Contract::STATUS_VERIFIED)
         ->and($this->contract->reviewed_by)->toBe($this->pm->id)
-        ->and($this->contract->checklist)->toBe(Contracts::CHECKLIST)
         ->and($this->contract->executed_contract_path)->not->toBeNull()
         ->and($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->pluck('amount')->map(fn ($a) => (float) $a)->all())
-        ->toBe([175000.0]) // Nov 30: one final bill (₱200,000 − ₱25,000)
-        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::FABRICATING); // work starts once the contract is verified
+        ->toBe([175000.0])
+        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::FABRICATING);
 
     $page = pmCtPage($this)['contract'];
-    expect($page['status'])->toBe('Approved')
-        ->and($page['review']['reviewedBy'])->toBe('Paolo Reyes')
-        ->and($page['review']['checklist'])->toBe(Contracts::CHECKLIST);
+    expect($page['status'])->toBe('verified')
+        ->and($page['reviewedBy'])->toBe('Paolo Reyes')
+        ->and($page['executedFile']['url'])->toBe("/project-manager/projects/{$this->project->project_id}/contracts/{$this->contract->contract_id}/file?file=executed");
 });
 
-test('a contract cannot be rejected without remarks', function () {
+test('a contract cannot be rejected without a reason', function () {
     pmCtSign($this);
 
     ctDecide($this, 'reject', ['remarks' => '  '])->assertSessionHasErrors('remarks');
@@ -168,27 +176,27 @@ test('a contract cannot be rejected without remarks', function () {
     expect($this->contract->refresh()->status)->toBe(Contract::STATUS_SIGNED);
 });
 
-test('rejecting saves the remarks and issues the next version to sign', function () {
+test('rejecting saves the reason and issues the next version to sign', function () {
     pmCtSign($this);
 
-    ctDecide($this, 'reject', ['remarks' => 'Page 2 is not signed.', 'checklist' => ['details']])->assertSessionHasNoErrors();
+    ctDecide($this, 'reject', ['remarks' => 'Page 2 is not signed.'])->assertSessionHasNoErrors();
 
     expect($this->contract->refresh()->status)->toBe(Contract::STATUS_REJECTED)
         ->and($this->contract->rejection_reason)->toBe('Page 2 is not signed.')
         ->and($this->project->contracts()->where('version_number', 2)->value('status'))->toBe(Contract::STATUS_ISSUED);
 
-    // Until version 2 is signed, the page shows the rejection.
     $page = pmCtPage($this)['contract'];
-    expect($page['version'])->toBe(1)
-        ->and($page['status'])->toBe('Rejected')
-        ->and($page['review']['remarks'])->toBe('Page 2 is not signed.');
+    expect($page['version'])->toBe(2)
+        ->and($page['status'])->toBe('issued')
+        ->and($page['history'][0]['status'])->toBe('rejected')
+        ->and($page['history'][0]['rejectionReason'])->toBe('Page 2 is not signed.');
 });
 
 test('an unsigned or already reviewed contract cannot be reviewed', function () {
-    ctDecide($this, 'approve', ['checklist' => Contracts::CHECKLIST])->assertSessionHasErrors('remarks'); // not signed yet
+    ctDecide($this, 'approve', [])->assertSessionHasErrors('remarks'); // not signed yet
 
     pmCtSign($this);
-    ctDecide($this, 'approve', ['checklist' => Contracts::CHECKLIST]);
+    ctDecide($this, 'approve', []);
     ctDecide($this, 'reject', ['remarks' => 'Too late.'])->assertSessionHasErrors('remarks');
 
     expect($this->contract->refresh()->status)->toBe(Contract::STATUS_VERIFIED);
@@ -196,9 +204,9 @@ test('an unsigned or already reviewed contract cannot be reviewed', function () 
 
 test('verifying the final bill payment keeps the project in Fabricating', function () {
     pmCtSign($this);
-    ctDecide($this, 'approve', ['checklist' => Contracts::CHECKLIST]);
+    ctDecide($this, 'approve', []);
 
-    // Fabrication already started when the contract was verified; paying the one final bill doesn't move the status.
+    // Fabrication already started when the contract was verified; paying the final bill doesn't move the status.
     $finalBill = $this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->sole();
     Storage::put('receipts/down.jpg', 'receipt');
     $payment = $finalBill->payments()->create([
@@ -220,20 +228,126 @@ test('verifying the final bill payment keeps the project in Fabricating', functi
     expect($this->project->refresh()->status->status_name)->toBe(ProjectStatus::FABRICATING);
 });
 
-test('the project manager can open the signed contract; other roles cannot', function () {
-    pmCtSign($this);
+test('paying the final bill before the contract is verified keeps the project in Contract', function () {
+    $finalBill = $this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->sole();
+    Storage::put('receipts/early.jpg', 'receipt');
+    $payment = $finalBill->payments()->create([
+        'amount_paid' => $finalBill->amount,
+        'payment_reference' => '1122334455',
+        'payment_date' => now(),
+        'receipt_file_name' => 'early.jpg',
+        'receipt_file_path' => 'receipts/early.jpg',
+        'submitted_at' => now(),
+        'payment_method' => Payment::METHOD_QR_PH,
+        'status' => Payment::STATUS_SUBMITTED,
+        'recorded_by' => $this->customerUser->id,
+    ]);
 
-    $this->actingAs($this->pm)->get(route('project-manager.projects.contract.file', [$this->project, $this->contract]))->assertOk();
-    $this->actingAs($this->customerUser)->get(route('project-manager.projects.contract.file', [$this->project, $this->contract]))->assertForbidden();
+    $this->actingAs($this->pm)
+        ->patch(route('project-manager.projects.payments.verify', [$this->project, $payment]))
+        ->assertSessionHasNoErrors();
+
+    expect($this->project->refresh()->status->status_name)->toBe(ProjectStatus::CONTRACT);
 });
 
-/* ---------- fix list (Nov 27): Workflow emails ---------- */
+test('the project manager can open the contract files; other roles cannot', function () {
+    pmCtSign($this);
+    $url = route('project-manager.projects.contract.file', [$this->project, $this->contract]);
 
-test('the customer is emailed when the contract is returned', function () {
+    $this->actingAs($this->pm)->get($url)->assertOk();
+    $this->actingAs($this->pm)->get($url.'?file=contract&download=1')->assertDownload($this->contract->downloadName());
+    $this->actingAs($this->customerUser)->get($url)->assertForbidden();
+});
+
+/* ---------- Corrections before signing ---------- */
+
+/** This project's row on the Projects table. */
+function plRowFor($test): array
+{
+    $rows = [];
+    $test->actingAs($test->pm)->get(route('project-manager.projects'))
+        ->assertOk()
+        ->assertInertia(function (Assert $page) use (&$rows) {
+            $all = $page->toArray();
+            $rows = ($all['props'] ?? $all)['projects'];
+        });
+
+    return collect($rows)->firstWhere('id', $test->project->project_id);
+}
+
+function pmCtDetails($test, array $data)
+{
+    return $test->actingAs($test->pm)->patch(route('project-manager.projects.contract.details', $test->project), array_merge([
+        'venue' => 'Grand Palace Events Hall, Quezon City',
+        'guests' => 150,
+        'startTime' => '14:00',
+        'endTime' => '22:00',
+    ], $data));
+}
+
+test('correcting the event details updates the project and issues a corrected version', function () {
+    Mail::fake();
+    $this->contract->update(['correction_note' => 'Wrong venue.', 'correction_requested_at' => now()]);
+
+    pmCtDetails($this, ['venue' => 'Grand Ballroom, Marquis Events Place', 'guests' => 180, 'startTime' => '15:00'])->assertSessionHasNoErrors();
+
+    $request = $this->project->serviceRequest->refresh();
+    expect($request->venue)->toBe('Grand Ballroom, Marquis Events Place')
+        ->and((int) $request->guest_count)->toBe(180)
+        ->and(substr($request->event_start_time, 0, 5))->toBe('15:00');
+
+    $v2 = $this->project->contracts()->where('version_number', 2)->sole();
+    expect($this->contract->refresh()->status)->toBe(Contract::STATUS_REPLACED)
+        ->and($this->contract->replaced_reason)->toBe('Event details corrected by the Project Manager.')
+        ->and($v2->status)->toBe(Contract::STATUS_ISSUED)
+        ->and($v2->contract_data['project']['venue'])->toBe('Grand Ballroom, Marquis Events Place')
+        ->and($v2->contract_data['project']['guests'])->toBe(180)
+        ->and($v2->correction_requested_at)->toBeNull()
+        // The price didn't change, so neither did the final bill.
+        ->and($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->count())->toBe(1);
+    Storage::assertExists($v2->contract_file_path);
+
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Your corrected contract is ready' && $m->details['Venue'] === 'Grand Ballroom, Marquis Events Place');
+
+    $page = pmCtPage($this)['contract'];
+    expect($page['version'])->toBe(2)
+        ->and($page['correction'])->toBeNull()
+        ->and($page['history'][0]['status'])->toBe('replaced')
+        ->and($page['history'][0]['correction']['note'])->toBe('Wrong venue.');
+});
+
+test('the event details need a change, valid values and an unsigned contract', function () {
+    pmCtDetails($this, [])->assertSessionHasErrors(['venue' => 'Nothing was changed.']);
+    pmCtDetails($this, ['venue' => ''])->assertSessionHasErrors('venue');
+    pmCtDetails($this, ['guests' => 0])->assertSessionHasErrors('guests');
+    pmCtDetails($this, ['endTime' => '16:00'])->assertSessionHasErrors('endTime'); // shorter than the minimum event length
+
+    pmCtSign($this);
+    pmCtDetails($this, ['venue' => 'Somewhere else'])->assertSessionHasErrors('venue');
+
+    expect($this->project->contracts()->count())->toBe(1);
+});
+
+test('the customer reports a wrong detail; the Project Manager is emailed and asked to correct it', function () {
+    Mail::fake();
+
+    $this->actingAs($this->customerUser)
+        ->post(route('customer.projects.contract.report', $this->project), ['note' => 'The venue should be the Grand Ballroom.'])
+        ->assertSessionHasNoErrors();
+
+    Mail::assertSent(CustomerActionMail::class, fn (CustomerActionMail $m) => $m->hasTo('pm@example.com') && str_starts_with($m->subjectLine, 'Contract correction requested'));
+
+    expect(pmCtPage($this)['contract']['correction']['note'])->toBe('The venue should be the Grand Ballroom.')
+        ->and(plRowFor($this))->toMatchArray(['next' => 'Correct the contract details the customer reported', 'attention' => true]);
+});
+
+/* ---------- Emails ---------- */
+
+test('the customer is emailed the reason when the contract is not accepted', function () {
     Mail::fake();
     pmCtSign($this);
 
     ctDecide($this, 'reject', ['remarks' => 'Page 2 is not signed.'])->assertSessionHasNoErrors();
 
-    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Please resubmit your contract' && $m->details['Remarks'] === 'Page 2 is not signed.');
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Please sign your contract again' && $m->details['Reason'] === 'Page 2 is not signed.');
 });

@@ -10,7 +10,7 @@
  *   4. Design Assignment
  *   5. Design Proposal
  *   6. Contract  needs: the customer's signed contract
- *   7. Payments  needs: the down payment / final payment billings paid
+ *   7. Payments  the final bill (issued with the contract) and any additional charges
  *
  * A step stays locked until the step before it is complete.
  * The SAMPLE_PROJECTS list is only used while the backend is not ready yet.
@@ -160,7 +160,7 @@ export type DesignProposal = {
     quotation: Quotation | null; // finalized by the Project Manager when approving
     files?: (StoredFile & { category: string })[]; // backend only: the designer's files (2D design, 3D visualization, other)
     externalLink?: string | null; // backend only: e.g. a shared folder with large 3D files
-    quotationPdfUrl?: string | null; // backend only: the finalized quotation PDF, once the PM approved (Scope #14)
+    quotationPdfUrl?: string | null; // backend only: the finalized quotation PDF, once the PM approved
     history?: VersionRow[]; // backend only: every submitted version, newest first; one opens in a pop-up
     estimate?: { kind: 'initial' | 'budget'; amount: number | null; min: number | null; max: number | null }; // backend only
     previousReturn?: { version: number; by: string; remarks: string | null; at: string } | null; // backend only
@@ -175,31 +175,35 @@ export type DesignProposal = {
 
 /* ---------- contract ---------- */
 
-export type ContractStatus = 'For Review' | 'Approved' | 'Rejected';
+export type ContractStatus = 'issued' | 'signed' | 'verified' | 'rejected' | 'replaced';
 
-/** What the Project Manager must confirm before a contract can be approved. */
-export const CONTRACT_CHECKLIST = [
-    { id: 'signed', label: 'Signed by the customer on every signature line' },
-    { id: 'details', label: 'Project details match the approved project (event date, venue, services)' },
-    { id: 'amount', label: 'Contract amount and payment terms match the quotation' },
-    { id: 'complete', label: 'All pages are complete and readable' },
-] as const;
+/** One version of the contract. */
+export type ContractVersion = {
+    id: number;
+    code: string; // e.g. "CON-26-0012"
+    version: number;
+    status: ContractStatus; // replaced = an unsigned version superseded by a corrected one
+    issuedAt: string; // ISO date-time
+    file: StoredFile; // the generated, unsigned contract
+    signedFile: (StoredFile & { extension: string | null }) | null; // the customer's signed copy
+    executedFile: StoredFile | null; // fully signed (customer and Owner), once verified
+    signedAt: string | null;
+    signMethod: 'electronic' | 'upload' | null;
+    signerName: string | null;
+    reviewedBy: string | null;
+    reviewedAt: string | null;
+    rejectionReason: string | null;
+    replacedReason: string | null;
+    correction: { note: string; requestedAt: string } | null; // what the customer reported as wrong before signing
+};
 
-export type ChecklistId = (typeof CONTRACT_CHECKLIST)[number]['id'];
-
-export type ContractSubmission = {
-    code: string; // e.g. "CON-0001"
-    version: number; // 2 or more = re-submitted after a rejection
-    amount: number;
-    file: StoredFile;
-    submittedAt: string; // ISO date-time
-    status: ContractStatus;
-    review: {
-        remarks: string | null; // required when rejected
-        checklist: ChecklistId[];
-        reviewedBy: string;
-        reviewedAt: string; // ISO date-time
-    } | null;
+/** The newest version, with what the Project Manager needs around it. */
+export type ContractSubmission = ContractVersion & {
+    amount: number; // the contract price (the approved quotation)
+    finalBill: { amount: number; dueDate: string } | null; // issued with the contract
+    canEdit: boolean; // the event details can be corrected until the customer signs
+    details: { venue: string; guests: number | null; startTime: string | null; endTime: string | null };
+    history: ContractVersion[]; // earlier versions, newest first
 };
 
 /* ---------- the project ---------- */
@@ -324,7 +328,7 @@ export function isStepComplete(p: Project, key: PartKey): boolean {
         case 'designProposal':
             return p.designProposal?.status === 'Approved';
         case 'contract':
-            return p.contract?.status === 'Approved';
+            return p.contract?.status === 'verified';
         case 'payments':
             return p.billings.length > 0 && p.billings.every((b) => billingStatus(b, p.payments) === 'Paid');
         case 'fabrication':
@@ -373,9 +377,11 @@ export function waitingReason(p: Project, key: PartKey): string | null {
             return null;
         }
         case 'contract':
-            if (!p.contract) return 'Waiting for the customer to sign and upload the project contract.';
-            if (p.contract.status === 'Rejected') return 'Waiting for the customer to re-submit the signed contract.';
-            return null;
+            if (!p.contract) return 'Waiting for the contract to be issued.';
+            if (p.contract.status !== 'issued' || p.contract.correction) return null; // signed, or a correction to make
+            return p.contract.history[0]?.status === 'rejected'
+                ? 'Waiting for the customer to sign the contract again.'
+                : 'Waiting for the customer to sign the contract.';
         case 'payments': {
             if (p.billings.length === 0) return 'Waiting for the billing to be issued to the customer.';
             if (p.payments.some((x) => x.billingId !== null && x.status === 'For Verification')) return null;
@@ -392,12 +398,11 @@ export function waitingReason(p: Project, key: PartKey): string | null {
 const partsOf = (key: StepKey): readonly PartKey[] => STEPS.find((s) => s.key === key)?.parts ?? [];
 
 /**
- * Whether a whole wizard step is finished.
- * You can change it to "the contract is verified.
- * still collected inside the Contract step (completion and payment are tracked separately).
+ * Whether a whole wizard step is finished. The Contract step is finished once the
+ * contract is verified; the final bill shown with it is paid any time before completion.
  */
 export function isWizardStepComplete(p: Project, key: StepKey): boolean {
-        // Real data: the steps before the one the database says the project is on are done,
+    // Real data: the steps before the one the database says the project is on are done,
     // even when their details are not connected to the page yet.
     if (p.statusName === 'Completed') return true;
     if (p.stage) {
@@ -482,6 +487,42 @@ function sampleSubmittedAt(code: string) {
     const mm = String(date.getMonth() + 1).padStart(2, '0');
     const dd = String(date.getDate()).padStart(2, '0');
     return `${yyyy}-${mm}-${dd}T09:00:00+08:00`;
+}
+
+/** A sample contract version (the files open with the real data only). */
+function sampleVersion(code: string, version: number, status: ContractStatus, issuedAt: string, extra: Partial<ContractVersion> = {}): ContractVersion {
+    const signed = status !== 'issued' && status !== 'replaced';
+    return {
+        id: Number(code.replace(/\D/g, '')) * 10 + version,
+        code,
+        version,
+        status,
+        issuedAt,
+        file: { name: `${code}_v${version}_Contract.pdf`, url: '' },
+        signedFile: signed ? { name: `${code}_v${version}_Signed-Contract.pdf`, url: '', extension: 'pdf' } : null,
+        executedFile: status === 'verified' ? { name: `${code}_v${version}_Fully-Signed-Contract.pdf`, url: '' } : null,
+        signedAt: signed ? issuedAt : null,
+        signMethod: signed ? 'electronic' : null,
+        signerName: null,
+        reviewedBy: status === 'verified' || status === 'rejected' ? 'Project Manager' : null,
+        reviewedAt: null,
+        rejectionReason: null,
+        replacedReason: null,
+        correction: null,
+        ...extra,
+    };
+}
+
+/** A sample contract: the newest version plus its price, final bill and the event details. */
+function sampleContract(current: ContractVersion, amount: number, reservationFee: number, venue: string, history: ContractVersion[] = []): ContractSubmission {
+    return {
+        ...current,
+        amount,
+        finalBill: { amount: amount - reservationFee, dueDate: '2027-01-29' },
+        canEdit: current.status === 'issued',
+        details: { venue, guests: 150, startTime: '15:00', endTime: '22:00' },
+        history,
+    };
 }
 
 /** Fills in the fields every sample shares, so each sample only lists what is different. */
@@ -715,15 +756,7 @@ const SAMPLE_PROJECTS: Project[] = [
         siteAssessment: siteAssessment('2026-10-28'),
         assignment: assignment(22, 'Miguel Santiago'),
         designProposal: approvedProposal(185000),
-        contract: {
-            code: 'CON-0012',
-            version: 1,
-            amount: 185000,
-            file: { name: 'CON-0012_Bautista_signed.pdf', url: '' },
-            submittedAt: '2026-11-11T09:30:00+08:00',
-            status: 'For Review',
-            review: null,
-        },
+        contract: sampleContract(sampleVersion('CON-0012', 1, 'signed', '2026-11-11T09:30:00+08:00'), 185000, 15000, 'SMX Convention Center, Pasay City'),
     }),
     // Step 6: contract rejected, waiting for the customer to re-submit
     sample({
@@ -739,20 +772,18 @@ const SAMPLE_PROJECTS: Project[] = [
         siteAssessment: siteAssessment('2026-10-20'),
         assignment: assignment(21, 'Camille Ocampo'),
         designProposal: approvedProposal(142000),
-        contract: {
-            code: 'CON-0009',
-            version: 1,
-            amount: 142000,
-            file: { name: 'CON-0009_Tan_signed.pdf', url: '' },
-            submittedAt: '2026-11-07T11:20:00+08:00',
-            status: 'Rejected',
-            review: {
-                remarks: 'Page 3 is missing the customer signature. Please sign every page and upload the contract again.',
-                checklist: ['details', 'amount', 'complete'],
-                reviewedBy: 'Project Manager',
-                reviewedAt: '2026-11-08T08:50:00+08:00',
-            },
-        },
+        contract: sampleContract(
+            sampleVersion('CON-0009', 2, 'issued', '2026-11-08T08:50:00+08:00'),
+            142000,
+            10000,
+            'The Blue Leaf Pavilion, Taguig City',
+            [
+                sampleVersion('CON-0009', 1, 'rejected', '2026-11-07T11:20:00+08:00', {
+                    rejectionReason: 'Page 3 is missing the customer signature. Please sign every page and upload the contract again.',
+                    reviewedAt: '2026-11-08T08:50:00+08:00',
+                }),
+            ],
+        ),
     }),
     // Planning completed: contract verified and every billing paid
     sample({
@@ -768,20 +799,7 @@ const SAMPLE_PROJECTS: Project[] = [
         siteAssessment: siteAssessment('2026-10-10'),
         assignment: assignment(23, 'Trisha Valdez'),
         designProposal: approvedProposal(298000),
-        contract: {
-            code: 'CON-0013',
-            version: 1,
-            amount: 298000,
-            file: { name: 'CON-0013_Lim_signed.pdf', url: '' },
-            submittedAt: '2026-11-03T15:00:00+08:00',
-            status: 'Approved',
-            review: {
-                remarks: null,
-                checklist: ['signed', 'details', 'amount', 'complete'],
-                reviewedBy: 'Project Manager',
-                reviewedAt: '2026-11-04T10:00:00+08:00',
-            },
-        },
+        contract: sampleContract(sampleVersion('CON-0013', 1, 'verified', '2026-11-03T15:00:00+08:00', { reviewedAt: '2026-11-04T10:00:00+08:00' }), 298000, 15000, 'Manila Cathedral and Bayleaf Intramuros, Manila'),
         billings: [
             { id: 1, type: 'Final Bill', amount: 149000, issuedAt: '2026-11-04T10:05:00+08:00' },
             { id: 2, type: 'Additional Charge', amount: 149000, issuedAt: '2026-11-04T10:05:00+08:00' },
@@ -890,20 +908,7 @@ const SAMPLE_PROJECTS: Project[] = [
         siteAssessment: siteAssessment('2026-10-14'),
         assignment: assignment(22, 'Miguel Santiago'),
         designProposal: approvedProposal(220000),
-        contract: {
-            code: 'CON-0015',
-            version: 1,
-            amount: 220000,
-            file: { name: 'CON-0015_Santos_signed.pdf', url: '' },
-            submittedAt: '2026-11-08T09:00:00+08:00',
-            status: 'Approved',
-            review: {
-                remarks: null,
-                checklist: ['signed', 'details', 'amount', 'complete'],
-                reviewedBy: 'Project Manager',
-                reviewedAt: '2026-11-09T10:00:00+08:00',
-            },
-        },
+        contract: sampleContract(sampleVersion('CON-0015', 1, 'verified', '2026-11-08T09:00:00+08:00', { reviewedAt: '2026-11-09T10:00:00+08:00' }), 220000, 10000, 'Shangri-La The Fort, Taguig City'),
         billings: [
             { id: 3, type: 'Final Bill', amount: 110000, issuedAt: '2026-11-09T10:05:00+08:00' },
             { id: 4, type: 'Additional Charge', amount: 110000, issuedAt: '2026-11-09T10:05:00+08:00' },
