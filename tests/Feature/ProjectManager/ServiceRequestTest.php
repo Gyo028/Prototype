@@ -296,39 +296,33 @@ test('the customer is emailed the decision', function () {
     Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Your service request was rejected' && $m->details['Remarks'] === 'Fully booked.');
 });
 
-test('the calendar shows the event dates of approved projects and hides cancelled ones', function () {
+test('the calendar shows the milestones of approved projects and hides cancelled ones', function () {
     $request = pmRequest($this->customer);
     $this->actingAs($this->pm)->patch(route('project-manager.service-requests.approve', $request), ['remarks' => '']);
     $project = Project::query()->where('service_request_id', $request->service_request_id)->first();
+    $month = $request->start_date->format('Y-m');
 
-    $events = null;
-    $this->actingAs($this->pm)->get(route('project-manager.calendar'))->assertOk()
-        ->assertInertia(function (Assert $page) use (&$events) {
+    $milestones = null;
+    $this->actingAs($this->pm)->get(route('project-manager.calendar').'?month='.$month)->assertOk()
+        ->assertInertia(function (Assert $page) use (&$milestones) {
             $all = $page->toArray();
-            $events = ($all['props'] ?? $all)['events'];
+            $milestones = ($all['props'] ?? $all)['milestones'];
         });
-    expect($events)->toHaveCount(1)
-        ->and($events[0]['code'])->toBe($project->project_code)
-        ->and($events[0]['startDate'])->toBe($request->start_date->toDateString())
-        ->and($events[0]['statusName'])->toBe('Consultation');
+    expect($milestones)->toHaveCount(1)
+        ->and($milestones[0]['type'])->toBe('event')
+        ->and($milestones[0]['code'])->toBe($project->project_code)
+        ->and($milestones[0]['startDate'])->toBe($request->start_date->toDateString());
 
     $project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::CANCELLED)]);
-    $this->actingAs($this->pm)->get(route('project-manager.calendar'))
-        ->assertInertia(fn (Assert $page) => $page->has('events', 0));
+    $this->actingAs($this->pm)->get(route('project-manager.calendar').'?month='.$month)
+        ->assertInertia(fn (Assert $page) => $page->has('milestones', 0));
 });
 
 /* ---------- Dashboard and Billing & Payments ---------- */
 
-test('the dashboard shows the real projects and service requests', function () {
-    pmRequest($this->customer);
-    $approved = pmRequest($this->customer);
-    $this->actingAs($this->pm)->patch(route('project-manager.service-requests.approve', $approved), ['remarks' => '']);
-
+test('the dashboard shows its header only for now', function () {
     $this->actingAs($this->pm)->get(route('project-manager.dashboard'))->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->component('project-manager/dashboard')
-            ->has('projects', 1)
-            ->has('requests', 2)
-            ->where('requests.0.status', 'Pending'));
+        ->assertInertia(fn (Assert $page) => $page->component('project-manager/dashboard')->missing('projects')->missing('requests'));
 });
 
 test('the billing and payments page lists only projects that have bills', function () {

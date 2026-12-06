@@ -32,6 +32,8 @@ export type RequestPageProps = {
     submittedAt: string;
     decision: { status: 'approved' | 'rejected'; remarks: string | null; decidedBy: string | null; decidedAt: string | null } | null;
     project: { id: number; code: string } | null;
+    /** The Owner's read-only copy: where the back link goes (their project page) instead of Service Requests. */
+    backTo?: { href: string; label: string };
 };
 
 type TabKey = 'details' | 'services' | 'notes';
@@ -46,7 +48,7 @@ const REJECT_REASONS: { label: string; text: string }[] = [
     { label: 'Requested setup not something we offer', text: 'The requested setup is not one of the services we offer.' },
 ];
 
-export default function ProjectRequestDetail({ request: r, layout, customer, submittedAt, decision, project }: RequestPageProps) {
+export default function ProjectRequestDetail({ request: r, layout, customer, submittedAt, decision, project, backTo }: RequestPageProps) {
     const custom = r.requestType === 'custom';
     const pending = decision === null;
     const [tab, setTab] = useState<TabKey>('details');
@@ -84,10 +86,10 @@ export default function ProjectRequestDetail({ request: r, layout, customer, sub
 
     return (
         <div className="mx-auto w-full max-w-[1150px]">
-            <Head title={`${r.code} · Service Requests`} />
+            <Head title={`${r.code} · ${backTo ? 'Project details' : 'Service Requests'}`} />
 
-            <Link href={REQUESTS_URL} className="mb-4 inline-flex items-center gap-1.5 text-sm font-bold text-gold-dark hover:underline">
-                <ArrowLeft className="size-4" /> Service Requests
+            <Link href={backTo?.href ?? REQUESTS_URL} className="mb-4 inline-flex items-center gap-1.5 text-sm font-bold text-gold-dark hover:underline">
+                <ArrowLeft className="size-4" /> {backTo?.label ?? 'Service Requests'}
             </Link>
 
             {/* overflow-clip, not overflow-hidden: the action bar is sticky. */}
@@ -124,7 +126,7 @@ export default function ProjectRequestDetail({ request: r, layout, customer, sub
                             )}
                         </ul>
                     </div>
-                    <HeaderBand decision={decision} project={project} submittedAt={submittedAt} />
+                    <HeaderBand decision={decision} project={backTo ? null : project} submittedAt={submittedAt} />
                 </div>
 
                 {/* Tabs, in the order of the customer's request form. */}

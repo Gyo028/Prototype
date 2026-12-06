@@ -15,107 +15,40 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
-use Inertia\Inertia;
-use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Owner > Design Proposals: the Owner reviews a version after the Project Manager approved it.
+ * The Owner's review of a design proposal, after the Project Manager approved it. The review
+ * is on the project page (Owner > Projects); the sidebar counts the versions waiting.
  *  - Approve (remarks optional): the customer can review it now and is emailed.
  *  - Return for revision (remarks required): it goes back to the Design Specialist with an
  *    automatic deadline for the next version (DesignDeadlines), and they are emailed.
- * The files and the Project Manager's finalized quotation are read-only here.
+ * The files and the Project Manager's finalized quotation are read-only.
  */
 class DesignProposalController extends Controller
 {
-    private const FILE_CATEGORIES = [
-        DesignProposalFile::CATEGORY_2D => '2D design',
-        DesignProposalFile::CATEGORY_3D => '3D visualization',
-        DesignProposalFile::CATEGORY_OTHER => 'Other',
-    ];
-
-    /** The versions waiting for the Owner, first come, first served. */
-    public function index(): Response
+    /** How many versions wait for the Owner (the count beside Projects in the sidebar). */
+    public static function waitingCount(): int
     {
-        $waiting = DesignProposal::query()
+        return self::waitingQuery()
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')
+                ->from('design_proposals as newer')
+                ->whereColumn('newer.project_id', 'design_proposals.project_id')
+                ->whereColumn('newer.version_number', '>', 'design_proposals.version_number')
+                ->where('newer.status', DesignProposal::STATUS_SUBMITTED))
+            ->count();
+    }
+
+    private static function waitingQuery()
+    {
+        return DesignProposal::query()
             ->where('status', DesignProposal::STATUS_SUBMITTED)
             ->where('pm_review_decision', DesignProposal::APPROVED)
             ->where('owner_review_decision', DesignProposal::PENDING)
-            ->whereHas('project.status', fn ($q) => $q->where('status_name', ProjectStatus::DESIGNING))
-            ->with(['project.serviceRequest.customer', 'project.serviceRequest.eventType'])
-            ->orderBy('pm_reviewed_at')
-            ->get()
-            // Only a project's newest version can be waiting.
-            ->filter(fn (DesignProposal $d) => PmDesignProposalController::latest($d->project)?->design_proposal_id === $d->design_proposal_id)
-            ->values()
-            ->map(fn (DesignProposal $d) => [
-                'projectId' => $d->project_id,
-                'projectCode' => (string) $d->project->project_code,
-                'title' => self::title($d->project),
-                'customer' => $d->project->serviceRequest?->customer?->full_name ?? '—',
-                'version' => $d->version_number,
-                'total' => (float) $d->quotation_amount,
-                'pmApprovedAt' => $d->pm_reviewed_at?->toIso8601String(),
-            ])
-            ->all();
-
-        return Inertia::render('owner/design-proposals', ['proposals' => $waiting]);
+            ->whereHas('project.status', fn ($q) => $q->where('status_name', ProjectStatus::DESIGNING));
     }
 
-    /** The review page of a project's newest version. */
-    public function show(Project $project): Response
-    {
-        $d = self::reviewable($project);
-        $project->loadMissing(['serviceRequest.customer', 'serviceRequest.eventType', 'projectManager']);
-        $d->loadMissing(['items', 'files', 'designSpecialist']);
-        $request = $project->serviceRequest;
-
-        $status = match ($d->owner_review_decision) {
-            DesignProposal::APPROVED => 'Approved',
-            DesignProposal::REVISION_REQUESTED => 'Returned for Revision',
-            default => $project->status->status_name === ProjectStatus::DESIGNING ? 'Waiting for your review' : 'Closed',
-        };
-
-        return Inertia::render('owner/design-proposal-show', ['proposal' => [
-            'projectId' => $project->project_id,
-            'projectCode' => (string) $project->project_code,
-            'title' => self::title($project),
-            'customer' => $request?->customer?->full_name ?? '—',
-            'eventDate' => $request?->start_date?->toDateString(),
-            'venue' => $request?->venue ?? '—',
-            'version' => $d->version_number,
-            'status' => $status,
-            'submittedBy' => $d->designSpecialist?->full_name ?? 'Design Specialist',
-            'submittedAt' => ($d->submitted_at ?? $d->updated_at)->toIso8601String(),
-            'files' => $d->files->where('is_current', true)->values()->map(fn (DesignProposalFile $f) => [
-                'name' => $f->file_name,
-                'url' => "/owner/design-proposals/{$project->project_id}/files/{$f->proposal_file_id}",
-                'category' => self::FILE_CATEGORIES[$f->file_category] ?? 'Other',
-            ])->all(),
-            'externalLink' => $d->external_link,
-            'quotation' => [
-                'items' => $d->items->map(fn ($i) => [
-                    'id' => 'item-'.$i->item_id,
-                    'description' => $i->item_name,
-                    'quantity' => (int) $i->quantity,
-                    'unitPrice' => (float) $i->unit_price,
-                ])->values()->all(),
-                'discount' => 0,
-            ],
-            'pmReview' => [
-                'remarks' => $d->pm_remarks,
-                'reviewedBy' => $project->projectManager?->full_name ?? 'Project Manager',
-                'reviewedAt' => ($d->pm_reviewed_at ?? $d->updated_at)->toIso8601String(),
-            ],
-            'ownerReview' => $d->owner_review_decision === DesignProposal::PENDING ? null : [
-                'decision' => $d->owner_review_decision === DesignProposal::APPROVED ? 'approve' : 'return',
-                'remarks' => $d->owner_remarks,
-                'reviewedAt' => ($d->owner_reviewed_at ?? $d->updated_at)->toIso8601String(),
-            ],
-        ]]);
-    }
-
-        public function approve(Request $request, Project $project, DesignProposals $proposals): RedirectResponse
+    public function approve(Request $request, Project $project, DesignProposals $proposals): RedirectResponse
     {
         $data = $request->validate(['remarks' => ['nullable', 'string', 'max:'.DesignProposals::REMARKS_MAX]]);
         $proposal = self::waiting($project);
@@ -123,7 +56,7 @@ class DesignProposalController extends Controller
         $proposals->review($proposal, 'owner', true, self::clean($data['remarks'] ?? null));
         ProjectNotices::proposalReadyForCustomer($project, $proposal->fresh());
 
-        return to_route('owner.design-proposals.index');
+        return back();
     }
 
     public function returnForRevision(Request $request, Project $project, DesignProposals $proposals): RedirectResponse
@@ -139,7 +72,7 @@ class DesignProposalController extends Controller
 
         ProjectNotices::revisionRequested($project->fresh(), trim($data['remarks']), 'The Owner');
 
-        return to_route('owner.design-proposals.index');
+        return back();
     }
 
     /** Opens a design proposal file (add ?download=1 to download it). */
@@ -178,14 +111,6 @@ class DesignProposalController extends Controller
         }
 
         return $d;
-    }
-
-    /** Same title rule as the PM side: the event type, or the typed title of a custom request. */
-    private static function title(Project $project): string
-    {
-        $r = $project->serviceRequest;
-
-        return $r === null ? 'Project' : ($r->isCustom() ? (string) $r->project_title : ($r->eventType?->event_type_name ?? 'Event'));
     }
 
     private static function clean(?string $remarks): ?string

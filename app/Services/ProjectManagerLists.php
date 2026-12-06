@@ -39,12 +39,17 @@ class ProjectManagerLists
     /**
      * Every project, newest first.
      *
+     * For the Owner ($forOwner), the same rows say who handles each project, and the line
+     * under the title is neutral: it is the Owner's turn only when a design proposal waits
+     * for their review. $only limits it to one project (the Owner's project page band).
+     *
      * @return list<array<string, mixed>>
      */
-    public function projects(): array
+    public function projects(bool $forOwner = false, ?int $only = null): array
     {
         return Project::query()
-            ->select(['project_id', 'project_code', 'service_request_id', 'current_status_id', 'design_specialist_id', 'design_deadline', 'customer_proceed_decision', 'ocular_visit_required', 'created_at'])
+            ->when($only !== null, fn ($q) => $q->whereKey($only))
+            ->select(['project_id', 'project_code', 'service_request_id', 'current_status_id', 'project_manager_id', 'design_specialist_id', 'design_deadline', 'customer_proceed_decision', 'ocular_visit_required', 'created_at'])
             ->with([
                 'status:status_id,status_name',
                 'serviceRequest:service_request_id,customer_id,event_type_id,request_type,project_title,start_date,end_date',
@@ -64,14 +69,15 @@ class ProjectManagerLists
                 'contracts:contract_id,project_id,version_number,status',
                 'designProposals:design_proposal_id,project_id,version_number,status,pm_review_decision,owner_review_decision,customer_decision',
                 'designSpecialist:employee_id,first_name,last_name',
+                ...($forOwner ? ['projectManager:employee_id,first_name,last_name'] : []),
             ])
             ->orderByDesc('created_at')
             ->orderByDesc('project_id')
             ->get()
-            ->map(function (Project $p) {
+            ->map(function (Project $p) use ($forOwner) {
                 $r = $p->serviceRequest;
                 $statusName = $p->status?->status_name;
-                $next = $this->nextStep($p, $statusName);
+                $next = $forOwner ? $this->ownerLine($p, $statusName) : $this->nextStep($p, $statusName);
 
                 return [
                     'id' => $p->project_id,
@@ -86,7 +92,12 @@ class ProjectManagerLists
                     'attention' => $next['attention'],
                     // A completed project (the event is done) can still have bills to pay.
                     'unpaid' => $statusName === ProjectStatus::COMPLETED ? self::unpaid($p) : null,
-                ];
+                ] + ($forOwner ? [
+                    'handledBy' => [
+                        'projectManager' => $p->projectManager?->full_name,
+                        'designer' => $p->designSpecialist?->full_name,
+                    ],
+                ] : []);
             })
             ->values()
             ->all();
@@ -142,6 +153,37 @@ class ProjectManagerLists
      *
      * @return array{text: ?string, attention: bool}
      */
+    /**
+     * The Owner's line under the title: their turn when the newest proposal waits for them,
+     * otherwise where the project stands, naming the Project Manager when it is their turn.
+     *
+     * @return array{text: string|null, attention: bool}
+     */
+    private function ownerLine(Project $p, ?string $statusName): array
+    {
+        $waiting = self::awaitingOwner($p, $statusName);
+        if ($waiting !== null) {
+            return ['text' => "Version {$waiting->version_number} waits for your review", 'attention' => true];
+        }
+
+        $next = $this->nextStep($p, $statusName);
+        $text = $next['attention'] && $next['text'] ? 'Project Manager: '.lcfirst($next['text']) : $next['text'];
+
+        return ['text' => $text, 'attention' => false];
+    }
+
+    /** The newest version when the Project Manager approved it and it waits for the Owner, or null. */
+    public static function awaitingOwner(Project $p, ?string $statusName): ?DesignProposal
+    {
+        if ($statusName !== ProjectStatus::DESIGNING) {
+            return null;
+        }
+
+        $latest = $p->designProposals->where('status', DesignProposal::STATUS_SUBMITTED)->sortByDesc('version_number')->first();
+
+        return $latest?->pm_review_decision === DesignProposal::APPROVED && $latest->owner_review_decision === DesignProposal::PENDING ? $latest : null;
+    }
+
     private function nextStep(Project $p, ?string $statusName): array
     {
         $todo = fn (string $text) => ['text' => $text, 'attention' => true];

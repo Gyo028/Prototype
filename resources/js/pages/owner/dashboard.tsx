@@ -1,18 +1,12 @@
 import { Head } from '@inertiajs/react';
-import ProjectOverview from '@/components/owner/project-overview';
-import type { OwnerProjectSummary } from '@/data/owner/projects';
+import ComingSoon from '@/components/dashboard/coming-soon';
 import OwnerLayout from '@/layouts/owner-layout';
 
-type Props = {
-    /** Sent by the controller. While it is missing, the page shows sample data. */
-    projects?: OwnerProjectSummary[];
-};
-
-export default function Dashboard({ projects }: Props) {
+export default function Dashboard() {
     return (
         <OwnerLayout>
             <Head title="Owner Dashboard" />
-            <ProjectOverview projects={projects} />
+            <ComingSoon title="Owner Dashboard" description="An overview of the business. Coming soon." />
         </OwnerLayout>
     );
 }

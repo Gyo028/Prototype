@@ -416,7 +416,7 @@ class ProjectController extends Controller
      *
      * @return array{kind: 'initial'|'budget', amount: float|null, min: float|null, max: float|null}
      */
-    private static function estimate(Project $p): array
+    public static function estimate(Project $p): array
     {
         $r = $p->serviceRequest;
         $layout = $r->isCustom() ? null : $r->preliminaryLayout;

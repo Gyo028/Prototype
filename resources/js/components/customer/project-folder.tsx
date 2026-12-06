@@ -72,6 +72,9 @@ import { Skeleton } from '@/components/ui/skeleton';
  * Step states, summaries and details come from the server (ProjectProgress).
  * The request details live on their own page ("View project details").
  *
+ * The step row, the phone strip, the step header and the skeleton are shared with the
+ * Owner's project page (components/owner/project-page.tsx).
+ *
  * Only the current step's details come with the page. The other steps' details
  * (consultation, ocular visit, design, contract, execution) are deferred: the
  * browser fetches them right after the page appears, and a step opened before
@@ -281,7 +284,7 @@ export default function ProjectFolder({
 }
 
 /** Grey placeholder shaped like a step panel, shown while the step's details load. */
-function StepSkeleton() {
+export function StepSkeleton() {
     return (
         <div className="space-y-4" aria-busy="true" aria-label="Loading this step">
             <div className="rounded-xl border border-black/10 p-4 sm:p-5">
@@ -374,7 +377,7 @@ function StatusBand({
 }
 
 /** Medium screens and up: the steps in a row under the header, with their phase above each group. */
-function Stepper({ steps, selected, onSelect }: { steps: Step[]; selected: StepKey; onSelect: (k: StepKey) => void }) {
+export function Stepper({ steps, selected, onSelect }: { steps: Step[]; selected: StepKey; onSelect: (k: StepKey) => void }) {
     const columns = { gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` };
     const groups = (['planning', 'execution', 'closed'] as const)
         .map((phase) => ({ phase, count: steps.filter((s) => s.phase === phase).length }))
@@ -444,7 +447,7 @@ function Stepper({ steps, selected, onSelect }: { steps: Step[]; selected: StepK
 }
 
 /** Small screens: the steps as a scrollable row of icons, with the selected step's name. */
-function TimelineStrip({ steps, selected, onSelect }: { steps: Step[]; selected: StepKey; onSelect: (k: StepKey) => void }) {
+export function TimelineStrip({ steps, selected, onSelect }: { steps: Step[]; selected: StepKey; onSelect: (k: StepKey) => void }) {
     const navRef = useRef<HTMLElement>(null);
 
     // Keep the selected step in view (on opening, the current step may be past the screen's edge).
@@ -553,7 +556,7 @@ function ocularVisitMeta(venue: string, info: OcularVisitInfo | undefined): Reac
 }
 
 /** The step's title and tag; with `meta` (one line of facts) in place of the description, on the same row on wide screens. */
-function StepHeader({ step, number, meta }: { step: Step; number: number; meta?: ReactNode }) {
+export function StepHeader({ step, number, meta }: { step: Step; number: number; meta?: ReactNode }) {
     const tag =
         step.state === 'current' ? (
             <span className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-bold text-white uppercase">Now</span>

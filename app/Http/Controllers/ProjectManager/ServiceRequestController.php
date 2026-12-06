@@ -60,14 +60,25 @@ class ServiceRequestController extends Controller
      */
     public function show(ServiceRequest $serviceRequest): Response
     {
+        return Inertia::render('project-manager/service-request-show', self::pageData($serviceRequest, '/project-manager/service-requests'));
+    }
+
+    /**
+     * The request page's data. $base is where its files open: "{$base}/{request}/files/{file}"
+     * (the Project Manager's, or the Owner's read-only copy).
+     *
+     * @return array<string, mixed>
+     */
+    public static function pageData(ServiceRequest $serviceRequest, string $base): array
+    {
         $r = $serviceRequest->load(self::SHOW_RELATIONS);
         $customer = $r->customer;
         $project = $r->project;
 
-        return Inertia::render('project-manager/service-request-show', [
+        return [
             'request' => CustomerRequestController::requestData(
                 $r,
-                fn (ServiceRequestFile $f) => "/project-manager/service-requests/{$r->service_request_id}/files/{$f->request_file_id}",
+                fn (ServiceRequestFile $f) => "{$base}/{$r->service_request_id}/files/{$f->request_file_id}",
             ),
             'layout' => CustomerRequestController::layoutOf($r),
             'customer' => [
@@ -84,7 +95,7 @@ class ServiceRequestController extends Controller
                 'decidedAt' => ($r->reviewed_at ?? $r->updated_at)?->toIso8601String(),
             ],
             'project' => $project === null ? null : ['id' => $project->project_id, 'code' => (string) $project->project_code],
-        ]);
+        ];
     }
 
     /** Saves the approval and turns the request into a project (status "Consultation"). */

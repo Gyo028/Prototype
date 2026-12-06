@@ -20,6 +20,9 @@ import type { ProjectStatus } from '@/data/project-manager/projects';
  * A gold "!" by the code and the gold line under the title mean it is the Project
  * Manager's turn; the "Need attention" chip lists only those projects. The next step
  * is worked out on the server (ProjectManagerLists).
+ *
+ * The Owner's Projects page uses the same table with a "Handled by" column, its own
+ * links, and "Waiting for you" for the proposals waiting for their review.
  */
 
 const PAGE_SIZE = 10;
@@ -39,6 +42,18 @@ export type ProjectRow = {
     attention: boolean;
     /** Completed projects only: the unpaid balance of the issued bills, or null when fully paid. */
     unpaid: number | null;
+    /** The Owner's table only: who handles the project. */
+    handledBy?: { projectManager: string | null; designer: string | null };
+};
+
+type Props = {
+    projects: ProjectRow[];
+    /** Where a row opens: the Project Manager's project page, or the Owner's. */
+    basePath?: string;
+    description?: string;
+    /** The quick chip of the rows whose turn it is ("Need attention", or "Waiting for you"). */
+    attentionLabel?: string;
+    emptyAttention?: string;
 };
 
 type Filter = 'all' | 'attention' | ProjectStatus;
@@ -47,7 +62,14 @@ const FILTERS: { value: Filter; label: string }[] = [{ value: 'all', label: 'All
 
 const inFilter = (p: ProjectRow, f: Filter) => f === 'all' || (f === 'attention' ? p.attention : p.status === f);
 
-export default function ProjectList({ projects }: { projects: ProjectRow[] }) {
+export default function ProjectList({
+    projects,
+    basePath = PROJECTS_URL,
+    description = 'Approved service requests, newest first. Open a project to continue its planning.',
+    attentionLabel = 'Need attention',
+    emptyAttention = 'Nothing needs your attention right now.',
+}: Props) {
+    const showHandledBy = projects.some((p) => p.handledBy !== undefined);
     const [filter, setFilter] = useState<Filter>('all');
     const [query, setQuery] = useState('');
     const [page, setPage] = useState(1);
@@ -74,6 +96,7 @@ export default function ProjectList({ projects }: { projects: ProjectRow[] }) {
         <QuickChips
             total={projects.length}
             attention={attentionCount}
+            attentionLabel={attentionLabel}
             value={filter === 'attention' ? 'attention' : filter === 'all' ? 'all' : null}
             onChange={changeFilter}
         />
@@ -81,7 +104,7 @@ export default function ProjectList({ projects }: { projects: ProjectRow[] }) {
 
     return (
         <div className="mx-auto w-full max-w-[1150px]">
-            <PageHeader title="Projects" description="Approved service requests, newest first. Open a project to continue its planning." />
+            <PageHeader title="Projects" description={description} />
 
             <Panel className="overflow-hidden p-0!">
                 <ListToolbar
@@ -102,14 +125,14 @@ export default function ProjectList({ projects }: { projects: ProjectRow[] }) {
                         {projects.length === 0
                             ? 'No projects yet. Approved service requests appear here.'
                             : filter === 'attention'
-                              ? 'Nothing needs your attention right now.'
+                              ? emptyAttention
                               : 'No projects match this filter or search.'}
                     </ListEmpty>
                 ) : (
                     <ListTable
                         rows={visible}
                         rowKey={(p) => p.id}
-                        href={(p) => `${PROJECTS_URL}/${p.id}`}
+                        href={(p) => `${basePath}/${p.id}`}
                         columns={[
                             { header: 'Code', cell: (p) => <Code code={p.code} attention={p.attention} />, className: 'whitespace-nowrap font-semibold text-ink-soft' },
                             {
@@ -123,6 +146,7 @@ export default function ProjectList({ projects }: { projects: ProjectRow[] }) {
                             },
                             { header: 'Customer', cell: (p) => p.customer, className: 'text-ink' },
                             { header: 'Schedule', cell: (p) => formatDay(p), className: 'whitespace-nowrap text-ink' },
+                            ...(showHandledBy ? [{ header: 'Handled by', cell: (p: ProjectRow) => <HandledBy who={p.handledBy} />, className: 'text-ink' }] : []),
                             {
                                 header: 'Status',
                                 cell: (p) => (
@@ -153,6 +177,11 @@ export default function ProjectList({ projects }: { projects: ProjectRow[] }) {
                                         <span className="mt-0.5 block text-xs">
                                             {p.customer} · {formatDay(p)}
                                         </span>
+                                        {showHandledBy && (
+                                            <span className="mt-0.5 block text-xs text-ink-soft">
+                                                {p.handledBy?.projectManager ?? 'No Project Manager'} · {p.handledBy?.designer ?? 'Designer not assigned'}
+                                            </span>
+                                        )}
                                     </>
                                 }
                             />
@@ -172,11 +201,13 @@ export default function ProjectList({ projects }: { projects: ProjectRow[] }) {
 export function QuickChips<F extends string>({
     total,
     attention,
+    attentionLabel = 'Need attention',
     value,
     onChange,
 }: {
     total: number;
     attention: number;
+    attentionLabel?: string;
     /** The chip that is on, or null while a status filter is on instead. */
     value: 'all' | 'attention' | null;
     onChange: (f: F) => void;
@@ -193,7 +224,7 @@ export function QuickChips<F extends string>({
                 All <span className={value === 'all' ? 'text-white/70' : 'text-ink-soft'}>· {total}</span>
             </button>
             <button type="button" className={chip(value === 'attention')} aria-pressed={value === 'attention'} onClick={() => onChange('attention' as F)}>
-                Need attention
+                {attentionLabel}
                 <span
                     className={cx(
                         'min-w-5 rounded-full px-1.5 text-center text-xs leading-5',
@@ -245,5 +276,15 @@ export function NextLine({ text, attention }: { text: ReactNode; attention: bool
         <span className={cx('mt-0.5 line-clamp-1 block text-xs', attention ? 'font-bold text-gold-dark' : 'text-ink-soft')}>
             {text}
         </span>
+    );
+}
+
+/** The Owner's table: the Project Manager, and the Design Specialist under them. */
+function HandledBy({ who }: { who: ProjectRow['handledBy'] }) {
+    return (
+        <>
+            <span className="block whitespace-nowrap">{who?.projectManager ?? '—'}</span>
+            <span className="block text-xs whitespace-nowrap text-ink-soft">{who?.designer ?? 'Designer not assigned'}</span>
+        </>
     );
 }

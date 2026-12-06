@@ -18,9 +18,9 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * Owner review of the design proposal (Project Manager → Owner → customer;
- * a return goes back to the Design Specialist). Decided with the user: a sidebar page,
- * read-only quotation, approve (remarks optional) or return (remarks required, emails the designer).
+ * The Owner's review of a design proposal (Project Manager → Owner → customer), on the
+ * project page's Proposal step; the sidebar counts the versions waiting. Approve (remarks optional)
+ * or return (remarks required, emails the Design Specialist).
  */
 
 beforeEach(function () {
@@ -107,39 +107,37 @@ function orDecide($test, string $decision, ?string $remarks)
     return $test->actingAs($test->owner)->patch(route("owner.design-proposals.{$decision}", $test->project), ['remarks' => $remarks]);
 }
 
-test('the list shows the versions the PM approved that wait for the Owner', function () {
-    $this->actingAs($this->owner)->get(route('owner.design-proposals.index'))
+test('the sidebar counts the versions waiting for the Owner', function () {
+    $this->actingAs($this->owner)->get(route('owner.projects'))
         ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->component('owner/design-proposals')
-            ->has('proposals', 1)
-            ->where('proposals.0.title', 'Wedding')
-            ->where('proposals.0.customer', 'Andrea Santos')
-            ->where('proposals.0.version', 1));
+        ->assertInertia(fn (Assert $page) => $page->where('ownerWaiting', 1));
 });
 
-test('a version the PM has not approved is not listed and cannot be opened', function () {
+test('a version the PM has not approved is not counted and not shown on the project page', function () {
     $this->proposal->update(['pm_review_decision' => DesignProposal::PENDING]);
 
-    $this->actingAs($this->owner)->get(route('owner.design-proposals.index'))
-        ->assertInertia(fn (Assert $page) => $page->has('proposals', 0));
-    $this->actingAs($this->owner)->get(route('owner.design-proposals.show', $this->project))->assertNotFound();
+    $this->actingAs($this->owner)->get(route('owner.projects.show', $this->project))
+        ->assertInertia(fn (Assert $page) => $page->where('ownerWaiting', 0)->where('proposal', null));
+    $this->actingAs($this->owner)->get(route('owner.design-proposals.file', [$this->project, $this->file]))->assertNotFound();
 });
 
-test('the review page shows the files, the read-only quotation and the PM review', function () {
-    $this->actingAs($this->owner)->get(route('owner.design-proposals.show', $this->project))
+test('the Proposal step shows the version waiting for the Owner, read-only, with the PM review', function () {
+    $this->actingAs($this->owner)->get(route('owner.projects.show', $this->project))
         ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->component('owner/design-proposal-show')
-            ->where('proposal.status', 'Waiting for your review')
+        ->assertInertia(fn (Assert $page) => $page->component('owner/project-show')
+            ->where('currentStep', 'design')
+            ->where('band.attention', true)
+            ->where('proposal.status', 'Awaiting Owner')
             ->where('proposal.submittedBy', 'Bianca Cruz')
             ->has('proposal.quotation.items', 2)
-            ->where('proposal.pmReview.remarks', 'Prices checked.')
+            ->where('proposal.review.remarks', 'Prices checked.')
             ->where('proposal.files.0.category', '2D design'));
 
     $this->actingAs($this->owner)->get(route('owner.design-proposals.file', [$this->project, $this->file]))->assertOk();
 });
 
 test('approving makes the version visible to the customer', function () {
-    orDecide($this, 'approve', null)->assertSessionHasNoErrors()->assertRedirect(route('owner.design-proposals.index'));
+    orDecide($this, 'approve', null)->assertSessionHasNoErrors()->assertRedirect();
 
     $this->proposal->refresh();
     expect($this->proposal->owner_review_decision)->toBe(DesignProposal::APPROVED)
@@ -172,6 +170,6 @@ test('a reviewed version cannot be reviewed again, and other roles cannot open t
     orDecide($this, 'return', 'Too late.')->assertSessionHasErrors('remarks');
 
     $this->actingAs(User::factory()->create(['role' => Role::ProjectManager]))
-        ->get(route('owner.design-proposals.index'))
+        ->get(route('owner.projects.show', $this->project))
         ->assertForbidden();
 });

@@ -225,8 +225,8 @@ function SubTab({ active, onClick, children }: { active: boolean; onClick: () =>
 
 type StageState = 'done' | 'current' | 'returned' | 'todo';
 
-/** You → Owner → Customer, with where the version is now. */
-function Tracker({ proposal }: { proposal: DesignProposal }) {
+/** You → Owner → Customer, with where the version is now. The Owner's page names the stages from their side. */
+export function Tracker({ proposal, labels = ['You', 'Owner', 'Customer'] }: { proposal: DesignProposal; labels?: [string, string, string] }) {
     const by = proposal.review?.reviewedBy ?? '';
     const returnedAt = proposal.status !== 'Returned for Revision' ? null : by === 'Owner' ? 1 : by.endsWith('(customer)') ? 2 : 0;
     const currentAt: Record<ProposalStatus, number> = { Submitted: 0, 'Awaiting Owner': 1, 'Awaiting Customer': 2, Approved: 3, 'Returned for Revision': -1 };
@@ -246,7 +246,7 @@ function Tracker({ proposal }: { proposal: DesignProposal }) {
 
     return (
         <ol className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs" aria-label="Review order">
-            {['You', 'Owner', 'Customer'].map((label, i) => {
+            {labels.map((label, i) => {
                 const st = stateOf(i);
                 return (
                     <li key={label} className="flex items-center gap-1.5">
@@ -301,7 +301,7 @@ function Tile({ kind, icon, name, href, note }: { kind: string; icon: ReactNode;
     );
 }
 
-function Files({ proposal }: { proposal: DesignProposal }) {
+export function Files({ proposal }: { proposal: Pick<DesignProposal, 'files' | 'externalLink'> }) {
     const files = proposal.files ?? [];
     const link = proposal.externalLink ?? null;
 
@@ -326,7 +326,7 @@ function Files({ proposal }: { proposal: DesignProposal }) {
 }
 
 /** "Initial estimate ₱180,000 · Final ₱215,500  +₱35,500 (+20%)" */
-function EstimateLine({ estimate, total }: { estimate: DesignProposal['estimate']; total: number }) {
+export function EstimateLine({ estimate, total }: { estimate: DesignProposal['estimate']; total: number }) {
     if (!estimate || estimate.amount === null) return null;
 
     const label =

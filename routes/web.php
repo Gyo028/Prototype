@@ -33,7 +33,9 @@ use App\Http\Controllers\ProjectExpenseRecordController;
 use App\Http\Controllers\ProjectManager\ServiceRequestController as PmServiceRequestController;
 use App\Http\Controllers\ProjectManager\ProjectController as PmProjectController;
 use App\Http\Controllers\ProjectManager\ProjectStatusController as PmProjectStatusController;
+use App\Http\Controllers\Owner\CalendarController as OwnerCalendarController;
 use App\Http\Controllers\Owner\DesignProposalController as OwnerDesignProposalController;
+use App\Http\Controllers\Owner\ProjectController as OwnerProjectController;
 use App\Http\Controllers\ProjectManager\ConsultationController as PmConsultationController;
 use App\Http\Controllers\ProjectManager\PaymentController as PmPaymentController;
 use App\Http\Controllers\ProjectManager\SiteAssessmentController as PmSiteAssessmentController;
@@ -230,7 +232,7 @@ Route::middleware(['auth', 'verified', 'role:project_manager'])
         Route::get('billing-payments', [PmBillingController::class, 'index'])->name('billing-payments');
         Route::get('billing-payments/projects/{project}', [PmBillingController::class, 'project'])->name('billing-payments.project');
         Route::get('billing-payments/bills/{billing}', [PmBillingController::class, 'show'])->name('billing-payments.bill');
-        // The calendar of event dates
+        // The calendar of every project's milestones
         Route::get('calendar', [PmCalendarController::class, 'index'])->name('calendar');
     });
 
@@ -252,9 +254,17 @@ Route::middleware(['auth', 'verified', 'role:owner'])
     ->name('owner.')
     ->group(function () {
         Route::inertia('/', 'owner/dashboard')->name('dashboard');
-        // Owner review of the design proposal (Project Manager → Owner → customer)
-        Route::get('design-proposals', [OwnerDesignProposalController::class, 'index'])->name('design-proposals.index');
-        Route::get('design-proposals/{project}', [OwnerDesignProposalController::class, 'show'])->name('design-proposals.show');
+        Route::inertia('notifications', 'owner/notifications')->name('notifications');
+        Route::get('projects', [OwnerProjectController::class, 'index'])->name('projects');
+        Route::get('projects/{project}', [OwnerProjectController::class, 'show'])->name('projects.show');
+        // "View project details": the original request, read-only, and its files
+        Route::get('projects/{project}/request', [OwnerProjectController::class, 'request'])->name('projects.request');
+        Route::get('requests/{serviceRequest}/files/{file}', [PmServiceRequestController::class, 'file'])->name('requests.file');
+        // Final records shown on the project page: assessment and consultation files, the verified contract
+        Route::get('projects/{project}/files/{file}', [PmSiteAssessmentController::class, 'file'])->name('projects.file');
+        Route::get('projects/{project}/contracts/{contract}/file', [PmContractController::class, 'file'])->name('projects.contract.file');
+        Route::get('calendar', [OwnerCalendarController::class, 'index'])->name('calendar');
+        // The Owner's review of a design proposal, done on the project page (Project Manager → Owner → customer)
         Route::patch('design-proposals/{project}/approve', [OwnerDesignProposalController::class, 'approve'])->name('design-proposals.approve');
         Route::patch('design-proposals/{project}/return', [OwnerDesignProposalController::class, 'returnForRevision'])->name('design-proposals.return');
         Route::get('design-proposals/{project}/files/{file}', [OwnerDesignProposalController::class, 'file'])->name('design-proposals.file');

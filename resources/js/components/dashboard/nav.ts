@@ -30,12 +30,12 @@ export const projectManagerNav: NavGroup[] = [
             { title: 'Service Requests', href: '/project-manager/service-requests' },
             { title: 'Projects', href: '/project-manager/projects' },
             { title: 'Billing & Payments', href: '/project-manager/billing-payments' },
-            { title: 'Calendar', href: '/project-manager/calendar' }, // adviser revision G1
+            { title: 'Calendar', href: '/project-manager/calendar' },
         ],
     },
 ];
 
-// No dashboard (Dec 4). The Design Specialist uses the customer-style shell (design-specialist-layout).
+// The Design Specialist has no dashboard and uses the customer-style shell (design-specialist-layout).
 export const designSpecialistNav: NavGroup[] = [
     {
         label: 'Main',
@@ -43,19 +43,7 @@ export const designSpecialistNav: NavGroup[] = [
     },
 ];
 
-export const ownerNav: NavGroup[] = [
-    {
-        label: 'Main',
-        items: [
-            { title: 'Dashboard', href: '/owner' },
-            { title: 'Design Proposals', href: '/owner/design-proposals' },
-        ],
-    },
-    {
-        label: 'Management',
-        items: [{ title: 'Business Overview', href: '/owner/business-overview' }],
-    },
-];
+// The Owner uses the customer-style shell (owner-layout, owner-sidebar).
 
 export const bookkeeperNav: NavGroup[] = [
     {
