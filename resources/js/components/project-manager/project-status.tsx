@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { Ban, CheckCircle2, RefreshCw } from 'lucide-react';
+import { Ban, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { DangerButton, Field, GoldButton, OutlineButton, Panel, Pill, cx, textareaClass } from '@/components/dashboard/ui';
@@ -8,19 +8,16 @@ import { Section, formatDateTime } from '@/components/project-manager/request-de
 import { PROJECTS_URL, StepIntro } from '@/components/project-manager/steps/step-ui';
 import type { StepProps } from '@/components/project-manager/steps/step-ui';
 import { EXECUTION_STATUSES, STATUSES_NEEDING_REMARKS } from '@/data/project-manager/execution';
-import type { ExecutionStatus, PhaseKey, SetUpHead, StatusUpdate } from '@/data/project-manager/execution';
+import type { ExecutionStatus, SetUpHead, StatusUpdate } from '@/data/project-manager/execution';
 import { executionStatus } from '@/data/project-manager/projects';
 import type { ProjectStatus } from '@/data/project-manager/projects';
 
 /*
- * Backlog #35: the project's status.
- * Revision (leader, Nov 19):
- *   - The status follows the steps (Consultation, Ocular Visit, ... Installation) by itself.
- *   - In the last step, "Completed", the Project Manager marks the project as Completed or Cancelled.
- *   - A project can also be cancelled from any step ("Cancel Project" at the top of the project page).
- * Acceptance criteria:
- *   1. The status and remarks are saved; Cancelled cannot be saved without remarks.
- *   2. Cancelling emails a cancellation notice to both Team Leaders (the Heads).
+ * The project's status.
+ *  - The status follows the steps (Consultation, Ocular Visit, ... Installation) by itself;
+ *    marking installation done completes the project.
+ *  - A project can be cancelled from any step ("Cancel Project" at the top of the project
+ *    page). Cancelling needs remarks and emails both Heads and the customer.
  */
 
 /** Colour of each project status, used by the Projects list, the project page and the Owner. */
@@ -50,9 +47,9 @@ type SaveArgs = StepProps & {
 
 /** Saves a new status (shared by the Completed step and the Cancel Project form). */
 function saveStatus({ project, usingSample, managerName, onSaved, setUpHeads, status, remarks, onDone, setSaving, setErrors }: SaveArgs) {
-    // Acceptance criterion 2: a cancellation is emailed to both Team Leaders.
+    // A cancellation is emailed to both Heads.
     const heads = (['fabrication', 'installation'] as const)
-        .map((k) => project.execution?.[k].headId)
+        .map((k) => project.execution?.[k]?.headId)
         .map((id) => setUpHeads.find((h) => h.id === id))
         .filter((h): h is SetUpHead => h !== undefined);
     const reachable = heads.filter((h) => h.email);
@@ -71,7 +68,6 @@ function saveStatus({ project, usingSample, managerName, onSaved, setUpHeads, st
         onDone();
     };
 
-    // Acceptance criterion 1: the status and remarks are saved and the project record is updated.
     if (usingSample) {
         const update: StatusUpdate = { status, remarks: remarks || null, updatedBy: managerName, updatedAt: new Date().toISOString() };
         onSaved({ ...project, statusUpdates: [...project.statusUpdates, update] });
@@ -92,138 +88,6 @@ function saveStatus({ project, usingSample, managerName, onSaved, setUpHeads, st
     );
 }
 
-/* ---------- one assignment's completion ---------- */
-type CompletionProps = StepProps & { phaseKey: PhaseKey; title: string };
-
-/**
- * "Mark as Completed" for the Fabrication or Installation assignment (backlog #35).
- * Decided with the user (Nov 28): follows the group's ExecutionSchedules::markDone, so it needs
- * 1–10 photos of the finished work (optional note). Installation done completes the project.
- */
-export function PhaseCompletion({ project, usingSample, managerName, onSaved, phaseKey, title }: CompletionProps) {
-    const [open, setOpen] = useState(false);
-    const [photos, setPhotos] = useState<File[]>([]);
-    const [note, setNote] = useState('');
-    const [error, setError] = useState('');
-    const [saving, setSaving] = useState(false);
-
-    const execution = project.execution;
-    const phase = execution?.[phaseKey];
-    if (!execution || !phase) return null;
-
-    if (phase.completion) {
-        return (
-            <p className="flex items-start gap-2 rounded-xl border border-green-300 bg-green-50 p-3 text-sm text-ink">
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-green-600" />
-                <span>
-                    <b>{title} completed.</b> Recorded by {phase.completion.completedBy} on {formatDateTime(phase.completion.completedAt)}.
-                </span>
-            </p>
-        );
-    }
-
-    // The work order goes out before the work is done, and a cancelled project takes no more updates.
-    if (!phase.workOrder || executionStatus(project) !== null) return null;
-
-        // Nov 30 (group's update): the project is completed only after the customer's final bill is paid.
-    if (phaseKey === 'installation' && execution.completionBlocked) {
-        return (
-            <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-ink">
-                <b>Installation can't be marked as completed yet.</b> {execution.completionBlocked}
-            </p>
-        );
-    }
-
-    const finish = () => {
-        toast.success(
-            phaseKey === 'fabrication'
-                ? 'Fabrication marked as completed. The Installation step is now open, and the customer was notified.'
-                : 'Installation marked as completed. The project is now Completed, and the customer was notified.',
-        );
-        setOpen(false);
-        setPhotos([]);
-        setNote('');
-    };
-
-    const markCompleted = () => {
-        if (photos.length < 1 || photos.length > 10) {
-            setError('Add 1 to 10 photos of the finished work.');
-            return;
-        }
-        setError('');
-
-        if (usingSample) {
-            const completion = { completedBy: managerName, completedAt: new Date().toISOString() };
-            onSaved({ ...project, execution: { ...execution, [phaseKey]: { ...phase, completion } } });
-            finish();
-            return;
-        }
-
-        router.post(
-            `${PROJECTS_URL}/${project.id}/assignments/${phaseKey}/complete`,
-            { photos, note: note.trim() || null },
-            {
-                forceFormData: true,
-                preserveScroll: true,
-                onStart: () => setSaving(true),
-                onFinish: () => setSaving(false),
-                onSuccess: finish,
-                onError: (err) => setError(String(Object.values(err)[0] ?? 'It was not marked as completed.')),
-            },
-        );
-    };
-
-        if (!open) {
-        return (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-black/15 p-3">
-                <p className="text-sm text-ink-soft">Is the {title.toLowerCase()} work finished?</p>
-                <OutlineButton onClick={() => setOpen(true)}>
-                    <CheckCircle2 className="size-4" /> Mark {title} as Completed
-                </OutlineButton>
-            </div>
-        );
-    }
-
-    return (
-        <div className="grid gap-3 rounded-xl border border-gold/40 bg-gold/5 p-4">
-            <p className="text-sm font-bold text-ink">Mark {title} as Completed</p>
-            <Field label="Photos of the finished work (1 to 10)" htmlFor={`${phaseKey}-photos`} required error={error}>
-                <input
-                    id={`${phaseKey}-photos`}
-                    type="file"
-                    multiple
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => {
-                        setPhotos(Array.from(e.target.files ?? []));
-                        setError('');
-                    }}
-                    className="text-sm text-ink"
-                />
-            </Field>
-            {photos.length > 0 && <p className="text-xs text-ink-soft">{photos.length} photo(s) selected.</p>}
-            <Field label="Note (optional)" htmlFor={`${phaseKey}-note`}>
-                <textarea
-                    id={`${phaseKey}-note`}
-                    maxLength={1000}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="e.g. Set-up finished and checked with the venue coordinator."
-                    className={textareaClass}
-                />
-            </Field>
-            {phaseKey === 'installation' && <p className="text-xs text-ink-soft">This also marks the whole project as Completed.</p>}
-            <div className="flex flex-wrap justify-end gap-2">
-                <OutlineButton onClick={() => setOpen(false)} disabled={saving}>
-                    Cancel
-                </OutlineButton>
-                <GoldButton onClick={markCompleted} disabled={saving}>
-                    <CheckCircle2 className="size-4" /> {saving ? 'Saving...' : 'Mark as Completed'}
-                </GoldButton>
-            </div>
-        </div>
-    );
-}
-
 /* ---------- Cancel Project (any step) ---------- */
 
 type CancelProps = StepProps & { setUpHeads: SetUpHead[]; onClose: () => void };
@@ -236,7 +100,6 @@ export function CancelProjectForm({ onClose, ...props }: CancelProps) {
 
     const submit = () => {
         const text = remarks.trim();
-        // Acceptance criterion 1: a cancellation without remarks is never saved.
         if (!text) {
             setErrors({ remarks: 'Remarks are required when the project is cancelled.' });
             return;
@@ -298,7 +161,7 @@ type StatusProps = StepProps & { setUpHeads: SetUpHead[] };
 export default function ProjectStatusPanel(props: StatusProps) {
     const { project } = props;
     const current = executionStatus(project);
-    const bothDone = Boolean(project.execution?.fabrication.completion && project.execution?.installation.completion);
+    const bothDone = Boolean(project.execution?.fabrication?.completion && project.execution?.installation?.completion);
 
     const [status, setStatus] = useState<ExecutionStatus | ''>('');
     const [remarks, setRemarks] = useState('');
@@ -312,7 +175,6 @@ export default function ProjectStatusPanel(props: StatusProps) {
         const e: StatusErrors = {};
         if (!status) e.status = 'Select Completed or Cancelled.';
         else if (status === 'Completed' && !bothDone) e.status = 'Mark fabrication and installation as completed first.';
-        // Acceptance criterion 1: Cancelled without remarks is never saved.
         if (needsRemarks && !text) e.remarks = 'Remarks are required when the project is cancelled.';
         setErrors(e);
         if (Object.keys(e).length || !status) return;

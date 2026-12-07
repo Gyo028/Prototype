@@ -24,7 +24,7 @@ export default function PaymentsStep({ project, usingSample }: StepProps) {
                     bills.map((b) => <BillLinkCard key={b.id} bill={b} />)
                 ) : (
                     <p className="rounded-xl border border-dashed border-black/15 p-4 text-sm text-ink-soft">
-                        {usingSample ? 'Bills show here with the real data.' : 'The final bill is issued with the contract.'}
+                        {usingSample ? 'Bills show here with the real data.' : 'The final bill is issued when the customer signs the contract.'}
                     </p>
                 )}
                 {!usingSample && (

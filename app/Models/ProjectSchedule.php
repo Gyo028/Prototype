@@ -19,6 +19,12 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property string|null $venue_ownership own_property | third_party (ocular visits only)
  * @property string|null $remarks
  * @property int|null $changed_by user who rescheduled or cancelled it
+ * @property int|null $assigned_employee_id the Fabrication or Installation Head
+ * @property string|null $activity
+ * @property string|null $instructions_file_name the Project Manager's instructions for the Head (PDF or DOCX)
+ * @property string|null $instructions_file_path
+ * @property string|null $work_order_pdf_path the generated work order
+ * @property \Carbon\CarbonInterface|null $work_order_sent_at
  */
 class ProjectSchedule extends Model
 {
@@ -74,6 +80,9 @@ class ProjectSchedule extends Model
         'assigned_employee_id',
         'work_order_instructions',
         'work_order_sent_at',
+        'instructions_file_name',
+        'instructions_file_path',
+        'work_order_pdf_path',
         'activity',
         'meeting_link',
     ];

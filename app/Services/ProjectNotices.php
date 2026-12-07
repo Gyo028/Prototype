@@ -104,7 +104,7 @@ class ProjectNotices
             heading: $verified ? 'Your contract was verified' : 'Please sign your contract again',
             greeting: 'Hi '.($project->serviceRequest?->customer?->full_name ?? 'there').',',
             lines: [$verified
-                ? 'Your signed contract was verified. Work on your project has started. Your final bill can be paid any time before the project is completed.'
+                ? 'Your signed contract was verified. Work on your project has started. Your final bill is due by the event day.'
                 : 'Your signed contract could not be verified. Please see the reason below, then sign the new version.'],
             details: $details,
         ));
@@ -308,11 +308,16 @@ class ProjectNotices
             heading: "Your project's {$title} was rescheduled",
             greeting: 'Hi '.($project->serviceRequest?->customer?->full_name ?? 'there').',',
             lines: ["The {$title} of your project has new dates. Please see the details below."],
-            details: [
+            details: $phase === ProjectSchedule::TYPE_INSTALLATION ? [
                 'Project' => (string) $project->project_code,
                 'Phase' => $title,
                 'New start date' => $start->format('M j, Y'),
                 'New target date' => $end->format('M j, Y'),
+                'Reason' => $reason,
+            ] : [
+                'Project' => (string) $project->project_code,
+                'Phase' => $title,
+                'New due date' => $end->format('M j, Y'),
                 'Reason' => $reason,
             ],
         ));
@@ -332,7 +337,6 @@ class ProjectNotices
             lines: ["This is a reminder that the {$title} work for this project should be finished by the target date below."],
             details: [
                 'Project' => $code,
-                'Activity' => $schedule->activity ?? $title,
                 'Start date' => $schedule->start_datetime->format('M j, Y'),
                 'Target date' => $schedule->end_datetime->format('M j, Y'),
             ],

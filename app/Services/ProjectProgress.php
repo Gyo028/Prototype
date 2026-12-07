@@ -622,8 +622,7 @@ class ProjectProgress
 
     /**
      * The final bill while it isn't paid yet (Fabrication and Installation): pay it
-     * any time before the project is completed. Null once it is paid, or before
-     * it exists.
+     * by the event day. Null once it is paid, or before it exists.
      *
      * @return array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null}|null
      */

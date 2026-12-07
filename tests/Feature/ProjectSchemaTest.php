@@ -34,6 +34,7 @@ test('the project tables follow the ERD column names', function () {
         'meeting_place', // added for face-to-face consultations (where to meet)
         'assigned_employee_id', 'activity', 'work_order_instructions', 'work_order_sent_at', // added for work orders (Backlog #33)
         'meeting_link', // added for online meeting links
+        'instructions_file_name', 'instructions_file_path', 'work_order_pdf_path', // added for work order files
     ]);
 });
 

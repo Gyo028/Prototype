@@ -149,7 +149,7 @@ test('the project page shows the submitted proposal with the designer\'s quotati
         ->and($proposal['quotation']['items'][1]['description'])->toBe('Flower arch')
         ->and($proposal['quotation']['discount'])->toBe(0)
         ->and($proposal['review'])->toBeNull()
-        ->and($proposal['estimate'])->toBe(['kind' => 'budget', 'amount' => 250000.0, 'min' => 100000.0, 'max' => 250000.0])
+        ->and($proposal['estimate'])->toEqual(['kind' => 'budget', 'amount' => 250000.0, 'min' => 100000.0, 'max' => 250000.0])
         ->and($proposal['suggestedDeadline'])->toBe('2026-12-09') // 3 working days
         ->and($proposal['previousReturn'])->toBeNull()
         ->and($proposal)->not->toHaveKey('layoutSnapshotUrl');

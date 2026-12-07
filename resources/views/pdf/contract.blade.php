@@ -166,7 +166,7 @@
             </tr>
         </tbody>
     </table>
-    <p class="small muted" style="margin-top: 4px;">Paid in full in one payment by QR Ph (any bank or e-wallet app), cash or cheque. Work on the project starts once this contract is verified. The project is marked completed only after the final bill is paid.</p>
+    <p class="small muted" style="margin-top: 4px;">Paid in full in one payment by QR Ph (any bank or e-wallet app), cash or cheque. Work on the project starts once this contract is verified.</p>
 
     <h2>Terms and conditions</h2>
     <ol class="terms">

@@ -201,7 +201,7 @@ test('fabrication marked done with photos moves the project to Installation; the
     $this->actingAs($otherUser)->get("/customer/projects/{$this->project->project_id}/work-photos/{$photo->outcome_file_id}")->assertNotFound();
 });
 
-test('installation marked done completes the project, only once the final bill is paid', function () {
+test('installation marked done completes the project, even with the final bill unpaid', function () {
     $this->project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::INSTALLING)]);
     $install = $this->service->schedule($this->project, ProjectSchedule::TYPE_INSTALLATION, exDay('2026-11-19'), exDay('2026-11-20'));
     $bill = $this->project->billings()->create([
@@ -213,18 +213,12 @@ test('installation marked done completes the project, only once the final bill i
         'description' => 'Final bill (contract price minus the reservation fee)',
     ]);
 
-    // Unpaid: the project can't be completed, and the PM screen can say why.
-    expect($this->service->completionBlockedReason($this->project))->toBe("The customer's final bill must be paid before the project can be completed.")
-        ->and(fn () => $this->service->markDone($install, exPhotos(1)))->toThrow(LogicException::class);
-    expect($this->project->refresh()->status->status_name)->toBe(ProjectStatus::INSTALLING);
+    $this->service->markDone($install, exPhotos(1));
 
-    $bill->update(['status' => \App\Models\Billing::STATUS_PAID]);
-    expect($this->service->completionBlockedReason($this->project))->toBeNull();
-
-    $this->service->markDone($install->refresh(), exPhotos(1));
-
+    // Completion and the payment are tracked separately: the bill stays open.
     expect($this->project->refresh()->status->status_name)->toBe(ProjectStatus::COMPLETED)
-        ->and($install->refresh()->outcome->notes)->toBeNull();
+        ->and($install->refresh()->outcome->notes)->toBeNull()
+        ->and($bill->refresh()->status)->toBe(\App\Models\Billing::STATUS_ISSUED);
 });
 
 test('marking done needs 1 to 10 photos, and happens once', function () {

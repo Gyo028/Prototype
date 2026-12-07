@@ -21,8 +21,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * a signed copy; signing emails the Project Manager to verify it. If a detail is
  * wrong, the customer reports it before signing: their own name, contact number
  * and address are corrected in My Profile, the event details by the Project
- * Manager. The final bill comes with the contract and is paid on Billing &
- * Payments, any time before the project is completed.
+ * Manager. Signing issues the final bill, paid on Billing & Payments by the
+ * event day.
  */
 class ContractController extends Controller
 {

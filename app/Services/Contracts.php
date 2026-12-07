@@ -23,25 +23,24 @@ use Illuminate\Support\Facades\Storage;
 /**
  * The project contract (Plan Project step 5), in one place.
  *
- *  - Issued automatically when the customer approves the design, together with
- *    the final bill (the approved quotation minus the reservation fee, paid in
- *    full any time until the project is completed, at the latest on the event
- *    day). The PDF is made from resources/views/pdf/contract.blade.php and
- *    config/contract.php, and the values it was made from are saved with it
- *    (contract_data).
+ *  - Issued automatically when the customer approves the design. The PDF is
+ *    made from resources/views/pdf/contract.blade.php and config/contract.php,
+ *    and the values it was made from are saved with it (contract_data).
  *  - Before it is signed it can be corrected: the customer reports what is wrong
  *    (requestCorrection()), the Project Manager fixes the event details or the
  *    customer fixes their name, contact number or address in My Profile, and
  *    reissue() replaces the unsigned version with a corrected one.
  *  - The customer signs it electronically (drawn signature, with their name
  *    from the customers table and the date, stamped onto a new PDF) or uploads a
- *    physically signed copy (PDF, JPG or PNG, up to 10 MB).
+ *    physically signed copy (PDF, JPG or PNG, up to 10 MB). Signing issues the
+ *    final bill: the approved quotation minus the reservation fee, paid in full
+ *    any time until the project is completed, at the latest on the event day.
  *  - The Project Manager verifies it, or rejects it with remarks; a rejection
  *    issues the next version for the customer to sign again. Verifying makes
  *    the fully signed PDF, with the Owner's signature from config/contract.php,
  *    and moves the project to Fabricating.
- *  - The project can't be marked completed until the final bill is paid
- *    (finalBillPaid(), checked by ExecutionSchedules).
+ *  - The final bill is due by the event day. Completion is tracked separately:
+ *    a project can be completed with it unpaid, and the Projects table flags it.
  */
 class Contracts
 {
@@ -132,9 +131,6 @@ class Contracts
 
         $project->unsetRelation('contracts');
 
-        // The final bill goes out with the first version; corrected versions keep it.
-        $this->issueFinalBill($project, $contract, $issuedAt);
-
         return $contract;
     }
 
@@ -154,7 +150,7 @@ class Contracts
     /**
      * Replaces the unsigned version with a corrected one, made again from the project's
      * current details and the same approved design. The price, items and dates don't
-     * change, so the final bill stays as issued. Returns the new version.
+     * change. Returns the new version.
      */
     public function reissue(Contract $current, string $reason): Contract
     {
@@ -434,11 +430,14 @@ class Contracts
             'signed_contract_path' => $path,
             'contract_data' => ['signature' => $signature] + $contract->contract_data,
         ]);
+
+        $this->issueFinalBill($contract->project, $contract, $signedAt);
     }
 
     /** Upload: a physically signed copy (PDF, JPG or PNG). */
     public function upload(Contract $contract, UploadedFile $file): void
     {
+        $signedAt = Carbon::now(ConsultationScheduler::TIMEZONE);
         $extension = strtolower($file->getClientOriginalExtension() ?: 'pdf');
         $stored = sprintf('%s_v%d_Signed-Contract.%s', $contract->code(), $contract->version_number, $extension);
         $path = $file->storeAs($this->folder($contract->project, $contract->version_number), $stored);
@@ -446,7 +445,7 @@ class Contracts
         try {
             $contract->update([
                 'status' => Contract::STATUS_SIGNED,
-                'signed_at' => Carbon::now(ConsultationScheduler::TIMEZONE),
+                'signed_at' => $signedAt,
                 'sign_method' => Contract::METHOD_UPLOAD,
                 'signer_name' => null,
                 'signed_file_name' => mb_substr($file->getClientOriginalName(), 0, 150),
@@ -457,6 +456,8 @@ class Contracts
 
             throw $e;
         }
+
+        $this->issueFinalBill($contract->project, $contract, $signedAt);
     }
 
     /**
@@ -521,7 +522,7 @@ class Contracts
 
             if ($approve) {
                 $this->execute($contract, $now);
-                // Already issued with the contract; this only covers a contract that has none.
+                // Already issued at signing; this only covers a contract that has none.
                 $this->issueFinalBill($contract->project, $contract, $now);
                 $this->startFabricationIfReady($contract->project);
 

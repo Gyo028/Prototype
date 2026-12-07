@@ -122,14 +122,14 @@ function pmCtPage($test): array
     return $project;
 }
 
-test('the issued contract shows with its final bill and the details printed on it', function () {
+test('the issued contract shows with the details printed on it, and no final bill yet', function () {
     $contract = pmCtPage($this)['contract'];
 
     expect($contract['code'])->toBe($this->contract->code())
         ->and($contract['version'])->toBe(1)
         ->and($contract['status'])->toBe('issued')
         ->and($contract['amount'])->toEqual(200000)
-        ->and($contract['finalBill']['amount'])->toEqual(175000) // ₱200,000 − ₱25,000, issued with the contract
+        ->and($contract['finalBill'])->toBeNull() // issued when the customer signs
         ->and($contract['canEdit'])->toBeTrue()
         ->and($contract['details'])->toBe(['venue' => 'Grand Palace Events Hall, Quezon City', 'guests' => 150, 'startTime' => '14:00', 'endTime' => '22:00'])
         ->and($contract['file']['url'])->toBe("/project-manager/projects/{$this->project->project_id}/contracts/{$this->contract->contract_id}/file?file=contract")
@@ -137,11 +137,12 @@ test('the issued contract shows with its final bill and the details printed on i
         ->and($contract['history'])->toBe([]);
 });
 
-test('the signed copy shows for review, and the event details can no longer be edited', function () {
+test('the signed copy shows for review with the final bill, and the event details can no longer be edited', function () {
     pmCtSign($this);
     $contract = pmCtPage($this)['contract'];
 
     expect($contract['status'])->toBe('signed')
+        ->and($contract['finalBill']['amount'])->toEqual(175000) // ₱200,000 − ₱25,000
         ->and($contract['canEdit'])->toBeFalse()
         ->and($contract['signedFile']['name'])->toBe('signed-contract.pdf')
         ->and($contract['signedFile']['extension'])->toBe('pdf')
@@ -229,6 +230,7 @@ test('verifying the final bill payment keeps the project in Fabricating', functi
 });
 
 test('paying the final bill before the contract is verified keeps the project in Contract', function () {
+    pmCtSign($this);
     $finalBill = $this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->sole();
     Storage::put('receipts/early.jpg', 'receipt');
     $payment = $finalBill->payments()->create([
@@ -303,8 +305,8 @@ test('correcting the event details updates the project and issues a corrected ve
         ->and($v2->contract_data['project']['venue'])->toBe('Grand Ballroom, Marquis Events Place')
         ->and($v2->contract_data['project']['guests'])->toBe(180)
         ->and($v2->correction_requested_at)->toBeNull()
-        // The price didn't change, so neither did the final bill.
-        ->and($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->count())->toBe(1);
+        // No bill until the customer signs.
+        ->and($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->count())->toBe(0);
     Storage::assertExists($v2->contract_file_path);
 
     Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Your corrected contract is ready' && $m->details['Venue'] === 'Grand Ballroom, Marquis Events Place');
@@ -335,7 +337,7 @@ test('the customer reports a wrong detail; the Project Manager is emailed and as
         ->post(route('customer.projects.contract.report', $this->project), ['note' => 'The venue should be the Grand Ballroom.'])
         ->assertSessionHasNoErrors();
 
-    Mail::assertSent(CustomerActionMail::class, fn (CustomerActionMail $m) => $m->hasTo('pm@example.com') && str_starts_with($m->subjectLine, 'Contract correction requested'));
+    Mail::assertQueued(CustomerActionMail::class, fn (CustomerActionMail $m) => $m->hasTo('pm@example.com') && str_starts_with($m->subjectLine, 'Contract correction requested'));
 
     expect(pmCtPage($this)['contract']['correction']['note'])->toBe('The venue should be the Grand Ballroom.')
         ->and(plRowFor($this))->toMatchArray(['next' => 'Correct the contract details the customer reported', 'attention' => true]);

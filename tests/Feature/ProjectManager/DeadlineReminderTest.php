@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 
 /*
- * Capstone Scope #11 + leader (Nov 30): the Fabrication / Installation Head gets an automated
+ * The Fabrication / Installation Head gets an automated
  * deadline reminder email 2 days before the target completion date.
  * Fabrication target: Jan 20, 2027 → reminder on Jan 18. Installation target: Feb 13, 2027 → Feb 11.
  */
@@ -25,6 +25,8 @@ beforeEach(function () {
     $this->withoutVite();
     $this->seed(ServiceAssetSeeder::class);
     Mail::fake();
+    \Illuminate\Support\Facades\Storage::fake();
+    Carbon::setTestNow(Carbon::parse('2026-12-07 10:00', 'Asia/Manila'));
 
     $this->pm = User::factory()->create(['role' => Role::ProjectManager, 'name' => 'Paolo Reyes']);
     $manager = Employee::create([
@@ -64,7 +66,7 @@ beforeEach(function () {
         'reviewed_at' => now(),
     ]);
 
-    // Fabricating: the contract is verified (Nov 30: work starts then).
+    // Fabricating: the contract is verified, so work has started.
     $this->project = Project::create([
         'service_request_id' => $request->service_request_id,
         'project_manager_id' => $manager->employee_id,
@@ -81,10 +83,13 @@ beforeEach(function () {
         'contract_data' => [],
     ]);
 
-    // The schedule from #32: both phases with their Heads.
-    $this->actingAs($this->pm)->put(route('project-manager.projects.execution-schedule', $this->project), [
-        'fabrication' => ['headId' => $this->fabHead->employee_id, 'activity' => 'Build the stage backdrop and floral arch', 'startDate' => '2027-01-10', 'targetDate' => '2027-01-20'],
-        'installation' => ['headId' => $this->instHead->employee_id, 'activity' => 'Set up the stage and ceiling drapes', 'startDate' => '2027-02-12', 'targetDate' => '2027-02-13'],
+    // Both stages planned with their Heads.
+    $brief = fn (string $name) => \Illuminate\Http\UploadedFile::fake()->create($name, 100, 'application/pdf');
+    $this->actingAs($this->pm)->put(route('project-manager.projects.execution-schedule', [$this->project, 'fabrication']), [
+        'headId' => $this->fabHead->employee_id, 'targetDate' => '2027-01-20', 'instructions' => $brief('fab.pdf'),
+    ])->assertSessionHasNoErrors();
+    $this->actingAs($this->pm)->put(route('project-manager.projects.execution-schedule', [$this->project, 'installation']), [
+        'headId' => $this->instHead->employee_id, 'startDate' => '2027-02-12', 'targetDate' => '2027-02-13', 'instructions' => $brief('inst.pdf'),
     ])->assertSessionHasNoErrors();
 
     Mail::fake(); // only count the reminders
@@ -116,8 +121,7 @@ test('the head is reminded 2 days before the target date', function () {
     Mail::assertSent(NoticeMail::class, 1);
     Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->hasTo('mark@example.com')
         && $m->heading === 'Fabrication is due in 2 days'
-        && $m->details['Target date'] === 'Jan 20, 2027'
-        && $m->details['Activity'] === 'Build the stage backdrop and floral arch');
+        && $m->details['Target date'] === 'Jan 20, 2027');
 });
 
 test('no reminder on the other days', function () {

@@ -1,10 +1,9 @@
 import { router } from '@inertiajs/react';
-import { Check, ChevronDown, Download, ExternalLink, FileSignature, History, Loader2, Lock, Maximize2, MessageSquareWarning, PenLine, Pencil, X } from 'lucide-react';
+import { Check, ChevronDown, Download, ExternalLink, FileSignature, FileText, History, Loader2, Lock, MessageSquareWarning, PenLine, Pencil, ShieldCheck, X } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { formatDate, formatTime } from '@/components/customer/project-types';
-import PhotoViewer from '@/components/customer/photo-viewer';
 import { Pill, cx, inputClass, textareaClass } from '@/components/dashboard/ui';
 import type { PillTone } from '@/components/dashboard/ui';
 import { formatDateTime, peso } from '@/components/project-manager/request-details';
@@ -17,12 +16,13 @@ import type { ContractStatus, ContractSubmission, ContractVersion, Project } fro
 /*
  * Project Manager > Projects > Contract, as one card laid out like the customer's:
  *  - Top: the contract code and version, where it stands, the contract price, and the
- *    final bill issued with it.
+ *    final bill once the customer has signed (signing issues it).
  *  - What the customer reported as wrong, while it waits for a correction.
  *  - Before signing: the event details printed on it, View contract and Edit details
  *    (venue, guest count, event time). Saving issues a corrected version.
- *  - Once signed: the signed copy, shown in the card on laptops (a file tile on phones),
- *    with how and when it was signed; Reject and Verify in a bar that stays in view.
+ *  - Once signed: the signed copy as a file (View in a new tab, Download) with how and
+ *    when it was signed, and a link to the unsigned contract to compare; Reject and
+ *    Verify in a bar that stays in view.
  *  - Once verified: the fully signed contract.
  *  - Earlier versions, folded, each with why it was replaced or not accepted.
  */
@@ -66,7 +66,7 @@ export default function ContractStep({ project, usingSample }: StepProps) {
                 <p className="text-sm text-ink-soft">{statusLine(c)}</p>
                 {c.finalBill && (
                     <p className="text-sm text-ink-soft">
-                        Final bill {peso(c.finalBill.amount)} · issued with the contract · due by {formatDate(c.finalBill.dueDate)}
+                        Final bill {peso(c.finalBill.amount)} · due by {formatDate(c.finalBill.dueDate)}
                     </p>
                 )}
             </div>
@@ -107,7 +107,7 @@ export default function ContractStep({ project, usingSample }: StepProps) {
 
             {c.status === 'signed' && (
                 <div className="sticky bottom-0 z-10 flex flex-col gap-3 border-t border-black/10 bg-[#fcfcfc]/95 px-4 py-3 backdrop-blur sm:flex-row sm:items-center sm:px-5">
-                    <p className="flex-1 text-sm text-ink-soft">Read the signed copy, then decide.</p>
+                    <p className="flex-1 text-sm text-ink-soft">Open the signed copy, then decide.</p>
                     <div className="grid grid-cols-2 gap-2 sm:flex">
                         <button
                             type="button"
@@ -168,7 +168,7 @@ function Unsigned({ project, contract: c, onEdit }: { project: Project; contract
     ];
 
     return (
-        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <div className="grid content-start gap-3">
                 <FileTile kind="Contract · PDF" file={c.file} />
                 <div className="flex flex-wrap gap-2">
@@ -196,52 +196,26 @@ function Unsigned({ project, contract: c, onEdit }: { project: Project; contract
 
 /* ---------------- Signed ---------------- */
 
-const isImage = (ext: string | null | undefined) => ['jpg', 'jpeg', 'png'].includes((ext ?? '').toLowerCase());
-
 function Signed({ contract: c }: { contract: ContractSubmission }) {
-    const [photo, setPhoto] = useState<number | null>(null);
     const signed = c.signedFile;
 
     return (
         <div className="grid gap-3">
             {c.executedFile && <FileTile kind="Fully signed contract · PDF" file={c.executedFile} />}
-
-            {signed && (
-                <>
-                    {/* Laptops and tablets: the signed copy right in the card. Phones: the tile below. */}
-                    {signed.url && (isImage(signed.extension) ? (
-                        <button type="button" onClick={() => setPhoto(0)} className="hidden overflow-hidden rounded-lg border border-black/10 bg-neutral-50 md:block">
-                            <img src={signed.url} alt={`Signed copy of ${c.code}`} className="mx-auto max-h-[600px] object-contain" />
-                        </button>
+            {signed && <FileTile kind={`Signed copy · ${(signed.extension ?? 'file').toUpperCase()}`} file={signed} note={signedText(c)} />}
+            <p className="flex items-center gap-1.5 text-sm text-ink-soft">
+                <FileText className="size-4 shrink-0" />
+                <span>
+                    Compare with the contract issued:{' '}
+                    {c.file.url ? (
+                        <a href={c.file.url} target="_blank" rel="noreferrer" className="font-bold text-gold-dark hover:underline">
+                            View unsigned contract
+                        </a>
                     ) : (
-                        signed.extension === 'pdf' && (
-                            <iframe title={`Signed copy of ${c.code}`} src={signed.url} className="hidden h-[600px] w-full rounded-lg border border-black/10 md:block" />
-                        )
-                    ))}
-
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <div className="md:hidden">
-                            <FileTile kind="Signed copy" file={signed} />
-                        </div>
-                        <p className="flex flex-1 items-center gap-2 text-sm text-ink-soft">
-                            <PenLine className="size-4 shrink-0" />
-                            <span className="first-letter:uppercase">{signedText(c)}</span>
-                        </p>
-                        <div className="hidden gap-2 md:flex">
-                            <a href={signed.url || undefined} target="_blank" rel="noreferrer" className={linkButton}>
-                                <Maximize2 className="size-4" /> Open full screen
-                            </a>
-                            <a href={signed.url ? `${signed.url}${signed.url.includes('?') ? '&' : '?'}download=1` : undefined} className={linkButton}>
-                                <Download className="size-4" /> Download
-                            </a>
-                        </div>
-                    </div>
-
-                    {isImage(signed.extension) && (
-                        <PhotoViewer photos={[{ id: 0, name: signed.name, url: signed.url }]} index={photo} onIndex={setPhoto} caption={`${c.code} · version ${c.version}`} />
+                        <span className="font-bold">View unsigned contract</span>
                     )}
-                </>
-            )}
+                </span>
+            </p>
 
             {c.status === 'rejected' && c.rejectionReason && (
                 <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-ink">
@@ -311,33 +285,41 @@ function ActionButton({ onClick, icon, children }: { onClick: () => void; icon: 
     );
 }
 
-/** A file as a tile: what it is, its name, View and Download. */
-function FileTile({ kind, file }: { kind: string; file: { name: string; url: string } }) {
-    const join = file.url.includes('?') ? '&' : '?';
+/** A file as a tile: what it is, its name, then View in a new tab and Download. */
+function FileTile({ kind, file, note }: { kind: string; file: { name: string; url: string }; note?: string }) {
+    const download = file.url ? `${file.url}${file.url.includes('?') ? '&' : '?'}download=1` : undefined;
 
     return (
-        <div className="flex min-w-0 items-center gap-3 rounded-lg border border-black/10 p-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gold/10 text-gold-dark">
-                <FileSignature className="size-5" />
-            </span>
-            <div className="min-w-0 flex-1">
-                <p className="text-[11px] text-ink-soft">{kind}</p>
-                <p className="truncate text-sm font-semibold text-ink" title={file.name}>
-                    {file.name}
-                </p>
-                {file.url ? (
-                    <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs font-bold text-gold-dark">
-                        <a href={file.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">
-                            <ExternalLink className="size-3.5" /> View
-                        </a>
-                        <a href={`${file.url}${join}download=1`} className="inline-flex items-center gap-1 hover:underline">
-                            <Download className="size-3.5" /> Download
-                        </a>
-                    </div>
-                ) : (
-                    <p className="text-xs text-ink-soft">Opens with the real data.</p>
-                )}
+        <div className="flex flex-col gap-3 rounded-lg border border-black/10 p-3 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gold/10 text-gold-dark">
+                    <FileSignature className="size-5" />
+                </span>
+                <div className="min-w-0">
+                    <p className="text-[11px] text-ink-soft">{kind}</p>
+                    <p className="truncate text-sm font-semibold text-ink" title={file.name}>
+                        {file.name}
+                    </p>
+                    {note && (
+                        <p className="flex items-center gap-1 text-xs text-ink-soft">
+                            <PenLine className="size-3.5 shrink-0" />
+                            <span className="first-letter:uppercase">{note}</span>
+                        </p>
+                    )}
+                </div>
             </div>
+            {file.url ? (
+                <div className="grid grid-cols-2 gap-2 sm:flex">
+                    <a href={file.url} target="_blank" rel="noreferrer" className={linkButton}>
+                        <ExternalLink className="size-4" /> View in new tab
+                    </a>
+                    <a href={download} className={linkButton}>
+                        <Download className="size-4" /> Download
+                    </a>
+                </div>
+            ) : (
+                <p className="text-xs text-ink-soft">Opens with the real data.</p>
+            )}
         </div>
     );
 }
@@ -401,25 +383,63 @@ function VerifyDialog({ open, onClose, project, contract: c, usingSample }: Dial
     };
 
     return (
-        <DialogShell
-            open={open}
-            onClose={onClose}
-            saving={saving}
-            title={`Verify version ${c.version}?`}
-            description="Check that the signed copy is complete and readable."
-            footer={
-                <button type="button" onClick={submit} disabled={saving} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-sm font-bold text-white hover:bg-gold-dark disabled:opacity-60">
-                    {saving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} Verify
-                </button>
-            }
-        >
-            <ul className="grid gap-1.5 rounded-lg bg-neutral-50 px-3 py-2.5 text-sm text-ink">
-                <li>The fully signed contract is made, with the Owner&apos;s signature.</li>
-                <li>The project moves to Fabrication.</li>
-                <li>The customer is emailed. The final bill stays payable until the project is completed.</li>
-            </ul>
-            {error && <p className="text-sm text-red-600">{error}</p>}
-        </DialogShell>
+        <Dialog open={open} onOpenChange={(o) => !saving && !o && onClose()}>
+            <DialogContent className="gap-0 p-0 sm:max-w-md">
+                <DialogHeader className="flex-row items-start gap-3 px-5 pt-5 pb-4 pr-12 text-left">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+                        <ShieldCheck className="size-5" />
+                    </span>
+                    <div className="grid gap-0.5">
+                        <DialogTitle>Verify this contract?</DialogTitle>
+                        <DialogDescription>This can&apos;t be undone. Work on the project starts right away.</DialogDescription>
+                    </div>
+                </DialogHeader>
+
+                <div className="mx-5 mb-4 rounded-lg border border-black/10 p-3 text-sm">
+                    <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-bold text-ink">
+                            {c.code} · Version {c.version}
+                        </span>
+                        <span className="font-bold text-ink">{peso(c.amount)}</span>
+                    </div>
+                    <p className="text-ink-soft">
+                        {[project.customer.name, project.eventType, project.eventDate && formatDate(project.eventDate)].filter(Boolean).join(' · ')}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-2">
+                        <span className="inline-flex items-center gap-1.5 text-ink-soft">
+                            <PenLine className="size-4 shrink-0" />
+                            <span className="first-letter:uppercase">{signedText(c)}</span>
+                        </span>
+                        {c.signedFile?.url && (
+                            <a href={c.signedFile.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-bold text-gold-dark hover:underline">
+                                <ExternalLink className="size-3.5" /> Open signed copy
+                            </a>
+                        )}
+                    </div>
+                </div>
+
+                {error && <p className="mx-5 mb-3 text-sm text-red-600">{error}</p>}
+
+                <DialogFooter className="gap-2 border-t border-black/10 px-5 py-3 sm:gap-2">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        disabled={saving}
+                        className="inline-flex items-center justify-center rounded-lg border border-black/15 bg-white px-4 py-2 text-sm font-bold text-ink hover:bg-black/[0.03] disabled:opacity-50"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        onClick={submit}
+                        disabled={saving}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-sm font-bold text-white hover:bg-gold-dark disabled:opacity-70"
+                    >
+                        {saving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} {saving ? 'Verifying…' : 'Verify contract'}
+                    </button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }
 

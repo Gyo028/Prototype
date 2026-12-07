@@ -354,7 +354,7 @@ export type ContractInfo = {
     upload: { maxMb: number; types: string[] };
     pad: { width: number; height: number };
     noteMax: number; // the longest problem report
-    finalBill: BillCard | null; // issued with the contract; paid on Billing & Payments
+    finalBill: BillCard | null; // issued when the contract is signed; paid on Billing & Payments
 };
 
 export type RequestDetail = {

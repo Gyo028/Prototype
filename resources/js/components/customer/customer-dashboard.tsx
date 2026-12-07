@@ -152,7 +152,7 @@ const HOW_IT_WORKS = [
     ['Consultation', 'Book a 1-hour meeting with our Project Manager, online or face to face.'],
     ['Ocular visit', 'Pay the reservation fee, then we visit the venue to check the space.'],
     ['Proposal', 'Review the design and quotation. Approve it or ask for changes.'],
-    ['Contract', 'Sign the contract online. Work starts once it is verified; pay the final bill any time before completion.'],
+    ['Contract', 'Sign the contract online. Work starts once it is verified; pay the final bill by the event day.'],
     ['Fabrication and installation', 'We build your decor and set it up at the venue, with photos when each is done.'],
     ['Your event', 'Enjoy the day, then tell us how we did.'],
 ] as const;

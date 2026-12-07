@@ -198,10 +198,13 @@ test('approving the design issues contract version 1 with its PDF, and signing i
         ->where('contract.signerName', 'Andrea Santos')
         ->where('contract.summary.finalBilling', fn ($v) => (float) $v === 330000.0)
         ->where('contract.summary.dueBy', '2027-01-16')
-        ->where('contract.finalBill.amount', fn ($v) => (float) $v === 330000.0));
+        ->where('contract.finalBill', null));
 
-    // The final bill is issued with the contract.
+    // The final bill is issued when the customer signs.
+    expect($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->count())->toBe(0);
+    ctSign($this)->assertSessionHasNoErrors();
     expect($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->count())->toBe(1);
+    ctPage($this)->assertInertia(fn (Assert $page) => $page->where('contract.finalBill.amount', fn ($v) => (float) $v === 330000.0));
 });
 
 test('a real PDF is made from the template: unsigned, e-signed and fully signed', function () {
@@ -473,7 +476,7 @@ test('the final bill is paid in full by QR Ph on its bill page, while the work g
     ctSign($this);
     $receipt = fn () => UploadedFile::fake()->create('receipt.pdf', 100, 'application/pdf');
 
-    // The bill already came with the contract.
+    // The bill was issued when the contract was signed.
     ctPage($this)->assertInertia(fn (Assert $page) => $page->where('contract.finalBill.amount', fn ($v) => (float) $v === 330000.0));
 
     app(Contracts::class)->review($contract->refresh(), true, $this->manager);
@@ -496,11 +499,10 @@ test('the final bill is paid in full by QR Ph on its bill page, while the work g
         ->where('currentStep', 'fabrication')
         ->where('nextAction.actionNeeded', false));
 
-    // The Project Manager verifies the payment (their side): the bar shows it paid, and the project can now be completed.
+    // The Project Manager verifies the payment (their side): the bar shows it paid.
     $payment->update(['status' => Payment::STATUS_VERIFIED, 'verified_at' => now()]);
     ctPage($this)->assertInertia(fn (Assert $page) => $page->where('finalBill.verifiedAt', '2026-11-20'));
-    expect(app(Contracts::class)->finalBillPaid($this->project))->toBeTrue()
-        ->and(app(\App\Services\ExecutionSchedules::class)->completionBlockedReason($this->project))->toBeNull();
+    expect(app(Contracts::class)->finalBillPaid($this->project))->toBeTrue();
 
     $steps = collect(app(\App\Services\ProjectProgress::class)->for($this->project->refresh())['steps'])->keyBy('key');
     expect($steps['contract']['state'])->toBe('done')
@@ -548,7 +550,7 @@ test('saving a corrected name in My Profile reissues the unsigned contract with 
         ->and($v1->replaced_reason)->toBe('Updated with the corrected details from My Profile.')
         ->and($v2->status)->toBe(Contract::STATUS_ISSUED)
         ->and($v2->contract_data['customer']['name'])->toBe('Andrea M. Santos')
-        ->and($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->count())->toBe(1);
+        ->and($this->project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->count())->toBe(0);
 
     ctPage($this)->assertInertia(fn (Assert $page) => $page
         ->where('nextAction.title', 'Your contract was corrected')

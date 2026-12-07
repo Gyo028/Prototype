@@ -16,23 +16,23 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * Backlog #35: Update the project's status.
- *   1. The status and remarks are saved and the project is updated; Cancelled needs remarks.
- *   2. Cancelling emails a cancellation notice to both the Fabrication and Installation Heads.
+ * Project Manager > Projects > the project's status ("Update the project's status").
  *
- * Decided with the user (Nov 28):
- *   - Reschedule = the per-phase Reschedule from #32 (with remarks), as revised on Nov 19.
- *   - Completed follows the group's ExecutionSchedules::markDone: marking installation done
- *     (with 1–10 photos) completes the project automatically. No separate Completed button.
- *   - The remarks and the time are saved in projects.status_remarks / status_changed_at.
- * Workflow: the customer is emailed when a phase is done, when the project is completed and
- * when it is cancelled.
+ *  - Marking a stage done takes 1–10 photos of the finished work (a note is optional).
+ *    Fabrication done opens installation; installation done completes the project, even
+ *    with the final bill unpaid (tracked separately on the Projects table).
+ *  - Rescheduling is per stage, with a reason (ExecutionScheduleController).
+ *  - Cancelling needs remarks and emails both Heads and the customer.
+ *
+ * The remarks and the time are saved in projects.status_remarks / status_changed_at. The
+ * customer is emailed when a stage is done, when the project is completed and when it is
+ * cancelled.
  */
 class ProjectStatusController extends Controller
 {
     public const REMARKS_MAX = 1000;
 
-    /** Mark the fabrication or installation work as done (the group's markDone). */
+    /** Marks the fabrication or installation work as done. */
     public function complete(Request $request, Project $project, string $phase, ExecutionSchedules $execution): RedirectResponse
     {
         abort_unless(isset(ExecutionScheduleController::PHASES[$phase]), 404);
@@ -55,9 +55,9 @@ class ProjectStatusController extends Controller
         if ($schedule === null) {
             throw ValidationException::withMessages(['photos' => "Save the {$title} schedule first."]);
         }
-        // My addition: the work order goes out before the work is done.
+        // The Head has the work order before the work is recorded as done.
         if ($schedule->schedule_status !== ProjectSchedule::STATUS_COMPLETED && $schedule->work_order_sent_at === null) {
-            throw ValidationException::withMessages(['photos' => "Send the {$title} work order first."]);
+            throw ValidationException::withMessages(['photos' => "The {$title} work order was not sent yet. Resend it first."]);
         }
 
         try {
@@ -68,7 +68,7 @@ class ProjectStatusController extends Controller
 
         $project->refresh()->load('status');
         if ($project->status->status_name === ProjectStatus::COMPLETED) {
-            // Installation done → the project is completed (the group's moveOn).
+            // Installation done: the project is completed.
             $project->update([
                 'status_remarks' => isset($data['note']) && trim($data['note']) !== '' ? trim($data['note']) : null,
                 'status_changed_at' => Carbon::now(ConsultationScheduler::TIMEZONE),
@@ -80,7 +80,7 @@ class ProjectStatusController extends Controller
         return back();
     }
 
-        /** Cancel the project (from any step). Acceptance criteria 1 and 2. */
+    /** Cancels the project (from any step), with remarks; both Heads and the customer are emailed. */
     public function update(Request $request, Project $project): RedirectResponse
     {
         $data = $request->validate([
@@ -102,7 +102,6 @@ class ProjectStatusController extends Controller
             'status_changed_at' => Carbon::now(ConsultationScheduler::TIMEZONE),
         ]);
 
-        // Acceptance criterion 2: both Heads; Use Case: the customer too.
         ProjectNotices::projectCancelled($project->fresh(), $remarks);
 
         return back();
@@ -128,7 +127,7 @@ class ProjectStatusController extends Controller
         ]];
     }
 
-    /** Completed and Cancelled are final (my addition). */
+    /** Completed and Cancelled are final. */
     private static function ensureOpen(Project $project, string $field): void
     {
         $project->loadMissing('status');

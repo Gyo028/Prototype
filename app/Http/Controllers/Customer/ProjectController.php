@@ -483,7 +483,7 @@ class ProjectController extends Controller
             'upload' => ['maxMb' => ContractUploadRequest::maxMb(), 'types' => config('contract.upload.mimes')],
             'pad' => ['width' => Contracts::PAD_WIDTH, 'height' => Contracts::PAD_HEIGHT],
             'noteMax' => Contracts::REMARKS_MAX,
-            // Issued with the contract and paid on Billing & Payments.
+            // Issued when the contract is signed and paid on Billing & Payments.
             'finalBill' => $final ? $this->billings->card($final) : null,
         ];
     }

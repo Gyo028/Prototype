@@ -10,7 +10,7 @@
  *   4. Design Assignment
  *   5. Design Proposal
  *   6. Contract  needs: the customer's signed contract
- *   7. Payments  the final bill (issued with the contract) and any additional charges
+ *   7. Payments  the final bill (issued when the customer signs the contract) and any additional charges
  *
  * A step stays locked until the step before it is complete.
  * The SAMPLE_PROJECTS list is only used while the backend is not ready yet.
@@ -200,7 +200,7 @@ export type ContractVersion = {
 /** The newest version, with what the Project Manager needs around it. */
 export type ContractSubmission = ContractVersion & {
     amount: number; // the contract price (the approved quotation)
-    finalBill: { amount: number; dueDate: string } | null; // issued with the contract
+    finalBill: { amount: number; dueDate: string } | null; // issued when the customer signs
     canEdit: boolean; // the event details can be corrected until the customer signs
     details: { venue: string; guests: number | null; startTime: string | null; endTime: string | null };
     history: ContractVersion[]; // earlier versions, newest first
@@ -332,9 +332,9 @@ export function isStepComplete(p: Project, key: PartKey): boolean {
         case 'payments':
             return p.billings.length > 0 && p.billings.every((b) => billingStatus(b, p.payments) === 'Paid');
         case 'fabrication':
-            return Boolean(p.execution?.fabrication.completion);
+            return Boolean(p.execution?.fabrication?.completion);
         case 'installation':
-            return Boolean(p.execution?.installation.completion);
+            return Boolean(p.execution?.installation?.completion);
         case 'completed':
             return executionStatus(p) === 'Completed';
     }
@@ -399,7 +399,7 @@ const partsOf = (key: StepKey): readonly PartKey[] => STEPS.find((s) => s.key ==
 
 /**
  * Whether a whole wizard step is finished. The Contract step is finished once the
- * contract is verified; the final bill shown with it is paid any time before completion.
+ * contract is verified; the final bill is due by the event day.
  */
 export function isWizardStepComplete(p: Project, key: StepKey): boolean {
     // Real data: the steps before the one the database says the project is on are done,
@@ -411,7 +411,7 @@ export function isWizardStepComplete(p: Project, key: StepKey): boolean {
         if (index < stageIndex) return true;
         if (index > stageIndex) return false;
     }
-    // Fabrication starts once the contract is verified; the final bill is paid before completion.
+    // Fabrication starts once the contract is verified; the final bill is tracked separately.
     if (key === 'contract') return isStepComplete(p, 'contract');
     return partsOf(key).every((part) => isStepComplete(p, part));
 }
@@ -432,7 +432,8 @@ export function stepStates(p: Project): Record<StepKey, StepState> {
 
         if (isNotProceeding(p) && index > 0) states[key] = 'closed';
         else if (isCancelled(p) && !complete) states[key] = 'closed'; // a cancelled project stops here
-        else if (!previousComplete) states[key] = 'locked';
+        // Installation can be scheduled as soon as fabrication has a due date.
+        else if (!previousComplete && !(key === 'installation' && p.execution?.fabrication)) states[key] = 'locked';
         else if (complete) states[key] = 'done';
         else states[key] = stepWaitingReason(p, key) ? 'waiting' : 'current';
 
@@ -852,38 +853,29 @@ const SAMPLE_PROJECTS: Project[] = [
         ],
         execution: {
             fabrication: {
+                id: 1301,
+                startDate: '2026-12-14',
+                targetDate: '2026-12-22',
+                state: 'done',
                 headId: 31,
                 headName: 'Mark Reyes',
-                activities: [
-                    { id: 'fab-1', activity: 'Build the floral entrance arch', scheduledDate: '2026-12-14', targetDate: '2026-12-18' },
-                    { id: 'fab-2', activity: 'Paint and assemble the stage backdrop', scheduledDate: '2026-12-16', targetDate: '2026-12-22' },
-                ],
-                workOrder: {
-                    code: 'WO-0013-F',
-                    instructions: 'Use the white and gold palette from the approved design. Deliver all pieces to the warehouse by Dec 22.',
-                    sentTo: 'Mark Reyes',
-                    sentToEmail: 'mark.reyes@gr3ats.com',
-                    sentBy: 'Project Manager',
-                    sentAt: '2026-11-06T10:05:00+08:00',
-                },
-                completion: { completedBy: 'Project Manager', completedAt: '2026-12-22T17:00:00+08:00' },
+                headEmail: 'mark.reyes@gr3ats.com',
+                workOrder: { code: 'WO-0013-F', sentAt: '2026-11-06T10:05:00+08:00', pdfUrl: null, instructions: { name: 'Fabrication-brief.docx', url: '' } },
+                completion: { by: 'Project Manager', at: '2026-12-22T17:00:00+08:00', note: 'All pieces delivered to the warehouse.', photos: [] },
+                changes: [],
             },
-                        installation: {
+            installation: {
+                id: 1302,
+                startDate: '2026-12-27',
+                targetDate: '2026-12-28',
+                state: 'done',
                 headId: 41,
                 headName: 'Jun Cruz',
-                activities: [{ id: 'ins-1', activity: 'Venue set-up and styling', scheduledDate: '2026-12-27', targetDate: '2026-12-28' }],
-                workOrder: {
-                    code: 'WO-0013-I',
-                    instructions: 'Ingress at 6:00 AM. Coordinate with the church and the Bayleaf events team before setting up.',
-                    sentTo: 'Jun Cruz',
-                    sentToEmail: 'jun.cruz@gr3ats.com',
-                    sentBy: 'Project Manager',
-                    sentAt: '2026-11-06T10:06:00+08:00',
-                },
-                completion: { completedBy: 'Project Manager', completedAt: '2026-12-28T12:00:00+08:00' },
+                headEmail: 'jun.cruz@gr3ats.com',
+                workOrder: { code: 'WO-0013-I', sentAt: '2026-11-06T10:06:00+08:00', pdfUrl: null, instructions: { name: 'Installation-brief.pdf', url: '' } },
+                completion: { by: 'Project Manager', at: '2026-12-28T12:00:00+08:00', note: null, photos: [] },
+                changes: [],
             },
-            savedBy: 'Project Manager',
-            savedAt: '2026-11-06T10:00:00+08:00',
         },
         statusUpdates: [
             {

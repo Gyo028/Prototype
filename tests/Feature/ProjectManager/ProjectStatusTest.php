@@ -21,10 +21,9 @@ use App\Mail\NoticeMail;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * Backlog #35: Update the project's status.
- *   1. The status and remarks are saved; Cancelled needs remarks.
- *   2. Cancelling emails a cancellation notice to both Heads.
- * Decided with the user (Nov 28): installation done (1–10 photos) completes the project.
+ * The project's status: marking a stage done (1–10 photos) moves the project on, and
+ * installation done completes it, even with the final bill unpaid. Cancelling needs
+ * remarks and emails both Heads and the customer.
  */
 
 beforeEach(function () {
@@ -32,6 +31,7 @@ beforeEach(function () {
     $this->seed(ServiceAssetSeeder::class);
     Mail::fake();
     Storage::fake();
+    $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-07 10:00', 'Asia/Manila'));
 
     $this->pm = User::factory()->create(['role' => Role::ProjectManager, 'name' => 'Paolo Reyes']);
     $manager = Employee::create([
@@ -88,17 +88,15 @@ beforeEach(function () {
         'contract_data' => [],
     ]);
 
-    // The schedule from #32: both phases with their Heads.
-    $this->actingAs($this->pm)->put(route('project-manager.projects.execution-schedule', $this->project), [
-        'fabrication' => ['headId' => $this->fabHead->employee_id, 'activity' => 'Build the stage backdrop and floral arch', 'startDate' => '2027-01-10', 'targetDate' => '2027-01-20'],
-        'installation' => ['headId' => $this->instHead->employee_id, 'activity' => 'Set up the stage and ceiling drapes', 'startDate' => '2027-02-12', 'targetDate' => '2027-02-13'],
+    // Both stages scheduled with their Heads; saving emails the work orders.
+    $brief = fn (string $name) => UploadedFile::fake()->create($name, 100, 'application/pdf');
+    $this->actingAs($this->pm)->put(route('project-manager.projects.execution-schedule', [$this->project, 'fabrication']), [
+        'headId' => $this->fabHead->employee_id, 'targetDate' => '2027-01-20', 'instructions' => $brief('fab.pdf'),
     ])->assertSessionHasNoErrors();
-
-    // The work orders from #33.
-    foreach (['fabrication', 'installation'] as $phase) {
-        $this->actingAs($this->pm)->post(route('project-manager.projects.work-orders.send', [$this->project, $phase]), ['instructions' => 'Follow the approved design.']);
-    }
-    Mail::fake(); // only count the emails sent by #35
+    $this->actingAs($this->pm)->put(route('project-manager.projects.execution-schedule', [$this->project, 'installation']), [
+        'headId' => $this->instHead->employee_id, 'startDate' => '2027-02-12', 'targetDate' => '2027-02-13', 'instructions' => $brief('inst.pdf'),
+    ])->assertSessionHasNoErrors();
+    Mail::fake(); // only count the emails sent from here on
 });
 
 function psHead(string $position, string $first, ?string $email): Employee
@@ -139,15 +137,14 @@ test('marking fabrication done needs photos, then opens installation and notifie
     Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Fabrication is done');
 });
 
-test('marking installation done completes the project with the note as remarks', function () {
+test('marking installation done completes the project with the note as remarks, even with the final bill unpaid', function () {
     psDone($this, 'fabrication');
-        // Nov 30 (group's update): the final bill is paid before the project can be completed.
     $this->project->billings()->create([
         'amount' => 175000,
         'billing_type' => Billing::TYPE_FINAL_BILLING,
         'issued_at' => now()->subDays(8),
-        'due_date' => now()->addMonths(3)->toDateString(),
-        'status' => Billing::STATUS_PAID,
+        'due_date' => '2027-03-07',
+        'status' => Billing::STATUS_ISSUED,
         'description' => 'Final bill (contract price minus the reservation fee)',
     ]);
     psDone($this, 'installation')->assertSessionHasNoErrors();

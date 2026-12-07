@@ -53,6 +53,7 @@ use App\Http\Controllers\ProjectManager\DashboardController as PmDashboardContro
 use App\Http\Controllers\ProjectManager\MeetingLinkController as PmMeetingLinkController;
 use App\Http\Controllers\ProjectManager\WorkOrderController as PmWorkOrderController;
 use App\Http\Controllers\PublicSiteController;
+use App\Http\Controllers\WorkOrderFilesController;
 
 
 
@@ -72,6 +73,15 @@ Route::get('/our-works', [PublicSiteController::class, 'ourWorks'])->name('our-w
 Route::get('/services/corporate-events', [PublicSiteController::class, 'corporateEvents'])->name('services.corporate-events');
 Route::get('/services/special-occasions', [PublicSiteController::class, 'specialOccasions'])->name('services.special-occasions');
 Route::get('/services/custom-fabrication', [PublicSiteController::class, 'customProjects'])->name('services.custom-fabrication');
+
+// The project files linked from a work order email: signed links for the Heads, who have no accounts.
+Route::middleware(['signed', 'throttle:60,1'])->group(function () {
+    Route::get('work-orders/{schedule}', [WorkOrderFilesController::class, 'show'])->name('work-orders.files');
+    Route::get('work-orders/{schedule}/files/{kind}/{id?}', [WorkOrderFilesController::class, 'file'])
+        ->whereIn('kind', ['order', 'instructions', 'design', 'site'])
+        ->whereNumber('id')
+        ->name('work-orders.file');
+});
 Route::get('/terms', [PublicSiteController::class, 'terms'])->name('terms');
 Route::get('/privacy', [PublicSiteController::class, 'privacy'])->name('privacy');
 
@@ -199,11 +209,11 @@ Route::middleware(['auth', 'verified', 'role:project_manager'])
         Route::patch('projects/{project}/disputes/{billing}/review', [PmDisputeController::class, 'review'])->name('projects.disputes.review');
         Route::patch('projects/{project}/disputes/{billing}/resolve', [PmDisputeController::class, 'resolve'])->name('projects.disputes.resolve');
         Route::get('projects/{project}/disputes/{billing}/proof', [PmDisputeController::class, 'proof'])->name('projects.disputes.proof');
-        // Schedule project execution
-        Route::put('projects/{project}/execution-schedule', [PmExecutionScheduleController::class, 'store'])->name('projects.execution-schedule');
+        // Fabrication and installation: schedule or reschedule a stage (each sends the work order), resend, files
+        Route::put('projects/{project}/execution-schedule/{phase}', [PmExecutionScheduleController::class, 'store'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.execution-schedule');
         Route::put('projects/{project}/execution-schedule/{phase}/reschedule', [PmExecutionScheduleController::class, 'reschedule'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.execution-schedule.reschedule');
-        // Generate and send work orders
         Route::post('projects/{project}/work-orders/{phase}', [PmWorkOrderController::class, 'send'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.work-orders.send');
+        Route::get('projects/{project}/work-orders/{schedule}/{file}', [PmWorkOrderController::class, 'file'])->whereIn('file', ['pdf', 'instructions'])->name('projects.work-orders.file');
         // Update the project's status
         Route::post('projects/{project}/assignments/{phase}/complete', [PmProjectStatusController::class, 'complete'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.assignments.complete');
         Route::patch('projects/{project}/status', [PmProjectStatusController::class, 'update'])->name('projects.status');

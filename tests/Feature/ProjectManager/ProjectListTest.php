@@ -247,6 +247,26 @@ test('a completed project shows its unpaid balance until every bill is paid', fu
     expect(plRow($this, $project)['unpaid'])->toBeNull();
 });
 
+test('a completed project with its final bill unpaid needs attention, then shows it overdue', function () {
+    $project = plProject($this, ProjectStatus::COMPLETED);
+    $final = Billing::create([
+        'project_id' => $project->project_id,
+        'amount' => 120000,
+        'billing_type' => Billing::TYPE_FINAL_BILLING,
+        'issued_at' => now()->subWeek(),
+        'due_date' => now()->addDay()->toDateString(),
+        'status' => Billing::STATUS_ISSUED,
+    ]);
+
+    expect(plRow($this, $project))->toMatchArray(['next' => 'Final bill unpaid', 'attention' => true, 'status' => 'Completed']);
+
+    $final->update(['due_date' => now()->subDays(2)->toDateString()]);
+    expect(plRow($this, $project))->toMatchArray(['next' => 'Final bill overdue', 'attention' => true]);
+
+    $final->update(['status' => Billing::STATUS_PAID]);
+    expect(plRow($this, $project))->toMatchArray(['next' => null, 'attention' => false]);
+});
+
 test('a project still in progress has no unpaid line', function () {
     $project = plProject($this, ProjectStatus::DESIGNING);
     Billing::create([

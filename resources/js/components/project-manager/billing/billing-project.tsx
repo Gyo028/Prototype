@@ -136,7 +136,7 @@ export default function BillingProject({ project: p }: { project: ProjectBilling
                 {p.bills.length < 2 && (
                     <p className="flex items-start gap-2 border-t border-black/10 px-4 py-3 text-xs text-ink-soft sm:px-5 lg:px-6">
                         <ReceiptText className="mt-px size-3.5 shrink-0" />
-                        The final bill comes with the contract. Additional charges can be added once the contract is verified.
+                        The final bill is issued when the customer signs the contract. Additional charges can be added once the contract is verified.
                     </p>
                 )}
             </section>

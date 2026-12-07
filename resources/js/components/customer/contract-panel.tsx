@@ -38,9 +38,8 @@ import { Field, GoldButton, OutlineButton, Pill, cx, textareaClass } from '@/com
  *  - right: signing (draw, or upload a copy signed on paper); then what happens next
  *  - earlier versions, folded
  *
- * The final bill (contract price minus the reservation fee) is issued with the
- * contract and paid in full any time before the project is completed (at the latest
- * on the event day); the project can't be completed until it is paid.
+ * The final bill (contract price minus the reservation fee) is issued when the
+ * customer signs, and paid in full at the latest on the event day.
  *
  * A wrong detail is reported before signing: the customer's own name, contact number
  * and address are fixed in My Profile (the contract is reissued when they save); any
@@ -136,7 +135,7 @@ export default function ContractPanel({ projectId, contract }: Props) {
                     steps={[
                         { title: 'Read the contract', hint: 'Open the PDF and check the terms' },
                         { title: 'Sign it', hint: 'Draw your signature, or upload a copy signed on paper' },
-                        { title: 'We verify and start work', hint: 'Then pay your final bill any time before completion' },
+                        { title: 'We verify and start work', hint: 'Your final bill is issued when you sign' },
                     ]}
                 />
             )}
@@ -177,8 +176,8 @@ export default function ContractPanel({ projectId, contract }: Props) {
                         <div className="grid gap-3 text-sm">
                             <h3 className="font-bold text-ink">Next</h3>
                             <p className="text-ink-soft">
-                                Our Project Manager checks your signed copy. Once it is verified, work on your project starts. Your final bill can be
-                                paid any time before the project is completed.
+                                Our Project Manager checks your signed copy. Once it is verified, work on your project starts. Your final bill is
+                                ready on Billing &amp; Payments; pay it by the event day.
                             </p>
                         </div>
                     )}
@@ -284,7 +283,7 @@ function ESignForm({ projectId, contract, onServerError }: { projectId: number; 
             { signature: JSON.stringify(strokes), agree: true },
             {
                 preserveScroll: true,
-                onSuccess: () => toast.success('Contract signed. We will let you know once it is verified.'),
+                onSuccess: () => toast.success('Contract signed. Your final bill is ready on Billing & Payments. We will let you know once the contract is verified.'),
                 onError: (server) => {
                     setErrors(server as typeof errors);
                     if (server.contract) onServerError(server.contract);
@@ -514,7 +513,7 @@ function UploadForm({
                 forceFormData: true,
                 preserveScroll: true,
                 onSuccess: () => {
-                    toast.success('Signed contract uploaded. We will let you know once it is verified.');
+                    toast.success('Signed contract uploaded. Your final bill is ready on Billing & Payments. We will let you know once the contract is verified.');
                     clear();
                 },
                 onError: (server) => {
@@ -750,7 +749,7 @@ function Payments({ summary: s, bill }: { summary: NonNullable<ContractInfo['sum
                         <span className="block text-xs text-ink-soft">
                             {bill?.state === 'paid'
                                 ? `Paid${bill.paidOn ? ` ${formatDate(bill.paidOn)}` : ''}`
-                                : `Pay any time before completion · by ${day(s.dueBy)}`}
+                                : `Pay by ${day(s.dueBy)}`}
                         </span>
                     </dt>
                     <dd className="font-bold text-ink">{peso(s.finalBilling)}</dd>

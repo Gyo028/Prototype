@@ -39,10 +39,9 @@ return [
 
     /*
      * Final billing: one final bill for the approved quotation minus the
-     * reservation fee, issued when the contract is verified. It is paid in full,
-     * any time until the project is completed; its latest date is the event day
-     * (the last day for multi-day projects). Work starts once the contract is
-     * verified, and the project can't be marked completed until it is paid.
+     * reservation fee, issued when the customer signs the contract. It is paid in full,
+     * at the latest on the event day (the last day for multi-day projects). Work starts
+     * once the contract is verified. Completion is tracked separately from the payment.
      */
 
     /*
@@ -64,7 +63,7 @@ return [
      */
     'terms' => [
         'Scope of services' => 'The Service Provider will provide the event styling services and items listed in the approved quotation attached to this contract. Changes to the scope after signing are treated as additional charges and are billed separately.',
-        'Payment' => 'The Client pays the final billing (the approved quotation less the reservation fee already paid) in full, in one payment, any time after this contract is verified and no later than :due_by. Work on the project starts once this contract is verified. The project is marked completed only after the final billing is paid.',
+        'Payment' => 'The Client pays the final billing (the approved quotation less the reservation fee already paid) in full, in one payment, any time after this contract is signed and no later than :due_by. Work on the project starts once this contract is verified.',
         'Reservation fee' => 'The reservation fee secures the event date and is non-refundable.',
         'Cancellation' => 'If the Client cancels after signing, payments made for items already fabricated or purchased are non-refundable. The Service Provider will discuss any refund of the remaining amount with the Client.',
         'Venue access' => 'The Client makes sure the Service Provider can enter the venue for ingress and egress on the scheduled dates, including any permits the venue requires.',

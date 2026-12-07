@@ -113,8 +113,12 @@ class ProjectController extends Controller
             },
             // The Design Specialists the project can be assigned to
             'specialists' => fn () => self::specialists(),
-            // The Fabrication and Installation Heads
-            'setUpHeads' => fn () => ExecutionScheduleController::heads(),
+            // The Fabrication and Installation Heads, only once the work can be planned.
+            'setUpHeads' => fn () => in_array($project->loadMissing('status')->status->status_name, [ProjectStatus::FABRICATING, ProjectStatus::INSTALLING], true)
+                ? ExecutionScheduleController::heads()
+                : [],
+            // One Head's other fabrication and installation work (?head=ID), for the date picker.
+            'headCalendar' => Inertia::optional(fn () => ExecutionScheduleController::headCalendar($project, $request->integer('head'))),
             // One design proposal version's pop-up (?version=N): files, reviews, quotation and the designer's note.
             'versionDetail' => Inertia::optional(fn () => $proposals->versionDetail(
                 $project,
@@ -134,7 +138,7 @@ class ProjectController extends Controller
         ]);
     }
 
-        /** @return array<string, mixed> */
+    /** @return array<string, mixed> */
     public static function toArray(Project $p): array
     {
         // The request's project is this one: link it instead of loading it again.

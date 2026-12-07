@@ -60,7 +60,7 @@ class ProjectManagerLists
                     ->where('schedule_type', '!=', ProjectSchedule::TYPE_EVENT)
                     ->withExists('outcome'),
                 'billings' => fn ($q) => $q
-                    ->select(['billing_id', 'project_id', 'billing_type', 'amount', 'status', 'dispute_status'])
+                    ->select(['billing_id', 'project_id', 'billing_type', 'amount', 'status', 'due_date', 'dispute_status'])
                     ->withExists([
                         'payments as has_submitted_payment' => fn ($p) => $p->where('status', Payment::STATUS_SUBMITTED),
                         'payments as has_verified_payment' => fn ($p) => $p->where('status', Payment::STATUS_VERIFIED),
@@ -189,20 +189,30 @@ class ProjectManagerLists
         $todo = fn (string $text) => ['text' => $text, 'attention' => true];
         $wait = fn (?string $text) => ['text' => $text, 'attention' => false];
 
-        if ($statusName === ProjectStatus::COMPLETED) {
-            return $wait(null);
-        }
         if ($statusName === ProjectStatus::CANCELLED) {
             return $wait($p->customer_proceed_decision === Project::DECISION_CANCELLED ? 'The customer did not proceed' : null);
         }
 
-        // Payments and disputes come first: they can arrive at any step.
+        // Payments and disputes come first: they can arrive at any step, and after completion.
         $billings = $p->billings;
         if ($billings->contains(fn (Billing $b) => $b->hasOpenDispute())) {
             return $todo('Resolve the billing dispute');
         }
         if ($paying = $billings->first(fn (Billing $b) => (bool) $b->has_submitted_payment)) {
             return $todo('Verify the '.self::billLabel($paying->billing_type).' payment');
+        }
+
+        // Completion and the final bill are tracked separately: a completed project can still owe it.
+        if ($statusName === ProjectStatus::COMPLETED) {
+            $final = $billings->first(fn (Billing $b) => $b->billing_type === Billing::TYPE_FINAL_BILLING && $b->status !== Billing::STATUS_PAID && ! $b->has_verified_payment);
+            if ($final === null) {
+                return $wait(null);
+            }
+
+            $overdue = $final->status === Billing::STATUS_OVERDUE
+                || ($final->due_date && $final->due_date->toDateString() < $this->now->toDateString());
+
+            return $todo($overdue ? 'Final bill overdue' : 'Final bill unpaid');
         }
 
         $schedules = $p->schedules;
