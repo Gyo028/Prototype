@@ -43,6 +43,8 @@ class HandleInertiaRequests extends Middleware
             'name' => config('app.name'),
             'auth' => [
                 'user' => $request->user(),
+                // Picks the layout on pages every role has (My Profile, Notifications).
+                'role' => $request->user()?->role?->value,
             ],
             // Customers only: false until My Profile has a contact number (the dot on "My Profile").
             'customerProfileComplete' => fn () => $request->user()?->role === Role::Customer

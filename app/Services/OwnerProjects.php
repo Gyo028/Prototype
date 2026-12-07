@@ -90,6 +90,8 @@ class OwnerProjects
                 'cancelled' => $statusName === ProjectStatus::CANCELLED,
                 // The latest move of the event to a later date, with the reason.
                 'eventMove' => EventDateController::latest($p),
+                // Completed with the final bill still to be paid: unpaid, under_review, disputed or overdue.
+                'finalBillState' => $statusName === ProjectStatus::COMPLETED ? $this->unpaidFinalBill($p) : null,
                 'handledBy' => ['projectManager' => $p->projectManager?->full_name, 'designer' => $p->designSpecialist?->full_name],
             ],
             // The customer's steps, worded for the Owner; only the short note under each is kept.
@@ -102,6 +104,15 @@ class OwnerProjects
             'currentStep' => $progress['currentStep'],
             'band' => ['text' => $row['next'] ?? null, 'attention' => (bool) ($row['attention'] ?? false)],
         ];
+    }
+
+    /** The final bill's state while it is still to be paid, or null. */
+    private function unpaidFinalBill(Project $p): ?string
+    {
+        $bill = $p->finalBill()->first();
+        $state = $bill ? $this->billings->state($bill) : null;
+
+        return $state === Billings::STATE_PAID ? null : $state;
     }
 
     private function fileUrl(Project $p, AppointmentOutcomeFile $f): string

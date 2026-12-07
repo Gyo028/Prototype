@@ -55,6 +55,7 @@ use App\Http\Controllers\ProjectManager\MeetingLinkController as PmMeetingLinkCo
 use App\Http\Controllers\ProjectManager\WorkOrderController as PmWorkOrderController;
 use App\Http\Controllers\PublicSiteController;
 use App\Http\Controllers\WorkOrderFilesController;
+use App\Http\Controllers\StaffProfileController;
 
 
 
@@ -177,6 +178,7 @@ Route::middleware(['auth', 'verified', 'role:customer'])
         Route::post('billing/{billing}/dispute', [CustomerBillingController::class, 'dispute'])->name('billing.dispute');
         Route::get('billing/{billing}/dispute-proof', [CustomerBillingController::class, 'disputeProof'])->name('billing.dispute-proof');
         Route::get('payments/{payment}/receipt', [CustomerPaymentController::class, 'receipt'])->name('payments.receipt');
+        Route::inertia('notifications', 'shared/notifications')->name('notifications');
         Route::get('profile', [CustomerProfileController::class, 'edit'])->name('profile');
         Route::patch('profile', [CustomerProfileController::class, 'update'])->name('profile.update');
     });
@@ -269,7 +271,6 @@ Route::middleware(['auth', 'verified', 'role:owner'])
     ->name('owner.')
     ->group(function () {
         Route::inertia('/', 'owner/dashboard')->name('dashboard');
-        Route::inertia('notifications', 'owner/notifications')->name('notifications');
         Route::get('projects', [OwnerProjectController::class, 'index'])->name('projects');
         Route::get('projects/{project}', [OwnerProjectController::class, 'show'])->name('projects.show');
         // "View project details": the original request, read-only, and its files
@@ -301,6 +302,20 @@ Route::middleware(['auth', 'verified', 'role:bookkeeper'])
     });
 
 // An expense's receipt and change trail, viewable by the Bookkeeper, Owner and Project Manager.
+// Every staff role: My Profile (from the user in the top bar) and Notifications (coming soon),
+// under the role's own section, e.g. /project-manager/profile.
+foreach (['technical_admin', 'project_manager', 'design_specialist', 'owner', 'bookkeeper'] as $staffRole) {
+    $section = str_replace('_', '-', $staffRole);
+    Route::middleware(['auth', 'verified', "role:{$staffRole}"])
+        ->prefix($section)
+        ->name("{$section}.")
+        ->group(function () {
+            Route::get('profile', [StaffProfileController::class, 'edit'])->name('profile');
+            Route::patch('profile', [StaffProfileController::class, 'update'])->name('profile.update');
+            Route::inertia('notifications', 'shared/notifications')->name('notifications');
+        });
+}
+
 Route::middleware(['auth', 'verified', 'role:bookkeeper,owner,project_manager'])
     ->prefix('project-expenses')
     ->name('project-expenses.')

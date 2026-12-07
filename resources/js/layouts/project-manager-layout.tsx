@@ -1,22 +1,21 @@
+import { Bell, CalendarDays, CreditCard, FileText, FolderOpen, House } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { projectManagerNav } from '@/components/dashboard/nav';
-import Sidebar from '@/components/dashboard/sidebar';
-import DashboardLayout from '@/layouts/dashboard-layout';
+import AppShell from '@/components/dashboard/app-shell';
+import type { ShellItem } from '@/components/dashboard/app-shell';
 
-export default function ProjectManagerLayout({
-    children,
-}: {
-    children: ReactNode;
-}) {
+export const projectManagerItems: ShellItem[] = [
+    { title: 'Dashboard', href: '/project-manager', icon: House },
+    { title: 'Service Requests', href: '/project-manager/service-requests', icon: FileText },
+    { title: 'Projects', href: '/project-manager/projects', icon: FolderOpen },
+    { title: 'Billing & Payments', href: '/project-manager/billing-payments', icon: CreditCard },
+    { title: 'Calendar', href: '/project-manager/calendar', icon: CalendarDays },
+    { title: 'Notifications', href: '/project-manager/notifications', icon: Bell },
+];
+
+export default function ProjectManagerLayout({ children }: { children: ReactNode }) {
     return (
-        <DashboardLayout
-            renderSidebar={(onNavigate) => (
-                <Sidebar nav={projectManagerNav} roleLabel="Project Manager" onNavigate={onNavigate} />
-            )}
-            notificationsHref="/project-manager/notifications"
-            unreadCount={3}
-        >
+        <AppShell root="/project-manager" items={projectManagerItems} roleLabel="Project Manager" profileHref="/project-manager/profile">
             {children}
-        </DashboardLayout>
+        </AppShell>
     );
 }

@@ -134,7 +134,7 @@ test('the dashboard and notifications show their header only for now', function 
     $this->actingAs($this->owner)->get(route('owner.dashboard'))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('owner/dashboard')->missing('projects')->missing('waiting'));
     $this->actingAs($this->owner)->get(route('owner.notifications'))->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->component('owner/notifications'));
+        ->assertInertia(fn (Assert $page) => $page->component('shared/notifications'));
 });
 
 test('the Projects table shows who handles each project and when it is the Owner\'s turn', function () {

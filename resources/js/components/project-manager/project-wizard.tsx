@@ -1,10 +1,11 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { AlertCircle, ArrowLeft, ArrowRight, Ban, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, FileText, Lock, X, XCircle } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowLeft, ArrowRight, ArrowUpRight, Ban, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, Lock, X, XCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DangerButton, GoldButton, Panel, Pill, cx } from '@/components/dashboard/ui';
+import { peso } from '@/components/project-manager/billing/billing-parts';
 import MoveEventDialog from '@/components/project-manager/move-event-dialog';
-import ProjectStatusPanel, { CancelProjectForm, projectStatusTone } from '@/components/project-manager/project-status';
+import CompletedStep, { CancelProjectForm, projectStatusTone, unpaidFinalBill } from '@/components/project-manager/project-status';
 import { RequestDetails, formatDate } from '@/components/project-manager/request-details';
 import ConsultationStep from '@/components/project-manager/steps/consultation-step';
 import ContractStep from '@/components/project-manager/steps/contract-step';
@@ -74,9 +75,9 @@ const PART_TITLES: Record<PartKey, string> = {
 /** Parts connected to the backend. With real data, any other part shows a notice instead of a form. */
 const CONNECTED_PARTS: PartKey[] = ['consultation', 'reservationFee', 'siteAssessment', 'designAssignment', 'designProposal', 'contract', 'payments', 'fabrication', 'installation'];
 
-/** A step is connected when at least one of its parts is. */
+/** A step is connected when at least one of its parts is (Completed is a summary of the others). */
 const stepConnected = (key: StepKey) =>
-    (STEPS.find((s) => s.key === key)?.parts as readonly PartKey[] | undefined)?.some((p) => CONNECTED_PARTS.includes(p)) ?? false;
+    key === 'completed' || ((STEPS.find((s) => s.key === key)?.parts as readonly PartKey[] | undefined)?.some((p) => CONNECTED_PARTS.includes(p)) ?? false);
 
 /** Shown in place of a step or part that is not connected to the database yet. */
 function NotConnected({ title }: { title: string }) {
@@ -144,6 +145,7 @@ export default function ProjectWizard({ project: serverProject, specialists, set
     const heads = setUpHeads ?? SAMPLE_SET_UP_HEADS;
     // Move event date and Cancel Project: from after the consultation until the end of the event
     // day, while the project is open (the server sends the window; the sample data has none).
+    const unpaid = unpaidFinalBill(project);
     const canMove = !usingSample && Boolean(project.canChangeEvent);
     const canCancel = usingSample ? !notProceeding && executionStatus(project) === null : Boolean(project.canChangeEvent);
 
@@ -192,31 +194,30 @@ export default function ProjectWizard({ project: serverProject, specialists, set
                 {/* Three columns: the details, where things stand, then the actions (phones: stacked). */}
                 <div className="flex flex-col border-b border-black/10 md:flex-row md:items-stretch">
                     <div className="min-w-0 px-4 py-4 sm:px-5 md:w-[42%] md:shrink-0 lg:px-6">
+                        {/* The request code opens the request (the sample data has none: a Details toggle instead). */}
                         <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-                            {project.code}
-                            {project.requestCode && ` · ${project.requestCode}`} · {custom ? 'Custom' : 'Standard'}
-                        </p>
-                        <div className="mt-1 flex items-start justify-between gap-3">
-                            <h1 className="min-w-0 text-xl font-bold break-words text-ink sm:text-2xl">{requestTitle(project)}</h1>
+                            {project.code} ·{' '}
                             {project.requestId ? (
                                 <Link
                                     href={`/project-manager/service-requests/${project.requestId}`}
-                                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-gold bg-white px-2.5 py-1.5 text-sm font-bold whitespace-nowrap text-ink hover:bg-gold/10"
+                                    title="View request"
+                                    className="inline-flex items-center gap-0.5 text-gold-dark underline-offset-2 hover:underline"
                                 >
-                                    <FileText className="size-4" /> View request
+                                    {project.requestCode ?? 'Request'} <ArrowUpRight className="size-3" />
                                 </Link>
                             ) : (
                                 <button
                                     type="button"
                                     onClick={() => setShowDetails((v) => !v)}
                                     aria-expanded={showDetails}
-                                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-gold bg-white px-2.5 py-1.5 text-sm font-bold whitespace-nowrap text-ink hover:bg-gold/10"
+                                    className="inline-flex items-center gap-0.5 text-gold-dark uppercase hover:underline"
                                 >
-                                    <FileText className="size-4" /> Details
-                                    <ChevronDown className={cx('size-4 transition-transform', showDetails && 'rotate-180')} />
+                                    Request details <ChevronDown className={cx('size-3 transition-transform', showDetails && 'rotate-180')} />
                                 </button>
-                            )}
-                        </div>
+                            )}{' '}
+                            · {custom ? 'Custom' : 'Standard'}
+                        </p>
+                        <h1 className="mt-1 text-xl font-bold break-words text-ink sm:text-2xl">{requestTitle(project)}</h1>
                         <p className="mt-0.5 text-sm break-words text-ink-soft">
                             {project.customer.name} · {dateText}
                         </p>
@@ -230,6 +231,11 @@ export default function ProjectWizard({ project: serverProject, specialists, set
                                 {status}
                             </Pill>
                             {project.onHold && <Pill tone="yellow">On hold</Pill>}
+                            {unpaid && (
+                                <Pill tone={unpaid.state === 'overdue' ? 'red' : 'yellow'} className="whitespace-nowrap">
+                                    {unpaid.state === 'overdue' ? 'Overdue' : 'Unpaid'}
+                                </Pill>
+                            )}
                         </div>
                     </div>
                     <StatusBand
@@ -323,7 +329,7 @@ export default function ProjectWizard({ project: serverProject, specialists, set
                                 <ExecutionStep key={`${project.id}-installation`} {...stepProps} setUpHeads={heads} phaseKey="installation" />
                             )}
 
-                            {selected === 'completed' && <ProjectStatusPanel key={project.id} {...stepProps} setUpHeads={heads} />}
+                            {selected === 'completed' && <CompletedStep key={project.id} {...stepProps} />}
                         </div>
                     )}
 
@@ -362,18 +368,23 @@ function StatusBand({
     const active = activeKey ? STEPS.find((st) => st.key === activeKey) : undefined;
     const part = (active?.parts as readonly PartKey[] | undefined)?.find((x) => !isStepComplete(project, x));
     const reason = part ? waitingReason(project, part) : null;
-    const yourTurn = active !== undefined && states[active.key] === 'current';
+    // Completed with the final bill still to be paid: yellow while unpaid or to verify, red once overdue or disputed.
+    const bill = completed ? unpaidFinalBill(project) : null;
+    const billRed = bill?.state === 'overdue' || bill?.state === 'disputed';
+    const yourTurn = (active !== undefined && states[active.key] === 'current') || bill?.state === 'under_review';
 
     const tone = viewing
         ? 'border-black/15 bg-black/[0.03]'
-        : closed
+        : closed || billRed
           ? 'border-red-300 bg-red-50'
-          : completed
-            ? 'border-green-300 bg-green-50'
-            : yourTurn
-              ? 'border-gold bg-gold/10'
-              : 'border-black/15 bg-black/[0.03]';
-    const Icon = closed ? XCircle : completed ? CheckCircle2 : yourTurn ? AlertCircle : Clock;
+          : bill
+            ? 'border-gold bg-gold/10'
+            : completed
+              ? 'border-green-300 bg-green-50'
+              : yourTurn
+                ? 'border-gold bg-gold/10'
+                : 'border-black/15 bg-black/[0.03]';
+    const Icon = closed ? XCircle : billRed ? AlertTriangle : bill ? AlertCircle : completed ? CheckCircle2 : yourTurn ? AlertCircle : Clock;
 
     let label = 'Where things stand';
     let title = '';
@@ -381,6 +392,23 @@ function StatusBand({
     if (closed) {
         title = isNotProceeding(project) ? 'This project will not proceed' : 'This project was cancelled';
         detail = (isNotProceeding(project) ? project.consultation?.decisionReason : project.statusUpdates.at(-1)?.remarks) ?? 'The remaining steps are closed.';
+    } else if (bill) {
+        label = bill.state === 'under_review' ? 'What to do now' : 'Where things stand';
+        title = {
+            unpaid: 'Completed · Final bill unpaid',
+            overdue: 'Completed · Final bill overdue',
+            under_review: 'Completed · Verify the final bill payment',
+            disputed: 'Completed · Final bill disputed',
+            paid: 'Project completed',
+        }[bill.state];
+        detail =
+            bill.state === 'overdue'
+                ? `${peso(bill.amount)} was due ${formatDate(bill.dueDate)}.`
+                : bill.state === 'under_review'
+                  ? 'The customer submitted a payment. Open the bill to verify it.'
+                  : bill.state === 'disputed'
+                    ? 'The customer disputed the final bill. Open the bill to resolve it.'
+                    : `${peso(bill.amount)} due by ${formatDate(bill.dueDate)}.`;
     } else if (completed) {
         title = 'Project completed';
         detail = 'Every step is done.';
@@ -406,7 +434,7 @@ function StatusBand({
                 </button>
             ) : (
                 <div className="flex min-w-0 flex-1 items-start gap-3 md:items-center">
-                    <Icon className={cx('mt-0.5 size-5 shrink-0 md:mt-0', closed ? 'text-red-600' : completed ? 'text-green-700' : yourTurn ? 'text-gold-dark' : 'text-ink-soft')} />
+                    <Icon className={cx('mt-0.5 size-5 shrink-0 md:mt-0', closed || billRed ? 'text-red-600' : bill ? 'text-gold-dark' : completed ? 'text-green-700' : yourTurn ? 'text-gold-dark' : 'text-ink-soft')} />
                     <div className="min-w-0">
                         <p className="text-[11px] font-bold tracking-wide text-ink-soft uppercase">{label}</p>
                         <p className="font-bold break-words text-ink">{title}</p>

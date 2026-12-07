@@ -74,9 +74,6 @@ export type HeadCalendar = {
 export const EXECUTION_STATUSES = ['Completed', 'Cancelled'] as const;
 export type ExecutionStatus = (typeof EXECUTION_STATUSES)[number];
 
-/** These statuses cannot be saved without remarks. */
-export const STATUSES_NEEDING_REMARKS: ExecutionStatus[] = ['Cancelled'];
-
 export type StatusUpdate = {
     status: ExecutionStatus;
     remarks: string | null;

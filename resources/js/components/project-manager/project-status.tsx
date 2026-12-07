@@ -1,23 +1,26 @@
-import { router } from '@inertiajs/react';
-import { Ban, RefreshCw } from 'lucide-react';
+import { Link, router } from '@inertiajs/react';
+import { ArrowRight, Ban, CalendarClock, CheckCircle2, XCircle } from 'lucide-react';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { toast } from 'sonner';
-import { DangerButton, Field, GoldButton, OutlineButton, Panel, Pill, cx, textareaClass } from '@/components/dashboard/ui';
+import { formatDate } from '@/components/customer/project-types';
+import { DangerButton, Field, OutlineButton, Panel, cx, textareaClass } from '@/components/dashboard/ui';
 import type { PillTone } from '@/components/dashboard/ui';
-import { Section, formatDateTime } from '@/components/project-manager/request-details';
-import { PROJECTS_URL, StepIntro } from '@/components/project-manager/steps/step-ui';
+import { BILLING_URL, BillStatePill, billLine, peso } from '@/components/project-manager/billing/billing-parts';
+import type { BillCardData } from '@/components/project-manager/billing/billing-parts';
+import { PROJECTS_URL } from '@/components/project-manager/steps/step-ui';
 import type { StepProps } from '@/components/project-manager/steps/step-ui';
-import { EXECUTION_STATUSES, STATUSES_NEEDING_REMARKS } from '@/data/project-manager/execution';
 import type { ExecutionStatus, SetUpHead, StatusUpdate } from '@/data/project-manager/execution';
-import { executionStatus } from '@/data/project-manager/projects';
-import type { ProjectStatus } from '@/data/project-manager/projects';
+import { executionStatus, isNotProceeding } from '@/data/project-manager/projects';
+import type { Project, ProjectStatus } from '@/data/project-manager/projects';
 
 /*
  * The project's status.
  *  - The status follows the steps (Consultation, Ocular Visit, ... Installation) by itself;
  *    marking installation done completes the project.
- *  - A project can be cancelled from any step ("Cancel Project" at the top of the project
- *    page). Cancelling needs remarks and emails both Heads and the customer.
+ *  - Cancel Project (top of the project page) is open from after the consultation until the
+ *    end of the event day. Cancelling needs remarks and emails both Heads and the customer.
+ *  - The Completed step is a read-only summary of how the project closed.
  */
 
 /** Colour of each project status, used by the Projects list, the project page and the Owner. */
@@ -32,8 +35,6 @@ export const projectStatusTone: Record<ProjectStatus, PillTone> = {
     Cancelled: 'red',
 };
 
-const statusTone: Record<ExecutionStatus, PillTone> = { Completed: 'green', Cancelled: 'red' };
-
 type StatusErrors = { status?: string; remarks?: string };
 
 type SaveArgs = StepProps & {
@@ -45,7 +46,7 @@ type SaveArgs = StepProps & {
     setErrors: (errors: StatusErrors) => void;
 };
 
-/** Saves a new status (shared by the Completed step and the Cancel Project form). */
+/** Saves the cancellation (the Cancel Project form). */
 function saveStatus({ project, usingSample, managerName, onSaved, setUpHeads, status, remarks, onDone, setSaving, setErrors }: SaveArgs) {
     // A cancellation is emailed to both Heads.
     const heads = (['fabrication', 'installation'] as const)
@@ -157,160 +158,106 @@ export function CancelProjectForm({ onClose, ...props }: CancelProps) {
 
 /* ---------- Step 7 · Completed ---------- */
 
-type StatusProps = StepProps & { setUpHeads: SetUpHead[] };
+/** The final bill once the project is completed, while it is still to be paid (for the header). */
+export function unpaidFinalBill(project: Project): BillCardData | null {
+    if (project.statusName !== 'Completed') return null;
+    const bill = project.billCards?.find((b) => b.kind === 'final_bill');
+    return bill && bill.state !== 'paid' ? bill : null;
+}
 
-export default function ProjectStatusPanel(props: StatusProps) {
-    const { project } = props;
-    const current = executionStatus(project);
-    const bothDone = Boolean(project.execution?.fabrication?.completion && project.execution?.installation?.completion);
+/*
+ * A read-only summary of how the project closed. The stages' dates, Heads and photos are on
+ * the Fabrication and Installation steps, so they aren't repeated here.
+ *  - Completed: when installation was marked done, by whom, and their note.
+ *  - Cancelled: when, by whom, the remarks and the refund rule.
+ *  - Payments: the contract price and every bill with where it stands.
+ *  - The event's latest move, when it was moved.
+ */
+export default function CompletedStep({ project }: StepProps) {
+    const notProceeding = isNotProceeding(project);
+    const cancelled = !notProceeding && (project.statusName === 'Cancelled' || executionStatus(project) === 'Cancelled');
+    const completed = !cancelled && !notProceeding && (project.statusName === 'Completed' || executionStatus(project) === 'Completed');
+    const done = project.execution?.installation?.completion ?? null;
+    const update = project.statusUpdates.at(-1);
+    const bills = project.billCards ?? [];
 
-    const [status, setStatus] = useState<ExecutionStatus | ''>('');
-    const [remarks, setRemarks] = useState('');
-    const [errors, setErrors] = useState<StatusErrors>({});
-    const [saving, setSaving] = useState(false);
+    return (
+        <div className="grid gap-5">
+            {completed ? (
+                <Closing tone="green" icon={<CheckCircle2 className="size-6 text-green-700" />} title={`Completed ${formatDate((done?.at ?? update?.updatedAt ?? '').slice(0, 10))}`}>
+                    Installation marked done by {done?.by ?? update?.updatedBy ?? 'the Project Manager'}
+                    {done?.note ? ` · “${done.note}”` : ''}
+                </Closing>
+            ) : cancelled ? (
+                <Closing tone="red" icon={<XCircle className="size-6 text-red-600" />} title={`Cancelled ${update ? formatDate(update.updatedAt.slice(0, 10)) : ''}`}>
+                    {update ? `By ${update.updatedBy}` : 'Cancelled'}
+                    {update?.remarks ? ` · “${update.remarks}”` : ''}
+                    <span className="mt-1 block">Any refund follows the Cancellation clause of the contract the customer signed.</span>
+                </Closing>
+            ) : notProceeding ? (
+                <Closing tone="red" icon={<XCircle className="size-6 text-red-600" />} title="Did not proceed">
+                    {project.consultation?.decisionReason ?? 'The customer did not proceed after the consultation.'}
+                </Closing>
+            ) : (
+                <p className="rounded-xl border border-black/10 p-4 text-sm text-ink-soft">The project completes when installation is marked done.</p>
+            )}
 
-    const needsRemarks = status !== '' && STATUSES_NEEDING_REMARKS.includes(status);
-
-    const save = () => {
-        const text = remarks.trim();
-        const e: StatusErrors = {};
-        if (!status) e.status = 'Select Completed or Cancelled.';
-        else if (status === 'Completed' && !bothDone) e.status = 'Mark fabrication and installation as completed first.';
-        if (needsRemarks && !text) e.remarks = 'Remarks are required when the project is cancelled.';
-        setErrors(e);
-        if (Object.keys(e).length || !status) return;
-
-        saveStatus({
-            ...props,
-            status,
-            remarks: text,
-            setSaving,
-            setErrors,
-            onDone: () => {
-                setStatus('');
-                setRemarks('');
-            },
-        });
-    };
-
-    const history = [...project.statusUpdates].reverse();
-
-        return (
-        <>
-            <StepIntro title="Completed">
-                Once fabrication and installation are both done, mark the project as Completed. Payments are still tracked in the Contract step.
-            </StepIntro>
-
-            <Section title="Project Status">
-                <div className="grid gap-4">
-                    {current ? (
-                        <p className="text-sm text-ink">
-                            {current === 'Completed'
-                                ? 'This project is completed. Its payment status is still tracked in the Contract step.'
-                                : 'This project is cancelled. Its status can no longer be changed.'}
-                        </p>
-                    ) : (
-                        <form
-                            noValidate
-                            className="grid gap-4 rounded-xl border border-gold/40 bg-gold/5 p-4"
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                save();
-                            }}
-                        >
-                            <div className="grid gap-1.5">
-                                <p className="text-sm text-ink">
-                                    New status<span className="text-red-600"> *</span>
-                                </p>
-                                <div role="radiogroup" aria-label="New status" className="flex flex-wrap gap-2">
-                                    {EXECUTION_STATUSES.map((s) => {
-                                        const locked = s === 'Completed' && !bothDone;
-                                        return (
-                                            <button
-                                                key={s}
-                                                type="button"
-                                                role="radio"
-                                                aria-checked={status === s}
-                                                disabled={locked}
-                                                title={locked ? 'Mark fabrication and installation as completed first' : undefined}
-                                                onClick={() => {
-                                                    setStatus(s);
-                                                    setErrors({});
-                                                }}
-                                                className={cx(
-                                                    'rounded-lg border px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50',
-                                                    status === s
-                                                        ? 'border-gold bg-gold text-white'
-                                                        : cx('bg-white text-ink hover:bg-gold/10', errors.status ? 'border-red-500' : 'border-black/15'),
-                                                )}
-                                            >
-                                                {s}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                                {status === 'Cancelled' && (
-                                    <p className="text-xs text-ink-soft">A cancellation notice will be emailed to both Team Leaders and the customer.</p>
-                                )}
-                                {errors.status && <p className="text-xs text-red-600">{errors.status}</p>}
-                                                            </div>
-
-                            <Field
-                                label={needsRemarks ? 'Remarks' : 'Remarks (optional)'}
-                                htmlFor="status-remarks"
-                                required={needsRemarks}
-                                error={errors.remarks}
-                            >
-                                <textarea
-                                    id="status-remarks"
-                                    value={remarks}
-                                    onChange={(e) => {
-                                        setRemarks(e.target.value);
-                                        if (errors.remarks) setErrors((x) => ({ ...x, remarks: undefined }));
-                                    }}
-                                    placeholder={
-                                        status === 'Cancelled'
-                                            ? 'e.g. The customer cancelled the event due to a family emergency.'
-                                            : 'e.g. Event styling delivered. Teardown finished on Dec 28.'
-                                    }
-                                    className={cx(textareaClass, errors.remarks && 'border-red-500')}
-                                />
-                            </Field>
-
-                            {(errors.status || errors.remarks) && (
-                                <p role="alert" className="text-sm font-semibold text-red-700">
-                                    The project status was not updated.
-                                </p>
-                            )}
-
-                            <div className="flex justify-end">
-                                <GoldButton type="submit" disabled={saving || !status}>
-                                    <RefreshCw className="size-4" /> {saving ? 'Updating...' : 'Update Status'}
-                                </GoldButton>
-                            </div>
-                        </form>
-                    )}
-
-                    {history.length > 0 && (
-                        <div>
-                            <p className="mb-2 text-xs font-bold tracking-wide text-ink-soft uppercase">Status history</p>
-                            <ul className="grid gap-2">
-                                {history.map((u) => (
-                                    <li key={u.updatedAt} className="rounded-lg border border-black/10 p-3 text-sm">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <Pill tone={statusTone[u.status]}>{u.status}</Pill>
-                                            <span className="text-ink-soft">
-                                                by {u.updatedBy} on {formatDateTime(u.updatedAt)}
-                                            </span>
-                                        </div>
-                                        {u.remarks && <p className="mt-1 text-ink">Remarks: {u.remarks}</p>}
-                                    </li>
-                                ))}
-                            </ul>
+            {(project.contract || bills.length > 0) && (
+                <section className="overflow-hidden rounded-xl border border-black/10">
+                    <div className="flex items-center justify-between gap-3 bg-black/[0.03] px-4 py-2.5">
+                        <h3 className="text-sm font-bold text-ink">Payments</h3>
+                        <Link href={`${BILLING_URL}/projects/${project.id}`} className="inline-flex items-center gap-1 text-sm font-bold text-gold-dark hover:underline">
+                            Billing &amp; Payments <ArrowRight className="size-4" />
+                        </Link>
+                    </div>
+                    {project.contract && (
+                        <div className="flex items-center justify-between gap-3 border-t border-black/10 px-4 py-2.5 text-sm">
+                            <span className="text-ink">Contract price</span>
+                            <span className="font-bold text-ink">{peso(project.contract.amount)}</span>
                         </div>
                     )}
-                </div>
-            </Section>
-        </>
+                    {bills.map((b) => (
+                        <Link
+                            key={b.id}
+                            href={b.url}
+                            className={cx(
+                                'flex flex-col gap-1 border-t border-black/10 px-4 py-2.5 text-sm transition sm:flex-row sm:items-center sm:justify-between sm:gap-3',
+                                b.state === 'overdue' ? 'bg-red-50 hover:bg-red-100/70' : b.state === 'paid' ? 'hover:bg-black/[0.02]' : 'bg-gold/10 hover:bg-gold/15',
+                            )}
+                        >
+                            <span className="min-w-0">
+                                <span className="text-ink">{b.title}</span>
+                                <span className="block text-xs text-ink-soft">{billLine(b)}</span>
+                            </span>
+                            <span className="flex items-center gap-2">
+                                <span className="font-bold text-ink">{peso(b.amount)}</span>
+                                <BillStatePill state={b.state} />
+                            </span>
+                        </Link>
+                    ))}
+                </section>
+            )}
+
+            {project.eventMove && (
+                <p className="flex items-start gap-2 text-sm text-ink-soft">
+                    <CalendarClock className="mt-0.5 size-4 shrink-0" />
+                    <span>
+                        Event moved from {project.eventMove.from} to {project.eventMove.to}: {project.eventMove.reason}
+                    </span>
+                </p>
+            )}
+        </div>
+    );
+}
+
+function Closing({ tone, icon, title, children }: { tone: 'green' | 'red'; icon: ReactNode; title: string; children: ReactNode }) {
+    return (
+        <div className={cx('flex items-start gap-3 rounded-xl border p-4', tone === 'green' ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50')}>
+            {icon}
+            <div className="min-w-0">
+                <p className="font-bold text-ink">{title}</p>
+                <p className="text-sm break-words text-ink-soft">{children}</p>
+            </div>
+        </div>
     );
 }

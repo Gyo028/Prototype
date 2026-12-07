@@ -1,22 +1,19 @@
+import { Bell, FileText, House, Receipt } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { bookkeeperNav } from '@/components/dashboard/nav';
-import Sidebar from '@/components/dashboard/sidebar';
-import DashboardLayout from '@/layouts/dashboard-layout';
+import AppShell from '@/components/dashboard/app-shell';
+import type { ShellItem } from '@/components/dashboard/app-shell';
 
-export default function BookkeeperLayout({
-    children,
-}: {
-    children: ReactNode;
-}) {
+export const bookkeeperItems: ShellItem[] = [
+    { title: 'Dashboard', href: '/bookkeeper', icon: House },
+    { title: 'Expenses', href: '/bookkeeper/expenses', icon: Receipt },
+    { title: 'Financial Reports', href: '/bookkeeper/financial-reports', icon: FileText },
+    { title: 'Notifications', href: '/bookkeeper/notifications', icon: Bell },
+];
+
+export default function BookkeeperLayout({ children }: { children: ReactNode }) {
     return (
-        <DashboardLayout
-            renderSidebar={(onNavigate) => (
-                <Sidebar nav={bookkeeperNav} roleLabel="Bookkeeper" onNavigate={onNavigate} />
-            )}
-            notificationsHref="/bookkeeper/notifications"
-            unreadCount={3}
-        >
+        <AppShell root="/bookkeeper" items={bookkeeperItems} roleLabel="Bookkeeper" profileHref="/bookkeeper/profile">
             {children}
-        </DashboardLayout>
+        </AppShell>
     );
 }

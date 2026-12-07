@@ -53,6 +53,7 @@ export type OwnerProjectProps = {
         status: ProjectStatus;
         cancelled: boolean;
         eventMove: { from: string; to: string; reason: string; at: string } | null;
+        finalBillState: 'unpaid' | 'under_review' | 'disputed' | 'overdue' | null; // completed, final bill not yet paid
         handledBy: { projectManager: string | null; designer: string | null };
     };
     steps: Step[];
@@ -108,6 +109,11 @@ export default function OwnerProjectPage(props: OwnerProjectProps) {
                                 <Pill tone={projectStatusTone[p.status] ?? 'gray'} className="whitespace-nowrap">
                                     {p.status}
                                 </Pill>
+                                {p.finalBillState && (
+                                    <Pill tone={p.finalBillState === 'overdue' || p.finalBillState === 'disputed' ? 'red' : 'yellow'} className="ml-1.5 whitespace-nowrap">
+                                        {{ unpaid: 'Unpaid', under_review: 'Payment to verify', disputed: 'Disputed', overdue: 'Overdue' }[p.finalBillState]}
+                                    </Pill>
+                                )}
                             </div>
                         </div>
                         <Link

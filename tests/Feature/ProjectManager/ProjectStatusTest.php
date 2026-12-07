@@ -134,7 +134,9 @@ test('marking fabrication done needs photos, then opens installation and notifie
     psDone($this, 'fabrication')->assertSessionHasNoErrors();
 
     expect(psStatus($this))->toBe(ProjectStatus::INSTALLING);
-    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Fabrication is done');
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Fabrication is done'
+        && $m->details['Note from your Project Manager'] === 'All set up.'
+        && $m->buttonText === 'View the photos');
 });
 
 test('marking installation done completes the project with the note as remarks, even with the final bill unpaid', function () {
@@ -154,9 +156,42 @@ test('marking installation done completes the project with the note as remarks, 
         ->and($project->status_remarks)->toBe('All set up.')
         ->and($project->status_changed_at)->not->toBeNull();
 
+    // The project page marks the final bill as unpaid (the header and the Completed step read it).
     $this->actingAs($this->pm)->get(route('project-manager.projects.show', $this->project))
-        ->assertInertia(fn (Assert $page) => $page->where('project.statusUpdates.0.status', 'Completed'));
-    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Your project is completed');
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('project.statusUpdates.0.status', 'Completed')
+            ->where('project.billCards.0.kind', 'final_bill')
+            ->where('project.billCards.0.state', 'unpaid'));
+
+    // So does the Owner's.
+    $this->actingAs(User::factory()->create(['role' => Role::Owner]))->get("/owner/projects/{$this->project->project_id}")
+        ->assertInertia(fn (Assert $page) => $page->where('project.finalBillState', 'unpaid'));
+
+    // The customer is told the bill is still due, with a button to pay it.
+    $bill = $project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->sole();
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Your project is completed'
+        && in_array('Your final bill of ₱175,000.00 is due by Mar 7, 2027.', $m->lines, true)
+        && $m->details['Note from your Project Manager'] === 'All set up.'
+        && $m->buttonText === 'Pay your final bill'
+        && str_ends_with((string) $m->buttonUrl, "/customer/billing/{$bill->billing_id}"));
+});
+
+test('with the final bill paid, the completion email links to the project page instead', function () {
+    psDone($this, 'fabrication');
+    $this->project->billings()->create([
+        'amount' => 175000,
+        'billing_type' => Billing::TYPE_FINAL_BILLING,
+        'issued_at' => now()->subDays(8),
+        'due_date' => '2027-03-07',
+        'status' => Billing::STATUS_PAID,
+        'description' => 'Final bill (contract price minus the reservation fee)',
+    ]);
+    psDone($this, 'installation')->assertSessionHasNoErrors();
+
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Your project is completed'
+        && $m->buttonText === 'View the photos'
+        && str_ends_with((string) $m->buttonUrl, "/customer/projects/{$this->project->project_id}")
+        && ! collect($m->lines)->contains(fn ($l) => str_contains($l, 'final bill')));
 });
 
 test('a phase cannot be marked done before its work order is sent', function () {

@@ -1,12 +1,13 @@
 import { Head } from '@inertiajs/react';
 import ComingSoon from '@/components/dashboard/coming-soon';
-import OwnerLayout from '@/layouts/owner-layout';
+import RoleLayout from '@/layouts/role-layout';
 
+/** Notifications, for every role: a placeholder until in-system notifications are built. */
 export default function Notifications() {
     return (
-        <OwnerLayout>
+        <RoleLayout>
             <Head title="Notifications" />
             <ComingSoon title="Notifications" description="In-system notifications are coming soon. Updates are sent to your email for now." />
-        </OwnerLayout>
+        </RoleLayout>
     );
 }
