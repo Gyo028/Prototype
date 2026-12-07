@@ -18,6 +18,7 @@ use App\Models\ProjectStatus;
 use App\Models\SiteAccessDocument;
 use App\Services\ConsultationScheduler;
 use App\Services\DesignDeadlines;
+use App\Services\EventDates;
 use App\Services\OcularVisitScheduler;
 use App\Services\ExecutionSchedules;
 use App\Services\DesignSpecialistProposals;
@@ -56,6 +57,7 @@ class ProjectController extends Controller
         'billings.payments.recordedBy',
         'schedules.changedBy',
         'schedules.assignedEmployee',
+        'eventDateChanges',
     ];
 
     /** The database status → the status shown on the pages. */
@@ -130,6 +132,8 @@ class ProjectController extends Controller
                 $project->loadMissing('serviceRequest'),
                 $request->integer('designer') ?: $project->design_specialist_id,
             )),
+            // Other events per day, only when the Move event date pop-up opens.
+            'eventCalendar' => Inertia::optional(fn () => app(EventDates::class)->calendar($project)),
             // The free ocular visit slots, only when the Reschedule pop-up opens.
             'ocularSlots' => Inertia::optional(fn () => [
                 'slots' => app(OcularVisitScheduler::class)->availableSlots($project),
@@ -164,6 +168,10 @@ class ProjectController extends Controller
             'statusName' => self::STATUS_NAMES[$statusName] ?? $statusName,
             'stage' => self::STAGES[$statusName] ?? null,
             'onHold' => $p->isOnHold(),
+            // The latest move of the event to a later date, with the reason.
+            'eventMove' => EventDateController::latest($p),
+            // Move event date and Cancel Project: after the consultation until the end of the event day.
+            'canChangeEvent' => app(EventDates::class)->blockedReason($p) === null,
 
             'requestId' => $p->service_request_id,
 

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Http\Controllers\Customer\ProjectController as CustomerProjectController;
+use App\Http\Controllers\ProjectManager\EventDateController;
 use App\Http\Controllers\ProjectManager\ProjectController as PmProjectController;
 use App\Models\AppointmentOutcomeFile;
 use App\Models\Billing;
@@ -87,6 +88,8 @@ class OwnerProjects
                 'venue' => (string) $r->venue,
                 'status' => PmProjectController::STATUS_NAMES[$statusName] ?? $statusName,
                 'cancelled' => $statusName === ProjectStatus::CANCELLED,
+                // The latest move of the event to a later date, with the reason.
+                'eventMove' => EventDateController::latest($p),
                 'handledBy' => ['projectManager' => $p->projectManager?->full_name, 'designer' => $p->designSpecialist?->full_name],
             ],
             // The customer's steps, worded for the Owner; only the short note under each is kept.

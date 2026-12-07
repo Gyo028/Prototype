@@ -7,6 +7,7 @@ use App\Models\Project;
 use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Services\ConsultationScheduler;
+use App\Services\EventDates;
 use App\Services\ExecutionSchedules;
 use App\Services\ProjectNotices;
 use Illuminate\Http\RedirectResponse;
@@ -75,7 +76,7 @@ class ProjectStatusController extends Controller
             ]);
         }
 
-        ProjectNotices::phaseDone($project, $phase);
+        ProjectNotices::phaseDone($project, $phase, $data['note'] ?? null);
 
         return back();
     }
@@ -93,7 +94,10 @@ class ProjectStatusController extends Controller
             'remarks.max' => 'The remarks can be up to '.self::REMARKS_MAX.' characters.',
         ]);
 
-        self::ensureOpen($project, 'remarks');
+        // Open from after the consultation until the end of the event's last day.
+        if ($closed = app(EventDates::class)->blockedReason($project)) {
+            throw ValidationException::withMessages(['remarks' => $closed]);
+        }
         $remarks = trim($data['remarks']);
 
         $project->update([

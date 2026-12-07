@@ -1,8 +1,9 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { AlertCircle, ArrowLeft, ArrowRight, Ban, Check, CheckCircle2, ChevronDown, Clock, FileText, Lock, X, XCircle } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Ban, CalendarClock, Check, CheckCircle2, ChevronDown, Clock, FileText, Lock, X, XCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DangerButton, GoldButton, Panel, Pill, cx } from '@/components/dashboard/ui';
+import MoveEventDialog from '@/components/project-manager/move-event-dialog';
 import ProjectStatusPanel, { CancelProjectForm, projectStatusTone } from '@/components/project-manager/project-status';
 import { RequestDetails, formatDate } from '@/components/project-manager/request-details';
 import ConsultationStep from '@/components/project-manager/steps/consultation-step';
@@ -124,6 +125,7 @@ export default function ProjectWizard({ project: serverProject, specialists, set
     const [selected, setSelected] = useState<StepKey>(() => (project ? (activeStep(project) ?? 'completed') : 'consultation'));
     const [showDetails, setShowDetails] = useState(false);
     const [cancelling, setCancelling] = useState(false);
+    const [movingEvent, setMovingEvent] = useState(false);
 
     if (!project) {
         return (
@@ -140,8 +142,10 @@ export default function ProjectWizard({ project: serverProject, specialists, set
     const status = projectStatus(project);
     const notProceeding = isNotProceeding(project);
     const heads = setUpHeads ?? SAMPLE_SET_UP_HEADS;
-    // Cancelling from this button is only available with the sample data.
-    const canCancel = usingSample && !notProceeding && executionStatus(project) === null;
+    // Move event date and Cancel Project: from after the consultation until the end of the event
+    // day, while the project is open (the server sends the window; the sample data has none).
+    const canMove = !usingSample && Boolean(project.canChangeEvent);
+    const canCancel = usingSample ? !notProceeding && executionStatus(project) === null : Boolean(project.canChangeEvent);
 
     const selectedIndex = STEPS.findIndex((s) => s.key === selected);
     const nextStep = STEPS[selectedIndex + 1];
@@ -179,33 +183,25 @@ export default function ProjectWizard({ project: serverProject, specialists, set
                 <ArrowLeft className="size-4" /> Projects
             </Link>
 
+            {canMove && <MoveEventDialog open={movingEvent} onClose={() => setMovingEvent(false)} project={project} usingSample={usingSample} />}
+
             {cancelling && canCancel && <CancelProjectForm {...stepProps} setUpHeads={heads} onClose={() => setCancelling(false)} />}
 
             {/* One container: the header, the steps, then the selected step. overflow-clip keeps sticky bars working. */}
             <section className="overflow-clip rounded-2xl border border-black/10 bg-white shadow-sm">
+                {/* Three columns: the details, where things stand, then the actions (phones: stacked). */}
                 <div className="flex flex-col border-b border-black/10 md:flex-row md:items-stretch">
-                    <div className="flex min-w-0 flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5 md:w-1/2 md:shrink-0 lg:px-6">
-                        <div className="min-w-0">
-                            <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-                                {project.code}
-                                {project.requestCode && ` · ${project.requestCode}`} · {custom ? 'Custom' : 'Standard'}
-                            </p>
-                            <h1 className="mt-1 text-xl font-bold break-words text-ink sm:text-2xl">{requestTitle(project)}</h1>
-                            <p className="mt-0.5 text-sm break-words text-ink-soft">
-                                {project.customer.name} · {dateText}
-                            </p>
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                                <Pill tone={projectStatusTone[status]} className="whitespace-nowrap">
-                                    {status}
-                                </Pill>
-                                {project.onHold && <Pill tone="yellow">On hold</Pill>}
-                            </div>
-                        </div>
-                        <div className="flex shrink-0 flex-col gap-2 sm:items-end">
+                    <div className="min-w-0 px-4 py-4 sm:px-5 md:w-[42%] md:shrink-0 lg:px-6">
+                        <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                            {project.code}
+                            {project.requestCode && ` · ${project.requestCode}`} · {custom ? 'Custom' : 'Standard'}
+                        </p>
+                        <div className="mt-1 flex items-start justify-between gap-3">
+                            <h1 className="min-w-0 text-xl font-bold break-words text-ink sm:text-2xl">{requestTitle(project)}</h1>
                             {project.requestId ? (
                                 <Link
                                     href={`/project-manager/service-requests/${project.requestId}`}
-                                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-gold bg-white px-3 py-2 text-sm font-bold whitespace-nowrap text-ink hover:bg-gold/10 sm:w-auto sm:py-1.5"
+                                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-gold bg-white px-2.5 py-1.5 text-sm font-bold whitespace-nowrap text-ink hover:bg-gold/10"
                                 >
                                     <FileText className="size-4" /> View request
                                 </Link>
@@ -214,17 +210,26 @@ export default function ProjectWizard({ project: serverProject, specialists, set
                                     type="button"
                                     onClick={() => setShowDetails((v) => !v)}
                                     aria-expanded={showDetails}
-                                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-gold bg-white px-3 py-2 text-sm font-bold whitespace-nowrap text-ink hover:bg-gold/10 sm:w-auto sm:py-1.5"
+                                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-gold bg-white px-2.5 py-1.5 text-sm font-bold whitespace-nowrap text-ink hover:bg-gold/10"
                                 >
-                                    <FileText className="size-4" /> Request details
+                                    <FileText className="size-4" /> Details
                                     <ChevronDown className={cx('size-4 transition-transform', showDetails && 'rotate-180')} />
                                 </button>
                             )}
-                            {canCancel && !cancelling && (
-                                <DangerButton onClick={() => setCancelling(true)} className="w-full sm:w-auto">
-                                    <Ban className="size-4" /> Cancel Project
-                                </DangerButton>
-                            )}
+                        </div>
+                        <p className="mt-0.5 text-sm break-words text-ink-soft">
+                            {project.customer.name} · {dateText}
+                        </p>
+                        {project.eventMove && (
+                            <p className="mt-0.5 text-xs break-words text-ink-soft">
+                                Moved from {project.eventMove.from}: {project.eventMove.reason}
+                            </p>
+                        )}
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                            <Pill tone={projectStatusTone[status]} className="whitespace-nowrap">
+                                {status}
+                            </Pill>
+                            {project.onHold && <Pill tone="yellow">On hold</Pill>}
                         </div>
                     </div>
                     <StatusBand
@@ -234,6 +239,27 @@ export default function ProjectWizard({ project: serverProject, specialists, set
                         viewing={viewingOther ? STEPS[selectedIndex] : null}
                         onBack={() => activeKey && setSelected(activeKey)}
                     />
+                    {(canMove || (canCancel && !cancelling)) && (
+                        <div className="grid grid-cols-2 gap-2 border-t border-black/10 px-4 py-3 sm:px-5 md:flex md:w-auto md:shrink-0 md:flex-col md:justify-center md:border-t-0 md:border-l md:px-5">
+                            {canMove && (
+                                <button
+                                    type="button"
+                                    onClick={() => setMovingEvent(true)}
+                                    className={cx(
+                                        'inline-flex items-center justify-center gap-1.5 rounded-lg border border-gold bg-white px-3 py-2 text-sm font-bold whitespace-nowrap text-ink hover:bg-gold/10 md:py-1.5',
+                                        !(canCancel && !cancelling) && 'col-span-2',
+                                    )}
+                                >
+                                    <CalendarClock className="size-4" /> Move event date
+                                </button>
+                            )}
+                            {canCancel && !cancelling && (
+                                <DangerButton onClick={() => setCancelling(true)} className={cx('w-full justify-center whitespace-nowrap md:py-1.5', !canMove && 'col-span-2')}>
+                                    <Ban className="size-4" /> Cancel Project
+                                </DangerButton>
+                            )}
+                        </div>
+                    )}
                 </div>
 
                 {showDetails && !project.requestId && (

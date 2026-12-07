@@ -352,7 +352,7 @@ export default function SiteAssessmentForm({ project, heading, updating, saving,
 }
 
 /** A square photo thumbnail with a remove button. */
-function PhotoTile({ name, src, isNew, onRemove }: { name: string; src: string; isNew?: boolean; onRemove: () => void }) {
+export function PhotoTile({ name, src, isNew, onRemove }: { name: string; src: string; isNew?: boolean; onRemove: () => void }) {
     return (
         <div className="relative aspect-square overflow-hidden rounded-lg border border-black/10 bg-neutral-100" title={name}>
             {src ? (

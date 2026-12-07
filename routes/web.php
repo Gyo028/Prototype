@@ -46,6 +46,7 @@ use App\Http\Controllers\ProjectManager\DesignProposalController as PmDesignProp
 use App\Http\Controllers\ProjectManager\ContractController as PmContractController;
 use App\Http\Controllers\ProjectManager\AdditionalChargeController as PmAdditionalChargeController;
 use App\Http\Controllers\ProjectManager\DisputeController as PmDisputeController;
+use App\Http\Controllers\ProjectManager\EventDateController as PmEventDateController;
 use App\Http\Controllers\ProjectManager\ExecutionScheduleController as PmExecutionScheduleController;
 use App\Http\Controllers\ProjectManager\CalendarController as PmCalendarController;
 use App\Http\Controllers\ProjectManager\BillingController as PmBillingController;
@@ -217,6 +218,8 @@ Route::middleware(['auth', 'verified', 'role:project_manager'])
         // Update the project's status
         Route::post('projects/{project}/assignments/{phase}/complete', [PmProjectStatusController::class, 'complete'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.assignments.complete');
         Route::patch('projects/{project}/status', [PmProjectStatusController::class, 'update'])->name('projects.status');
+        // Move the event to a later date (agreed with the customer), with the reason
+        Route::patch('projects/{project}/event-date', [PmEventDateController::class, 'update'])->name('projects.event-date');
         // The online consultation's meeting link, emailed to the customer
         Route::patch('projects/{project}/consultation/meeting-link', [PmMeetingLinkController::class, 'send'])->name('projects.consultation.meeting-link');
         // Site assessment (and the site access documents)

@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { AlertTriangle, CalendarClock, Check, Download, ExternalLink, FileText, FileUp, Loader2, Lock, Mail, RefreshCw, Send, X } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Check, Download, ExternalLink, FileText, FileUp, Loader2, Lock, Mail, Plus, RefreshCw, Send, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
@@ -9,12 +9,13 @@ import { addDaysISO, formatDate, fromISO, toISO } from '@/components/customer/pr
 import { Pill, cx, selectClass, textareaClass } from '@/components/dashboard/ui';
 import type { PillTone } from '@/components/dashboard/ui';
 import { formatDateTime } from '@/components/project-manager/request-details';
+import { PhotoTile } from '@/components/project-manager/site-assessment-form';
 import { PROJECTS_URL } from '@/components/project-manager/steps/step-ui';
 import type { StepProps } from '@/components/project-manager/steps/step-ui';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { INSTRUCTIONS_MAX_MB, INSTRUCTION_TYPES } from '@/data/project-manager/execution';
 import type { HeadCalendar, PhaseKey, SetUpHead, Stage } from '@/data/project-manager/execution';
-import { executionStatus } from '@/data/project-manager/projects';
+import { PHOTO_EXTENSIONS, PHOTO_MAX_MB, executionStatus } from '@/data/project-manager/projects';
 import type { Project } from '@/data/project-manager/projects';
 
 /*
@@ -126,10 +127,20 @@ function StageCard({ project, stage, phaseKey, other, usingSample, heads }: Stag
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <h3 className="text-base font-bold text-ink sm:text-lg">{TITLE[phaseKey]}</h3>
                     <Pill tone={status.tone}>{status.label}</Pill>
+                    {stage.needsReschedule && !stage.completion && <Pill tone="red">Reschedule needed</Pill>}
                     <span className="text-sm text-ink-soft sm:ml-auto">{stageDates(phaseKey, stage)}</span>
                 </div>
                 <p className="text-sm text-ink-soft">{stage.headName ?? `No ${HEAD[phaseKey]}`}</p>
             </div>
+
+            {stage.needsReschedule && !stage.completion && (
+                <div role="alert" className="flex items-start gap-2 border-t border-black/10 bg-red-50 px-4 py-2.5 text-sm text-ink sm:px-5">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-700" />
+                    <span>
+                        The event moved to {project.eventMove?.to ?? 'a new date'}. Reschedule the set-up days so the Head gets the updated work order.
+                    </span>
+                </div>
+            )}
 
             <div className="grid gap-3 border-t border-black/10 px-4 py-3 sm:px-5">
                 {wo.sentAt ? (
@@ -610,15 +621,66 @@ function RescheduleDialog({ open, onClose, project, stage, phaseKey, other, head
 
 /* ---------------- Mark as done ---------------- */
 
+const MAX_DONE_PHOTOS = 10;
+type NewPhoto = { key: string; file: File; preview: string };
+
 function DoneDialog({ open, onClose, project, phaseKey, usingSample }: { open: boolean; onClose: () => void; project: Project; phaseKey: PhaseKey; usingSample: boolean }) {
-    const [photos, setPhotos] = useState<File[]>([]);
+    const [photos, setPhotos] = useState<NewPhoto[]>([]);
     const [note, setNote] = useState('');
     const [error, setError] = useState('');
     const [saving, setSaving] = useState(false);
+    const [dragging, setDragging] = useState(false);
+    const input = useRef<HTMLInputElement>(null);
+    const photosRef = useRef<NewPhoto[]>([]);
+    photosRef.current = photos;
+
+    // Free the previews when the pop-up closes or the page leaves.
+    const clear = () => {
+        photosRef.current.forEach((p) => URL.revokeObjectURL(p.preview));
+        setPhotos([]);
+        setNote('');
+        setError('');
+    };
+    useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
+
+    const close = () => {
+        if (saving) return;
+        clear();
+        onClose();
+    };
+
+    const pick = (files: FileList | null) => {
+        if (!files) return;
+        const accepted: NewPhoto[] = [];
+        const skipped: string[] = [];
+        let room = MAX_DONE_PHOTOS - photos.length;
+
+        Array.from(files).forEach((file) => {
+            const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+            const ok = (PHOTO_EXTENSIONS as readonly string[]).includes(ext) && file.size <= PHOTO_MAX_MB * 1024 * 1024;
+            if (!ok || room <= 0) {
+                skipped.push(file.name);
+                return;
+            }
+            room -= 1;
+            accepted.push({ key: `${file.name}-${file.lastModified}-${Math.random()}`, file, preview: URL.createObjectURL(file) });
+        });
+
+        setPhotos((list) => [...list, ...accepted]);
+        setError(skipped.length ? `Skipped ${skipped.join(', ')}. Up to ${MAX_DONE_PHOTOS} photos, JPG, PNG or WEBP, ${PHOTO_MAX_MB} MB or smaller each.` : '');
+        if (input.current) input.current.value = '';
+    };
+
+    const remove = (key: string) =>
+        setPhotos((list) => {
+            const photo = list.find((p) => p.key === key);
+            if (photo) URL.revokeObjectURL(photo.preview);
+            return list.filter((p) => p.key !== key);
+        });
 
     const submit = () => {
-        if (photos.length < 1 || photos.length > 10) {
-            setError('Add 1 to 10 photos of the finished work.');
+        if (photos.length < 1) {
+            setError('Add at least one photo of the finished work.');
             return;
         }
         if (usingSample) {
@@ -627,16 +689,15 @@ function DoneDialog({ open, onClose, project, phaseKey, usingSample }: { open: b
         }
         router.post(
             `${PROJECTS_URL}/${project.id}/assignments/${phaseKey}/complete`,
-            { photos, note: note.trim() || null },
+            { photos: photos.map((p) => p.file), note: note.trim() || null },
             {
                 forceFormData: true,
                 preserveScroll: true,
                 onStart: () => setSaving(true),
                 onFinish: () => setSaving(false),
                 onSuccess: () => {
+                    clear();
                     onClose();
-                    setPhotos([]);
-                    setNote('');
                     toast.success(
                         phaseKey === 'fabrication'
                             ? 'Fabrication marked as done. Installation is next, and the customer was notified.'
@@ -649,31 +710,68 @@ function DoneDialog({ open, onClose, project, phaseKey, usingSample }: { open: b
     };
 
     return (
-        <Dialog open={open} onOpenChange={(o) => !saving && !o && onClose()}>
+        <Dialog open={open} onOpenChange={(o) => !o && close()}>
             <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-md">
                 <DialogHeader className="border-b border-black/10 px-5 py-4 pr-12 text-left">
                     <DialogTitle>Mark {TITLE[phaseKey].toLowerCase()} as done</DialogTitle>
                     <DialogDescription>
                         {phaseKey === 'installation'
-                            ? 'This completes the project. An unpaid final bill stays flagged on the Projects table.'
-                            : 'Installation is next. The customer sees the photos.'}
+                            ? 'This completes the project. The customer sees these photos; an unpaid final bill stays flagged on the Projects table.'
+                            : 'Installation is next. The customer sees these photos.'}
                     </DialogDescription>
                 </DialogHeader>
-                <div className="grid gap-3 px-5 py-4">
-                    <Labeled id={`${phaseKey}-photos`} label="Photos of the finished work (1 to 10)" error={error}>
+                <div className="grid gap-4 px-5 py-4">
+                    <div
+                        onDragOver={(e) => {
+                            e.preventDefault();
+                            setDragging(true);
+                        }}
+                        onDragLeave={() => setDragging(false)}
+                        onDrop={(e) => {
+                            e.preventDefault();
+                            setDragging(false);
+                            pick(e.dataTransfer.files);
+                        }}
+                        className={cx('rounded-lg', dragging && 'ring-2 ring-gold ring-offset-2')}
+                    >
+                        <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                            <span className="text-sm font-semibold text-ink">
+                                Photos of the finished work <span className="text-red-600">*</span>
+                            </span>
+                            <span className="text-xs text-ink-soft">
+                                {photos.length} of {MAX_DONE_PHOTOS}
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                            {photos.map((p) => (
+                                <PhotoTile key={p.key} name={p.file.name} src={p.preview} onRemove={() => remove(p.key)} />
+                            ))}
+                            {photos.length < MAX_DONE_PHOTOS && (
+                                <button
+                                    type="button"
+                                    onClick={() => input.current?.click()}
+                                    aria-label="Add photos"
+                                    className={cx(
+                                        'flex aspect-square flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-xs font-semibold text-gold-dark hover:border-gold hover:bg-gold/5',
+                                        error && !photos.length ? 'border-red-500' : 'border-black/20',
+                                    )}
+                                >
+                                    <Plus className="size-5" /> Add
+                                </button>
+                            )}
+                        </div>
                         <input
-                            id={`${phaseKey}-photos`}
+                            ref={input}
                             type="file"
                             multiple
-                            accept="image/jpeg,image/png,image/webp"
-                            onChange={(e) => {
-                                setPhotos(Array.from(e.target.files ?? []));
-                                setError('');
-                            }}
-                            className="text-sm text-ink"
+                            accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                            className="sr-only"
+                            onChange={(e) => pick(e.target.files)}
                         />
-                        {photos.length > 0 && <p className="mt-1 text-xs text-ink-soft">{plural(photos.length, 'photo')} selected.</p>}
-                    </Labeled>
+                        <p className={cx('mt-1.5 text-xs', error ? 'text-red-600' : 'text-ink-soft')}>
+                            {error || `JPG, PNG or WEBP, up to ${PHOTO_MAX_MB} MB each. Drop photos here or tap Add.`}
+                        </p>
+                    </div>
                     <div>
                         <label htmlFor={`${phaseKey}-note`} className="mb-1 block text-sm font-semibold text-ink">
                             Note (optional)
@@ -683,17 +781,17 @@ function DoneDialog({ open, onClose, project, phaseKey, usingSample }: { open: b
                             maxLength={1000}
                             value={note}
                             onChange={(e) => setNote(e.target.value)}
-                            placeholder="Set-up finished and checked with the venue coordinator."
+                            placeholder={phaseKey === 'fabrication' ? 'All pieces built and checked.' : 'Set-up finished and checked with the venue coordinator.'}
                             className={cx(textareaClass, 'min-h-20')}
                         />
                     </div>
                 </div>
                 <DialogFooter className="gap-2 border-t border-black/10 px-5 py-3 sm:gap-2">
-                    <button type="button" onClick={onClose} disabled={saving} className={linkButton}>
+                    <button type="button" onClick={close} disabled={saving} className={linkButton}>
                         Cancel
                     </button>
                     <button type="button" onClick={submit} disabled={saving} className={goldButton}>
-                        {saving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} {saving ? 'Saving…' : 'Mark as done'}
+                        {saving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} {saving ? 'Uploading…' : 'Mark as done'}
                     </button>
                 </DialogFooter>
             </DialogContent>

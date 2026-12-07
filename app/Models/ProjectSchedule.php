@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property string|null $instructions_file_path
  * @property string|null $work_order_pdf_path the generated work order
  * @property \Carbon\CarbonInterface|null $work_order_sent_at
+ * @property bool $needs_reschedule an installation set for the event's old date, until it is rescheduled
  */
 class ProjectSchedule extends Model
 {
@@ -83,6 +84,7 @@ class ProjectSchedule extends Model
         'instructions_file_name',
         'instructions_file_path',
         'work_order_pdf_path',
+        'needs_reschedule',
         'activity',
         'meeting_link',
     ];
@@ -94,6 +96,7 @@ class ProjectSchedule extends Model
             'end_datetime' => 'datetime',
             'completed_at' => 'datetime',
             'work_order_sent_at' => 'datetime',
+            'needs_reschedule' => 'boolean',
         ];
     }
 

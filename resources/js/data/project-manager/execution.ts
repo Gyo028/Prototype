@@ -49,6 +49,7 @@ export type Stage = {
     startDate: string; // 'YYYY-MM-DD'; fabrication: the day the work order was first sent
     targetDate: string; // 'YYYY-MM-DD'; fabrication: the due date
     state: 'scheduled' | 'in_progress' | 'done';
+    needsReschedule?: boolean; // set for the event's old date: the event moved
     headId: number | null;
     headName: string | null;
     headEmail: string | null;

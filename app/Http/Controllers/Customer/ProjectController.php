@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Customer;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\ProjectManager\EventDateController;
 use App\Http\Requests\Customer\ConsultationRequest;
 use App\Models\AppointmentOutcomeFile;
 use App\Models\Billing;
@@ -245,6 +246,8 @@ class ProjectController extends Controller
             'budgetMax' => $r->budget_max === null ? null : (float) $r->budget_max,
             'status' => self::statusOf($project),
             'decision' => $project->customer_proceed_decision,
+            // The latest move of the event to a later date, with the reason.
+            'eventMove' => EventDateController::latest($project),
         ];
     }
 

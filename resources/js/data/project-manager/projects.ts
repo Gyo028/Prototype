@@ -227,6 +227,12 @@ export type ConsultationBooking = {
 };
 
 /** An earlier consultation booking that was closed (sent by the backend only). */
+/** The event moved to a later date (for causes beyond either party's control), with the reason. */
+export type EventMove = { from: string; to: string; reason: string; at: string };
+
+/** Other events per day, for the Move event date picker (EventDates::calendar). */
+export type EventCalendar = { perDay: number; earliest: string; latest: string; days: Record<string, number> };
+
 export type ClosedBooking = { id: number; date: string; startTime: string; remarks: string | null };
 
 /** An approved service request plus everything recorded while planning it. */
@@ -248,6 +254,8 @@ export type Project = ProjectRequest & {
     statusName?: ProjectStatus; // the status saved in the database
     stage?: StepKey | null; // the step the database says the project is on; null when completed or cancelled
     onHold?: boolean; // the customer is still deciding after the consultation
+    eventMove?: EventMove | null; // the latest move of the event to a later date
+    canChangeEvent?: boolean; // Move event date and Cancel Project: after the consultation until the end of the event day
     consultationAt?: string | null; // 'YYYY-MM-DDTHH:mm', the consultation the customer booked; null when none is booked
     consultationNote?: string | null; // why the last booking was closed (rescheduled / did not attend)
     consultationMeeting?: ConsultationMeeting | null; // how the booked consultation is held

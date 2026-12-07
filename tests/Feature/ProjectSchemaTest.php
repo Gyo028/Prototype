@@ -35,6 +35,7 @@ test('the project tables follow the ERD column names', function () {
         'assigned_employee_id', 'activity', 'work_order_instructions', 'work_order_sent_at', // added for work orders (Backlog #33)
         'meeting_link', // added for online meeting links
         'instructions_file_name', 'instructions_file_path', 'work_order_pdf_path', // added for work order files
+        'needs_reschedule', // added for moving the event date
     ]);
 });
 

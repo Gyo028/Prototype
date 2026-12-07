@@ -7,6 +7,7 @@ use App\Mail\NoticeMail;
 use App\Enums\Role;
 use App\Models\Billing;
 use App\Models\DesignProposal;
+use App\Models\EventDateChange;
 use App\Models\ProjectSchedule;
 use App\Models\Project;
 use App\Models\User;
@@ -248,20 +249,40 @@ class ProjectNotices
 
     /* ---------- Project status ---------- */
 
-    /** Workflow: the customer is told when fabrication is done, and when installation is done (the project is completed). */
-    public static function phaseDone(Project $project, string $phase): void
+    /**
+     * A stage is done: fabrication (installation is next) or installation (the project is
+     * completed), with the Project Manager's note and a button to the project page, where
+     * the photos are. On completion with the final bill unpaid, the email says how much is
+     * due and by when, and the button opens the bill instead.
+     */
+    public static function phaseDone(Project $project, string $phase, ?string $note = null): void
     {
-        $project->loadMissing('serviceRequest.customer');
+        $project->loadMissing(['serviceRequest.customer', 'billings.payments']);
         $completed = $phase === ProjectSchedule::TYPE_INSTALLATION;
+        $finalBill = $completed ? $project->billings->firstWhere('billing_type', Billing::TYPE_FINAL_BILLING) : null;
+        $unpaid = $finalBill !== null && ! app(Contracts::class)->finalBillPaid($project) ? $finalBill : null;
+
+        $lines = [$completed
+            ? 'The installation is done and your project is now marked as completed. Thank you for choosing us!'
+            : 'The fabrication of your project is done. Installation is next.'];
+        if ($unpaid) {
+            $lines[] = 'Your final bill of ₱'.number_format((float) $unpaid->amount, 2).' is due by '.$unpaid->due_date->format('M j, Y').'.';
+            $lines[] = 'Photos of the finished '.($completed ? 'set-up' : 'pieces').' are on your project page.';
+        }
+
+        $details = ['Project' => (string) $project->project_code, 'Status' => $completed ? 'Completed' : 'Installation'];
+        if ($note !== null && trim($note) !== '') {
+            $details['Note from your Project Manager'] = trim($note);
+        }
 
         self::toCustomer($project, new NoticeMail(
             subjectLine: ($completed ? 'Your project is completed' : 'Fabrication is done')." · {$project->project_code}",
             heading: $completed ? 'Your project is completed' : 'Fabrication is done',
             greeting: 'Hi '.($project->serviceRequest?->customer?->full_name ?? 'there').',',
-            lines: [$completed
-                ? 'The installation is done and your project is now marked as completed. Thank you for choosing us!'
-                : 'The fabrication of your project is done. Installation is next.'],
-            details: ['Project' => (string) $project->project_code, 'Status' => $completed ? 'Completed' : 'Installation'],
+            lines: $lines,
+            details: $details,
+            buttonText: $unpaid ? 'Pay your final bill' : 'View the photos',
+            buttonUrl: $unpaid ? url("/customer/billing/{$unpaid->billing_id}") : url("/customer/projects/{$project->project_id}"),
         ));
     }
 
@@ -297,7 +318,35 @@ class ProjectNotices
         ));
     }
 
-        /** Use Case Table 8 step 7 / Workflow 7: the customer is told when a phase is rescheduled. */
+    /** The event moved to a later date: the customer gets the new date and the reason. */
+    public static function eventMoved(Project $project, EventDateChange $change): void
+    {
+        $project->loadMissing(['serviceRequest.customer', 'billings']);
+        $request = $project->serviceRequest;
+        $time = fn (?string $t) => $t ? Carbon::createFromFormat('H:i', substr($t, 0, 5))->format('g:i A') : null;
+        $finalBill = $project->billings->firstWhere('billing_type', Billing::TYPE_FINAL_BILLING);
+
+        $details = array_filter([
+            'Project' => (string) $project->project_code,
+            'New date' => EventDateChange::range($change->new_start_date, $change->new_end_date),
+            'Time' => ! $request->isCustom() && $request->event_start_time ? $time($request->event_start_time).' – '.$time($request->event_end_time) : null,
+            'Previous date' => EventDateChange::range($change->old_start_date, $change->old_end_date),
+            'Reason' => $change->reason,
+            'Final bill due by' => $finalBill ? $change->new_end_date->format('M j, Y') : null,
+        ]);
+
+        self::toCustomer($project, new NoticeMail(
+            subjectLine: "Your event date was moved · {$project->project_code}",
+            heading: 'Your event has a new date',
+            greeting: 'Hi '.($request?->customer?->full_name ?? 'there').',',
+            lines: ['As agreed with you, your event was moved to a new date. Please see the details below.'],
+            details: $details,
+            buttonText: 'View your project',
+            buttonUrl: url("/customer/projects/{$project->project_id}"),
+        ));
+    }
+
+    /** The customer is told when a stage is rescheduled, with the new dates and the reason. */
     public static function phaseRescheduled(Project $project, string $phase, CarbonInterface $start, CarbonInterface $end, string $reason): void
     {
         $project->loadMissing('serviceRequest.customer');

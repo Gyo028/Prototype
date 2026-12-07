@@ -161,6 +161,11 @@ export default function ProjectFolder({
                             <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">{project.code}</p>
                             <h1 className="mt-1 text-xl font-bold break-words text-ink sm:text-2xl">{project.title}</h1>
                             <p className="mt-0.5 text-sm text-ink-soft">{formatDay(project)}</p>
+                            {project.eventMove && (
+                                <p className="mt-0.5 text-xs break-words text-ink-soft">
+                                    Moved from {project.eventMove.from}: {project.eventMove.reason}
+                                </p>
+                            )}
                             <div className="mt-2">
                                 <Pill tone={statusTone(project)} className="whitespace-nowrap">
                                     {statusText(project)}

@@ -52,6 +52,7 @@ export type OwnerProjectProps = {
         venue: string;
         status: ProjectStatus;
         cancelled: boolean;
+        eventMove: { from: string; to: string; reason: string; at: string } | null;
         handledBy: { projectManager: string | null; designer: string | null };
     };
     steps: Step[];
@@ -94,6 +95,11 @@ export default function OwnerProjectPage(props: OwnerProjectProps) {
                             <p className="mt-0.5 text-sm text-ink-soft">
                                 {formatDay(p)} · {p.customer}
                             </p>
+                            {p.eventMove && (
+                                <p className="mt-0.5 text-xs break-words text-ink-soft">
+                                    Moved from {p.eventMove.from}: {p.eventMove.reason}
+                                </p>
+                            )}
                             <p className="mt-0.5 text-sm text-ink-soft">
                                 Handled by {p.handledBy.projectManager ?? '—'}
                                 {p.handledBy.designer ? ` and ${p.handledBy.designer}` : ' · designer not assigned'}

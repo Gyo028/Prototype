@@ -56,7 +56,7 @@ class ProjectManagerLists
                 'serviceRequest.customer:customer_id,first_name,middle_name,last_name',
                 'serviceRequest.eventType:event_type_id,event_type_name',
                 'schedules' => fn ($q) => $q
-                    ->select(['schedule_id', 'project_id', 'schedule_type', 'schedule_status', 'start_datetime', 'end_datetime', 'meeting_mode', 'meeting_link'])
+                    ->select(['schedule_id', 'project_id', 'schedule_type', 'schedule_status', 'start_datetime', 'end_datetime', 'meeting_mode', 'meeting_link', 'needs_reschedule'])
                     ->where('schedule_type', '!=', ProjectSchedule::TYPE_EVENT)
                     ->withExists('outcome'),
                 'billings' => fn ($q) => $q
@@ -225,7 +225,9 @@ class ProjectManagerLists
             ProjectStatus::SITE_ASSESSMENT => $this->ocularStep($p, $schedules, $todo, $wait),
             ProjectStatus::DESIGNING => $this->designStep($p, $todo, $wait),
             ProjectStatus::CONTRACT => $this->contractStep($p, $todo, $wait),
-            ProjectStatus::FABRICATING => $this->executionStep($schedules, ProjectSchedule::TYPE_FABRICATION, 'fabrication', $todo, $wait),
+            ProjectStatus::FABRICATING => $schedules->contains(fn (ProjectSchedule $s) => $s->schedule_type === ProjectSchedule::TYPE_INSTALLATION && $s->needs_reschedule && in_array($s->schedule_status, ProjectSchedule::ACTIVE_STATUSES, true))
+                ? $todo('Reschedule the installation for the new event date')
+                : $this->executionStep($schedules, ProjectSchedule::TYPE_FABRICATION, 'fabrication', $todo, $wait),
             ProjectStatus::INSTALLING => $this->executionStep($schedules, ProjectSchedule::TYPE_INSTALLATION, 'installation', $todo, $wait),
             default => $wait(null),
         };
@@ -354,6 +356,9 @@ class ProjectManagerLists
             return $type === ProjectSchedule::TYPE_INSTALLATION
                 ? $wait('Waiting for the final bill payment')
                 : $wait(ucfirst($label).' is done');
+        }
+        if ($work->needs_reschedule) {
+            return $todo('Reschedule the '.$label.' for the new event date');
         }
         if ($work->end_datetime->lte($this->now)) {
             return $todo('Record the '.$label.' as done');

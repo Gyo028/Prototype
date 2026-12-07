@@ -195,6 +195,8 @@ export type ProjectDetail = {
     budgetMax: number | null;
     status: ProjectStatusInfo;
     decision: 'proceed' | 'hold' | 'cancelled' | null;
+    /** The event moved to a later date, with the reason (the latest move). */
+    eventMove?: { from: string; to: string; reason: string; at: string } | null;
 };
 
 /* ---------- design proposal (Plan Project step 4) ---------- */

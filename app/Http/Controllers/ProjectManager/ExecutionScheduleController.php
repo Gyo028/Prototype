@@ -246,6 +246,8 @@ class ExecutionScheduleController extends Controller
                 'startDate' => $s->start_datetime->toDateString(),
                 'targetDate' => $s->end_datetime->toDateString(),
                 'state' => $execution->state($s), // scheduled | in_progress | done
+                // Set for the event's old date: the event moved, so these days need changing.
+                'needsReschedule' => (bool) $s->needs_reschedule,
                 'headId' => $s->assigned_employee_id,
                 'headName' => $s->assignedEmployee?->full_name,
                 'headEmail' => $s->assignedEmployee?->email ?: null,

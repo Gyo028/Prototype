@@ -149,6 +149,12 @@ class Project extends Model
             ->ofMany(['billing_id' => 'min'], fn ($q) => $q->where('billing_type', Billing::TYPE_FINAL_BILLING));
     }
 
+    /** Moves of the event to a later date, oldest first. @return HasMany<EventDateChange, $this> */
+    public function eventDateChanges(): HasMany
+    {
+        return $this->hasMany(EventDateChange::class, 'project_id')->orderBy('change_id');
+    }
+
     /** Design proposal versions, oldest first. @return HasMany<DesignProposal, $this> */
     public function designProposals(): HasMany
     {

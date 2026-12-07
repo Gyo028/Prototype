@@ -122,6 +122,7 @@ export function CancelProjectForm({ onClose, ...props }: CancelProps) {
                     <p className="text-sm text-ink-soft">
                         The remaining steps will be closed. A cancellation notice is emailed to the Team Leaders and the customer is notified.
                     </p>
+                    <p className="mt-1 text-sm text-ink-soft">Any refund follows the Cancellation clause of the contract the customer signed.</p>
                 </div>
                 <Field label="Remarks" htmlFor="cancel-remarks" required error={errors.remarks}>
                     <textarea
