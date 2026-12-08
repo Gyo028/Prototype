@@ -51,7 +51,7 @@ function exCustomer(): array
     ])];
 }
 
-/** A project in Fabricating (contract and down payment done). */
+/** A project in Fabricating (contract verified). */
 function exProject(Customer $customer): Project
 {
     $request = ServiceRequest::create([
@@ -95,7 +95,7 @@ function exPhotos(int $count = 2): array
 
 function exPage($test)
 {
-    return $test->actingAs($test->user)->get("/customer/projects/{$test->project->project_id}");
+    return customerProjectPage($test->actingAs($test->user), $test->project);
 }
 
 function exDay(string $date): Carbon
@@ -110,7 +110,7 @@ test('before the dates are set, the step says they will follow', function () {
         ->where('currentStep', 'fabrication')
         ->where('steps.4.note', 'Dates to follow')
         ->where('nextAction.title', 'Nothing needed from you')
-        ->where('nextAction.detail', 'Our Project Manager will set the fabrication dates soon.')
+        ->where('nextAction.detail', 'Our team will set the fabrication dates soon.')
         ->where('execution.fabrication.state', 'not_scheduled')
         ->where('execution.fabrication.schedule', null)
         ->where('execution.installation.event.venue', 'Garden Pavilion, Tagaytay'));
@@ -201,14 +201,24 @@ test('fabrication marked done with photos moves the project to Installation; the
     $this->actingAs($otherUser)->get("/customer/projects/{$this->project->project_id}/work-photos/{$photo->outcome_file_id}")->assertNotFound();
 });
 
-test('installation marked done completes the project', function () {
+test('installation marked done completes the project, even with the final bill unpaid', function () {
     $this->project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::INSTALLING)]);
     $install = $this->service->schedule($this->project, ProjectSchedule::TYPE_INSTALLATION, exDay('2026-11-19'), exDay('2026-11-20'));
+    $bill = $this->project->billings()->create([
+        'amount' => 195400,
+        'billing_type' => \App\Models\Billing::TYPE_FINAL_BILLING,
+        'issued_at' => '2026-11-01 10:00',
+        'due_date' => '2027-01-16',
+        'status' => \App\Models\Billing::STATUS_ISSUED,
+        'description' => 'Final bill (contract price minus the reservation fee)',
+    ]);
 
     $this->service->markDone($install, exPhotos(1));
 
+    // Completion and the payment are tracked separately: the bill stays open.
     expect($this->project->refresh()->status->status_name)->toBe(ProjectStatus::COMPLETED)
-        ->and($install->refresh()->outcome->notes)->toBeNull();
+        ->and($install->refresh()->outcome->notes)->toBeNull()
+        ->and($bill->refresh()->status)->toBe(\App\Models\Billing::STATUS_ISSUED);
 });
 
 test('marking done needs 1 to 10 photos, and happens once', function () {

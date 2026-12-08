@@ -20,9 +20,11 @@ const startOfDay = (d: Date) => {
     c.setHours(0, 0, 0, 0);
     return c;
 };
+/** The same day n months later, or that month's last day when it is shorter (Jan 31 + 1 month = Feb 28), like the server. */
 const addMonths = (d: Date, n: number) => {
-    const c = new Date(d);
-    c.setMonth(c.getMonth() + n);
+    const c = new Date(d.getFullYear(), d.getMonth() + n, 1, d.getHours(), d.getMinutes());
+    const last = new Date(c.getFullYear(), c.getMonth() + 1, 0).getDate();
+    c.setDate(Math.min(d.getDate(), last));
     return c;
 };
 const sameMonth = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
@@ -41,13 +43,8 @@ export const formatRange = (start: string, end: string) => {
     return `${formatShort(start)} – ${formatShort(end)}, ${fromISO(end).getFullYear()} (${days} days)`;
 };
 
-//sample dates
-const today0 = startOfDay(new Date());
-export const sampleBookedDates: string[] = [35, 42, 47, 55, 63, 80].map((offset) => {
-    const d = new Date(today0);
-    d.setDate(d.getDate() + offset);
-    return toISO(d);
-});
+/** Today in the Philippines, whatever the device's time zone. */
+const manilaToday = () => fromISO(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }));
 
 type Props = {
     id?: string;
@@ -63,17 +60,32 @@ type Props = {
     maxDays?: number;
     /** Replaces the small note under the calendar (the default one talks about the booking lead time). */
     hint?: string;
+    /** Called with '' when the picked day is clicked again (single mode). */
     onChange: (iso: string) => void;
     minDate?: string;
+    /** The last day that can be picked (e.g. the day before the event). Later days are grey and the calendar stops at its month. */
+    maxDate?: string;
+    /** Tooltip for days after maxDate. */
+    afterMaxText?: string;
     /** How many months ahead a request must be; sets the earliest day when minDate is not given, and the tooltip text. */
     leadMonths?: number;
     disabledDates?: string[];
     /** Days that can't be picked for other reasons, shown grey with this reason as the tooltip (e.g. Sundays, fully booked days). */
     unavailableDates?: Record<string, string>;
+    /** Holidays that can't be picked: their own colour, with the name as the tooltip (e.g. "Closed for Christmas Day."). */
+    holidayDates?: Record<string, string>;
+    /** Replaces the tooltip of the booked days ("This date is already booked."). */
+    bookedText?: string;
     /** Replaces the "too soon" tooltip, which by default talks about the request lead time. */
     tooSoonText?: string;
     hasError?: boolean;
     className?: string;
+    /** Days that can be picked but carry a note: a dot under the number and the note as the tooltip (e.g. other deadlines). */
+    markers?: Record<string, string>;
+    /** The legend for the dots, e.g. "Bianca's other deadlines". */
+    markerLabel?: string;
+    /** A day outlined in red with "Event" in the legend (e.g. the event date). */
+    eventDate?: string;
 };
 
 // Range shading uses inline colours (gold #C9A013) so it never depends on generated opacity classes.
@@ -82,6 +94,9 @@ const PREVIEW_END_BG = 'rgba(201, 160, 19, 0.45)';
 // Booked days: a muted rose.
 const BOOKED_BG = '#F6DADA';
 const BOOKED_TEXT = '#9B3B3B';
+// Holidays: a soft violet, so they stand apart from booked and other closed days.
+const HOLIDAY_BG = '#EEE8FB';
+const HOLIDAY_TEXT = '#6B4FBB';
 // Every other day that can't be picked (past, too soon, outside the run): grey.
 const GREY_BG = '#EEEEEE';
 const GREY_TEXT = '#A3A3A3';
@@ -131,14 +146,23 @@ export default function DatePicker({
     hint,
     onChange,
     minDate,
+    maxDate,
+    afterMaxText,
     leadMonths = 1,
-    disabledDates = sampleBookedDates,
+    disabledDates = [],
     unavailableDates,
+    holidayDates,
+    bookedText,
     tooSoonText,
     hasError,
     className,
+    markers,
+    markerLabel,
+    eventDate,
 }: Props) {
     const isRange = mode === 'range';
+    // Worked out on every render, so a page left open past midnight moves on to the new day.
+    const today0 = manilaToday();
     const [hover, setHover] = useState('');
     // Styled tooltip for days that can't be picked: the reason and the cell it points at.
     const [tip, setTip] = useState<{ text: string; col: number; row: number } | null>(null);
@@ -155,7 +179,10 @@ export default function DatePicker({
 
     const [viewMonth, setViewMonth] = useState(() => (value ? fromISO(value) : min));
 
-    const isDisabled = (d: Date) => startOfDay(d) < min || disabledSet.has(toISO(d));
+    const max = maxDate ? startOfDay(fromISO(maxDate)) : null;
+    const isDisabled = (d: Date) => startOfDay(d) < min || (max !== null && startOfDay(d) > max) || disabledSet.has(toISO(d));
+    // The calendar does not go past the month of the last day that can be picked.
+    const canGoNext = max === null || addMonths(new Date(viewMonth.getFullYear(), viewMonth.getMonth(), 1), 1) <= max;
     const pick = (d: Date) => {
         if (isDisabled(d)) return;
         const iso = toISO(d);
@@ -164,7 +191,7 @@ export default function DatePicker({
         if (!sameMonth(d, viewMonth)) setViewMonth(new Date(d.getFullYear(), d.getMonth(), 1));
 
         if (!isRange) {
-            onChange(iso);
+            onChange(iso === value ? '' : iso); // clicking the picked day again clears it
             return;
         }
 
@@ -210,7 +237,7 @@ export default function DatePicker({
                               ? `${formatShort(value)} – pick the last day`
                               : 'Pick the first day'
                         : value
-                          ? formatDisplay(value)
+                          ? fromISO(value).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
                           : 'No date selected yet'}
                 </span>
             </div>
@@ -228,7 +255,13 @@ export default function DatePicker({
                 <span className="text-sm font-bold text-ink">
                     {MONTH_LABELS[viewMonth.getMonth()]} {viewMonth.getFullYear()}
                 </span>
-                <button type="button" aria-label="Next month" onClick={() => setViewMonth((m) => addMonths(m, 1))} className="rounded p-1.5 hover:bg-black/5">
+                <button
+                    type="button"
+                    aria-label="Next month"
+                    disabled={!canGoNext}
+                    onClick={() => setViewMonth((m) => addMonths(m, 1))}
+                    className="rounded p-1.5 hover:bg-black/5 disabled:opacity-30"
+                >
                     <ChevronRight className="size-4" />
                 </button>
             </div>
@@ -240,7 +273,8 @@ export default function DatePicker({
                         <div
                             key={label}
                             className={cx(
-                                'flex aspect-square items-center justify-center bg-neutral-100 text-[11px] font-bold text-ink-soft',
+                                // The weekday row in the brand gold, so it reads as a header and not as closed days.
+                                'flex aspect-square items-center justify-center bg-gold/15 text-[11px] font-bold tracking-wide text-gold-dark uppercase',
                                 col < COLS - 1 && 'border-r border-black/15',
                                 'border-b border-black/15',
                             )}
@@ -257,10 +291,12 @@ export default function DatePicker({
                         const past = startOfDay(d) < today0;
                         const booked = !past && disabledSet.has(iso);
                         const tooSoon = !past && !booked && startOfDay(d) < min;
+                        const tooLate = !past && !booked && !tooSoon && max !== null && startOfDay(d) > max;
                         // While picking the last day, days before the earliest or after the latest allowed one are out.
                         const outOfRun = !past && !booked && !tooSoon && picking && iso > value && (iso < firstEnd || (!!lastEnd && iso > lastEnd));
-                        const otherReason = !past && !booked && !tooSoon ? unavailableDates?.[iso] : undefined;
-                        const unavailable = past || booked || tooSoon || outOfRun || !!otherReason;
+                        const holiday = !past && !booked && !tooSoon && !tooLate ? holidayDates?.[iso] : undefined;
+                        const otherReason = !past && !booked && !tooSoon && !tooLate && !holiday ? unavailableDates?.[iso] : undefined;
+                        const unavailable = past || booked || tooSoon || tooLate || outOfRun || !!holiday || !!otherReason;
 
                         // Why the day can't be picked, shown in the tooltip, in this order: passed, booked,
                         // too soon, another reason, outside the allowed run. A day of another month that can
@@ -269,15 +305,22 @@ export default function DatePicker({
                         const reason = past
                             ? 'This date has passed.'
                             : booked
-                              ? 'This date is already booked.'
+                              ? (bookedText ?? 'This date is already booked.')
                               : tooSoon
                                 ? (tooSoonText ?? `Requests need at least ${leadText}' notice.`)
-                                : otherReason
+                                : tooLate
+                                  ? (afterMaxText ?? 'This date is too far ahead.')
+                                  : holiday
+                                    ? holiday
+                                    : otherReason
                                   ? otherReason
                                   : outOfRun
                                     ? runText
                                     : '';
                         const blocked = unavailable;
+                        const marker = !unavailable ? markers?.[iso] : undefined;
+                        const isEvent = iso === eventDate;
+                        const tipText = reason || marker || (isEvent ? 'Event date' : '');
 
                         const rangeEnd = isRange ? endValue || previewEnd : '';
                         const isStart = isRange ? value === iso : false;
@@ -296,10 +339,22 @@ export default function DatePicker({
                                 ? RUN_BG
                                 : booked
                                   ? BOOKED_BG
-                                  : unavailable
-                                    ? GREY_BG
+                                  : holiday
+                                    ? HOLIDAY_BG
+                                    : unavailable
+                                      ? GREY_BG
+                                      : undefined;
+                        const textColor = highlighted
+                            ? undefined
+                            : booked
+                              ? BOOKED_TEXT
+                              : holiday
+                                ? HOLIDAY_TEXT
+                                : unavailable
+                                  ? GREY_TEXT
+                                  : outside
+                                    ? OTHER_MONTH_TEXT
                                     : undefined;
-                        const textColor = highlighted ? undefined : booked ? BOOKED_TEXT : unavailable ? GREY_TEXT : outside ? OTHER_MONTH_TEXT : undefined;
 
                         return (
                             <GridCell
@@ -308,11 +363,11 @@ export default function DatePicker({
                                 row={row}
                                 // Not the disabled attribute: disabled buttons swallow hover, and the reason must show on hover.
                                 aria-disabled={blocked || undefined}
-                                aria-label={reason ? `${formatDisplay(iso)}. ${reason}` : undefined}
+                                aria-label={tipText ? `${formatDisplay(iso)}. ${tipText}` : undefined}
                                 tabIndex={blocked ? -1 : undefined}
                                 onClick={() => !blocked && pick(d)}
                                 onMouseEnter={() => {
-                                    setTip(reason ? { text: reason, col, row } : null);
+                                    setTip(tipText ? { text: tipText, col, row } : null);
                                     if (picking) setHover(blocked ? '' : iso);
                                 }}
                                 onMouseLeave={() => picking && setHover('')}
@@ -326,9 +381,12 @@ export default function DatePicker({
                                     (inRun || (isEnd && !selected)) && 'font-bold text-ink',
                                     selected && 'bg-gold font-bold text-white hover:bg-gold-dark',
                                     !outside && isToday && !selected && !unavailable && !inRun && !isEnd && 'bg-gold/10 font-bold text-gold-dark',
+                                    (marker || isEvent) && 'relative',
+                                    isEvent && 'ring-2 ring-red-400 ring-inset',
                                 )}
                             >
                                 {d.getDate()}
+                                {marker && <span aria-hidden className={cx('absolute bottom-1 size-1.5 rounded-full', selected ? 'bg-white' : 'bg-sky-600')} />}
                             </GridCell>
                         );
                     })}
@@ -364,6 +422,11 @@ export default function DatePicker({
                 <span className="flex items-center gap-1.5">
                     <span className="inline-block size-2.5 rounded-full bg-white" style={{ border: `1px solid ${OTHER_MONTH_TEXT}` }} /> Other month (tap to pick)
                 </span>
+                {holidayDates && Object.keys(holidayDates).length > 0 && (
+                    <span className="flex items-center gap-1.5">
+                        <span className="inline-block size-2.5 rounded-full" style={{ backgroundColor: HOLIDAY_BG, border: `1px solid ${HOLIDAY_TEXT}80` }} /> Holiday
+                    </span>
+                )}
                 {disabledSet.size > 0 && (
                     <span className="flex items-center gap-1.5">
                         <span className="inline-block size-2.5 rounded-full" style={{ backgroundColor: BOOKED_BG, border: `1px solid ${BOOKED_TEXT}40` }} /> Booked
@@ -372,6 +435,16 @@ export default function DatePicker({
                 {isRange && (
                     <span className="flex items-center gap-1.5">
                         <span className="inline-block size-2.5 rounded-full" style={{ backgroundColor: PREVIEW_END_BG }} /> Your dates
+                    </span>
+                )}
+                {markerLabel && (
+                    <span className="flex items-center gap-1.5">
+                        <span className="inline-block size-1.5 rounded-full bg-sky-600" /> {markerLabel}
+                    </span>
+                )}
+                {eventDate && (
+                    <span className="flex items-center gap-1.5">
+                        <span className="inline-block size-2.5 rounded-full border-2 border-red-400" /> Event
                     </span>
                 )}
             </div>

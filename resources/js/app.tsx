@@ -31,6 +31,9 @@ void createInertiaApp({
                 return null;
             case name.startsWith('owner/'):
                 return null;
+            // Pages every role has (My Profile, Notifications) bring the role's own layout.
+            case name.startsWith('shared/'):
+                return null;
             case name.startsWith('bookkeeper/'):
                 return null;
             default:

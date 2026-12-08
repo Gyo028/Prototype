@@ -12,6 +12,7 @@ use App\Models\ProjectStatus;
 use App\Models\Service;
 use App\Models\ServiceRequest;
 use App\Models\User;
+use App\Services\Holidays;
 use App\Services\PreliminaryLayouts;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -254,6 +255,16 @@ class ProjectSeeder extends Seeder
             : ['request_status' => ServiceRequest::STATUS_PENDING];
     }
 
+    /** The day itself, or the next one that is not a Sunday or a holiday. */
+    private function openDay(Carbon $day): Carbon
+    {
+        while ($day->isSunday() || Holidays::isHoliday($day)) {
+            $day->addDay();
+        }
+
+        return $day;
+    }
+
     /**
      * Creates the project and its event schedule. The event is 'confirmed' from
      * Booked onward (reservation fee verified), 'tentative' before that.
@@ -271,6 +282,8 @@ class ProjectSeeder extends Seeder
             'project_manager_id' => $this->projectManager->employee_id,
             'design_specialist_id' => $assigned === null ? null : $this->designSpecialist->employee_id,
             'design_assigned_at' => $assigned === null ? null : $this->today->copy()->addDays($assigned)->setTime(9, 0),
+            // The proposal deadline: 10 days after the assignment, moved off Sundays and holidays.
+            'design_deadline' => $assigned === null ? null : $this->openDay($this->today->copy()->addDays($assigned + 10))->toDateString(),
             'current_status_id' => ProjectStatus::idFor($status),
             'customer_proceed_decision' => $decision,
             'ocular_visit_required' => $ocular,

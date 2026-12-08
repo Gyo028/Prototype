@@ -1,126 +1,180 @@
-import { router } from '@inertiajs/react';
-import { useState } from 'react';
-import { PageHeader, Panel, Pill, cx, inputClass } from '@/components/dashboard/ui';
-import { formatDate, statusTone } from '@/components/project-manager/request-details';
-import { getSampleRequests, requestTitle } from '@/data/project-manager/project-requests';
-import type { ProjectRequest, RequestStatus } from '@/data/project-manager/project-requests';
+import { Inbox } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CodeLine, ListCard, ListEmpty, ListPager, ListTable, ListToolbar, QuickChips, pageSlice } from '@/components/customer/list-parts';
+import { formatDay } from '@/components/customer/project-types';
+import { PageHeader, Panel, Pill } from '@/components/dashboard/ui';
+import { NextLine, Title } from '@/components/project-manager/project-list';
+import { statusTone } from '@/components/project-manager/request-details';
+import type { RequestStatus } from '@/data/project-manager/project-requests';
 
 /*
- * Backlog #13 (list): all incoming service requests.
- * Revision (leader, Nov 19):
- *   - Only 4 columns: Number, Project Title, Date, Status.
- *   - Numbers follow a queue: first come, first served (oldest request at the top).
- *   - Clicking a request opens its own page (not a pop-up).
- * The review itself (approve / reject) is on that page: project-request-detail.tsx.
+ * The Project Manager's Service Requests table, built like the Projects table: quick
+ * chips on the left, search with the Filter button on its right, 10 rows per page, and
+ * cards on phones. Newest requests first.
+ *
+ * Columns: Code · Request (title, and what happened or what to do) · Customer ·
+ * Schedule · Status. A pending request needs the Project Manager's review, so it gets
+ * the gold "!" and shows how long it has waited; "Needs action" lists only those.
+ * Opening a request leads to its own page, where it is approved or rejected.
  */
 
 export const REQUESTS_URL = '/project-manager/service-requests';
 
-type Filter = 'All' | RequestStatus;
-const FILTERS: Filter[] = ['Pending', 'Approved', 'Rejected', 'All'];
+const PAGE_SIZE = 10;
 
-type Props = {
-    /** Sent by the controller. Leave it out to use the sample data. */
-    requests?: ProjectRequest[];
+export type RequestRow = {
+    id: number;
+    code: string;
+    title: string;
+    custom: boolean;
+    customer: string;
+    startDate: string;
+    endDate: string;
+    status: RequestStatus;
+    submittedAt: string | null;
+    decidedAt: string | null;
+    remarks: string | null;
+    /** The project made from an approved request. */
+    projectCode: string | null;
 };
 
-export default function ProjectRequestReview({ requests }: Props) {
-    const allRequests = requests ?? getSampleRequests();
+type Filter = 'all' | 'attention' | RequestStatus;
 
+const STATUSES: RequestStatus[] = ['Pending', 'Approved', 'Rejected'];
+
+const FILTERS: { value: Filter; label: string }[] = [{ value: 'all', label: 'All' }, ...STATUSES.map((s) => ({ value: s as Filter, label: s }))];
+
+const inFilter = (r: RequestRow, f: Filter) => f === 'all' || (f === 'attention' ? r.status === 'Pending' : r.status === f);
+
+/** "today", "yesterday", "5 days ago". */
+function ago(iso: string | null) {
+    if (!iso) return '';
+    const start = new Date(iso);
+    start.setHours(0, 0, 0, 0);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = Math.round((today.getTime() - start.getTime()) / 86_400_000);
+    return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
+/** "Nov 29" */
+const shortDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
+
+/** Under the title: what to do for a pending request, or what was decided. */
+function nextText(r: RequestRow): string {
+    if (r.status === 'Pending') return `Review the request · sent ${ago(r.submittedAt)}`;
+    if (r.status === 'Approved') return [`Approved ${shortDate(r.decidedAt)}`, r.projectCode].filter(Boolean).join(' · ');
+    const reason = r.remarks?.trim().split('\n')[0];
+    return [`Rejected ${shortDate(r.decidedAt)}`, reason].filter(Boolean).join(' · ');
+}
+
+export default function ProjectRequestReview({ requests }: { requests: RequestRow[] }) {
+    const [filter, setFilter] = useState<Filter>('all');
     const [query, setQuery] = useState('');
-    const [filter, setFilter] = useState<Filter>('Pending');
+    const [page, setPage] = useState(1);
 
-    const count = (f: Filter) => (f === 'All' ? allRequests.length : allRequests.filter((r) => r.status === f).length);
+    const changeFilter = (f: Filter) => {
+        setFilter(f);
+        setPage(1);
+    };
+    const changeQuery = (q: string) => {
+        setQuery(q);
+        setPage(1);
+    };
 
     const q = query.trim().toLowerCase();
-    const visibleRequests = allRequests
-        .filter((r) => filter === 'All' || r.status === filter)
-        .filter((r) => !q || r.code.toLowerCase().includes(q) || requestTitle(r).toLowerCase().includes(q))
-        // Queue: first come, first served. The oldest request is at the top.
-        .sort((a, b) => a.submittedAt.localeCompare(b.submittedAt));
-
-    const openRequest = (r: ProjectRequest) => router.visit(`${REQUESTS_URL}/${r.id}`);
+    const shown = useMemo(
+        () => requests.filter((r) => inFilter(r, filter) && (!q || [r.code, r.title, r.customer].some((v) => v.toLowerCase().includes(q)))),
+        [requests, filter, q],
+    );
+    const count = (f: Filter) => requests.filter((r) => inFilter(r, f)).length;
+    const { current, visible } = pageSlice(shown, page, PAGE_SIZE);
 
     return (
-        <>
-            <PageHeader
-                title="Service Requests"
-                description="Requests are listed first come, first served. Open a request to review it."
-            />
-            
-            {/* Toolbar: status tabs on the left, search on the right */}
-            <div className="mb-4 flex flex-wrap items-center gap-3">
-                <div className="flex flex-wrap gap-1 rounded-xl bg-white p-1 shadow-sm" role="tablist" aria-label="Filter by status">
-                    {FILTERS.map((f) => (
-                        <button
-                            key={f}
-                            type="button"
-                            role="tab"
-                            aria-selected={filter === f}
-                            onClick={() => setFilter(f)}
-                            className={cx(
-                                'rounded-lg px-4 py-1.5 text-sm font-semibold transition',
-                                filter === f ? 'bg-gold text-white' : 'text-ink-soft hover:bg-gold/10',
-                            )}
-                        >
-                            {f} <span className="ml-1 text-xs opacity-80">{count(f)}</span>
-                        </button>
-                    ))}
-                </div>
+        <div className="mx-auto w-full max-w-[1150px]">
+            <PageHeader title="Service Requests" description="Requests from customers, newest first. Open a request to review it." />
 
-                <div className="ml-auto w-full max-w-sm">
-                    <input
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        placeholder="Search by number or project title..."
-                        aria-label="Search requests"
-                        className={inputClass}
-                    />
-                </div>
-            </div>
+            <Panel className="overflow-hidden p-0!">
+                <ListToolbar
+                    filters={FILTERS}
+                    value={filter === 'attention' ? 'all' : filter}
+                    onChange={changeFilter}
+                    count={count}
+                    label="Filter requests by status"
+                    query={query}
+                    onQuery={changeQuery}
+                    allLabel="All statuses"
+                    placeholder="Search code, title or customer"
+                    leading={
+                        <QuickChips
+                            total={requests.length}
+                            attention={count('attention')}
+                            value={filter === 'attention' ? 'attention' : filter === 'all' ? 'all' : null}
+                            onChange={changeFilter}
+                        />
+                    }
+                />
 
-            {/* Requests table: click a row to open that request's page */}
-            <Panel className="overflow-x-auto p-0">
-                <table className="w-full min-w-[520px] text-left text-sm">
-                    <thead className="bg-neutral-200/70 text-xs text-ink-soft uppercase">
-                        <tr>
-                            <th className="px-4 py-3 font-medium">Number</th>
-                            <th className="px-2 py-3 font-medium">Project Title</th>
-                            <th className="px-2 py-3 font-medium">Date</th>
-                            <th className="px-2 py-3 pr-4 font-medium">Status</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-black/10">
-                        {visibleRequests.length === 0 ? (
-                            <tr>
-                                <td colSpan={4} className="px-4 py-10 text-center text-ink-soft">
-                                    {q ? 'No requests match your search.' : `No ${filter === 'All' ? '' : filter.toLowerCase() + ' '}requests.`}
-                                </td>
-                            </tr>
-                        ) : (
-                            visibleRequests.map((r) => (
-                                <tr
-                                    key={r.id}
-                                    tabIndex={0}
-                                    aria-label={`Open ${r.code}`}
-                                    onClick={() => openRequest(r)}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') openRequest(r);
-                                    }}
-                                    className="cursor-pointer transition hover:bg-gold/10 focus-visible:bg-gold/10 focus-visible:outline-none"
-                                >
-                                    <td className="px-4 py-3 font-semibold whitespace-nowrap text-ink">{r.code}</td>
-                                    <td className="px-2 py-3 text-ink">{requestTitle(r)}</td>
-                                    <td className="px-2 py-3 whitespace-nowrap text-ink">{formatDate(r.submittedAt.slice(0, 10))}</td>
-                                                                        <td className="px-2 py-3 pr-4">
-                                        <Pill tone={statusTone[r.status]}>{r.status}</Pill>
-                                    </td>
-                                </tr>
-                            ))
+                {shown.length === 0 ? (
+                    <ListEmpty icon={<Inbox className="size-8" />}>
+                        {requests.length === 0
+                            ? 'No service requests yet.'
+                            : filter === 'attention'
+                              ? 'No requests are waiting for your review.'
+                              : 'No requests match this filter or search.'}
+                    </ListEmpty>
+                ) : (
+                    <ListTable
+                        rows={visible}
+                        rowKey={(r) => r.id}
+                        href={(r) => `${REQUESTS_URL}/${r.id}`}
+                        marked={(r) => r.status === 'Pending'}
+                        columns={[
+                            { header: 'Code', cell: (r) => r.code, className: 'whitespace-nowrap font-semibold text-ink-soft' },
+                            {
+                                header: 'Request',
+                                cell: (r) => (
+                                    <>
+                                        <Title title={r.title} custom={r.custom} />
+                                        <NextLine text={nextText(r)} attention={r.status === 'Pending'} />
+                                    </>
+                                ),
+                            },
+                            { header: 'Customer', cell: (r) => r.customer, className: 'text-ink' },
+                            { header: 'Scheduled Date', cell: (r) => formatDay(r), className: 'whitespace-nowrap text-ink' },
+                            {
+                                header: 'Status',
+                                cell: (r) => (
+                                    <Pill tone={statusTone[r.status]} className="whitespace-nowrap">
+                                        {r.status}
+                                    </Pill>
+                                ),
+                            },
+                        ]}
+                        card={(r) => (
+                            <ListCard
+                                top={<CodeLine code={r.code} attention={r.status === 'Pending'} />}
+                                tag={
+                                    <Pill tone={statusTone[r.status]} className="whitespace-nowrap">
+                                        {r.status}
+                                    </Pill>
+                                }
+                                title={r.title}
+                                bottom={
+                                    <>
+                                        <NextLine text={nextText(r)} attention={r.status === 'Pending'} />
+                                        <span className="mt-0.5 block text-xs">
+                                            {r.customer} · {formatDay(r)}
+                                        </span>
+                                    </>
+                                }
+                            />
                         )}
-                    </tbody>
-                </table>
+                    />
+                )}
+
+                <ListPager page={current} pageSize={PAGE_SIZE} total={shown.length} onPage={setPage} />
             </Panel>
-        </>
+        </div>
     );
 }

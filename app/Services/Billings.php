@@ -17,10 +17,11 @@ use Illuminate\Support\Facades\Storage;
  * Billing & Payments: every bill of a customer, how to pay
  * it, and billing disputes.
  *
- * Bills: the reservation fee, the down payment and the remaining balance (the
- * final billing, from the verified contract), and additional charges.
+ * Bills: the reservation fee, the final bill (from the verified contract: the
+ * contract price minus the reservation fee, paid any time until the project is
+ * completed), and additional charges.
  *
- * Paying: by GCash with the reference number and receipt, in full; one
+ * Paying: by QR Ph with the reference number and receipt, in full; one
  * payment waits for verification at a time (ReservationFees::submit).
  *
  * Disputes:
@@ -44,9 +45,7 @@ class Billings
 
     public const KIND_RESERVATION_FEE = 'reservation_fee';
 
-    public const KIND_DOWN_PAYMENT = 'down_payment';
-
-    public const KIND_BALANCE = 'balance';
+    public const KIND_FINAL = 'final_bill';
 
     public const KIND_ADDITIONAL_CHARGE = 'additional_charge';
 
@@ -61,37 +60,24 @@ class Billings
 
     public const STATE_OVERDUE = 'overdue';
 
-    public function __construct(private ReservationFees $fees, private Contracts $contracts) {}
+    public function __construct(private ReservationFees $fees) {}
 
-    /** reservation_fee | down_payment | balance | additional_charge */
+    /** reservation_fee | final_bill | additional_charge */
     public function kind(Billing $billing): string
     {
-        if ($billing->billing_type === Billing::TYPE_RESERVATION_FEE) {
-            return self::KIND_RESERVATION_FEE;
-        }
-
-        if ($billing->billing_type === Billing::TYPE_ADDITIONAL_CHARGE) {
-            return self::KIND_ADDITIONAL_CHARGE;
-        }
-
-        // The final billing has two bills: the first is the down payment.
-        $first = $billing->relationLoaded('project') && $billing->project->relationLoaded('billings')
-            ? $billing->project->billings->where('billing_type', Billing::TYPE_FINAL_BILLING)->min('billing_id')
-            : Billing::query()
-                ->where('project_id', $billing->project_id)
-                ->where('billing_type', Billing::TYPE_FINAL_BILLING)
-                ->min('billing_id');
-
-        return (int) $first === (int) $billing->billing_id ? self::KIND_DOWN_PAYMENT : self::KIND_BALANCE;
+        return match ($billing->billing_type) {
+            Billing::TYPE_RESERVATION_FEE => self::KIND_RESERVATION_FEE,
+            Billing::TYPE_ADDITIONAL_CHARGE => self::KIND_ADDITIONAL_CHARGE,
+            default => self::KIND_FINAL,
+        };
     }
 
-    /** The bill's name, e.g. "Down payment". */
+    /** The bill's name, e.g. "Final bill". */
     public function title(Billing $billing, ?string $kind = null): string
     {
         return match ($kind ?? $this->kind($billing)) {
             self::KIND_RESERVATION_FEE => 'Reservation fee',
-            self::KIND_DOWN_PAYMENT => 'Down payment',
-            self::KIND_BALANCE => 'Remaining balance',
+            self::KIND_FINAL => 'Final bill',
             default => $billing->description ?: 'Additional charge',
         };
     }
@@ -229,16 +215,12 @@ class Billings
                 'due_date' => $newDueDate->toDateString(),
                 'status' => $amount <= 0 ? Billing::STATUS_PAID : Billing::STATUS_ISSUED,
             ]);
-
-            if ($amount <= 0 && $this->kind($billing) === self::KIND_DOWN_PAYMENT) {
-                $this->contracts->startFabricationIfReady($billing->project);
-            }
         });
     }
 
     /**
      * The bill as a small card for the project page (reservation fee on the
-     * Ocular Visit / Design step, down payment and balance on the Contract step).
+     * Ocular Visit / Proposal step, the final bill on the Contract step).
      *
      * @return array<string, mixed>
      */
@@ -260,6 +242,90 @@ class Billings
             'lastPaymentRejected' => $billing->payments->sortByDesc('payment_id')->first()?->status === Payment::STATUS_REJECTED,
             'canPay' => $this->payBlockedReason($billing) === null,
             'url' => "/customer/billing/{$billing->billing_id}",
+        ];
+    }
+
+    /** Whose Billing & Payments table a summary is for. */
+    public const FOR_CUSTOMER = 'customer';
+
+    public const FOR_PROJECT_MANAGER = 'project_manager';
+
+    /**
+     * A project's row on the Billing & Payments tables, the same for the customer and
+     * the Project Manager:
+     *
+     *  - total: the contract price plus additional charges once the contract is verified, else null
+     *  - paid, and remaining: the total minus what is paid; before the contract, the unpaid
+     *    bills issued so far
+     *  - nextBill: the open bill to deal with next. The bills waiting on the person viewing
+     *    come first (the customer: bills to pay; the Project Manager: payments to verify and
+     *    disputes), then the earliest due.
+     *  - status: unpaid | overdue | under_review | disputed | cancelled | nothing_due | fully_paid
+     *  - attention: the next bill waits on the person viewing
+     *
+     * Reads only the project's loaded billings (with payments), contracts and status.
+     *
+     * @return array<string, mixed>
+     */
+    public function summary(Project $project, string $for): array
+    {
+        $bills = $project->billings->sortBy('billing_id')->values()->each->setRelation('project', $project);
+        $states = $bills->mapWithKeys(fn (Billing $b) => [$b->billing_id => $this->state($b)]);
+
+        $paid = $bills->filter(fn (Billing $b) => $states[$b->billing_id] === self::STATE_PAID)->sum(fn (Billing $b) => (float) $b->amount);
+        $unpaidBilled = $bills
+            ->reject(fn (Billing $b) => in_array($states[$b->billing_id], [self::STATE_PAID, self::STATE_OVERDUE], true))
+            ->sum(fn (Billing $b) => (float) $b->amount);
+        $extras = $bills->where('billing_type', Billing::TYPE_ADDITIONAL_CHARGE)->sum(fn (Billing $b) => (float) $b->amount);
+        $verified = $project->contracts->firstWhere('status', Contract::STATUS_VERIFIED);
+        $total = $verified ? round((float) $verified->contract_data['quotation']['total'] + $extras, 2) : null;
+        $remaining = $total !== null ? max(0, round($total - $paid, 2)) : round($unpaidBilled, 2);
+
+        $waitsOn = fn (string $state) => $for === self::FOR_CUSTOMER
+            ? $state === self::STATE_UNPAID
+            : in_array($state, [self::STATE_UNDER_REVIEW, self::STATE_DISPUTED], true);
+
+        $next = $bills
+            ->filter(fn (Billing $b) => in_array($states[$b->billing_id], [self::STATE_UNPAID, self::STATE_UNDER_REVIEW, self::STATE_DISPUTED], true))
+            ->sortBy([
+                fn (Billing $a, Billing $b) => $waitsOn($states[$b->billing_id]) <=> $waitsOn($states[$a->billing_id]),
+                fn (Billing $a, Billing $b) => $a->due_date->toDateString() <=> $b->due_date->toDateString(),
+            ])
+            ->first();
+
+        $nextState = $next ? $states[$next->billing_id] : null;
+        $pastDue = $nextState === self::STATE_UNPAID && $this->fees->isPastDue($next);
+        $cancelled = $project->status?->status_name === ProjectStatus::CANCELLED;
+
+        $status = match (true) {
+            $nextState === self::STATE_UNDER_REVIEW => 'under_review',
+            $nextState === self::STATE_DISPUTED => 'disputed',
+            $nextState === self::STATE_UNPAID => $pastDue ? 'overdue' : 'unpaid',
+            $cancelled => 'cancelled',
+            $total !== null && $remaining <= 0 => 'fully_paid',
+            default => 'nothing_due',
+        };
+
+        // The customer's turn only when the bill can be paid now.
+        $attention = $next !== null && $waitsOn($nextState)
+            && ($for !== self::FOR_CUSTOMER || $this->payBlockedReason($next) === null);
+
+        return [
+            'total' => $total,
+            'paid' => round($paid, 2),
+            'remaining' => $remaining,
+            'fullyPaid' => $status === 'fully_paid',
+            'status' => $status,
+            'attention' => $attention,
+            'nextBill' => $next ? [
+                'id' => $next->billing_id,
+                'kind' => $this->kind($next),
+                'title' => $this->title($next),
+                'amount' => (float) $next->amount,
+                'dueDate' => $next->due_date->toDateString(),
+                'state' => $nextState,
+                'pastDue' => $pastDue,
+            ] : null,
         ];
     }
 

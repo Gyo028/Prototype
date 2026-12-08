@@ -37,7 +37,7 @@ export default function LayoutView() {
                     <h1 className="text-lg font-bold text-ink">{data?.themeName ?? 'Layout preview'}</h1>
                 </div>
                 <p className="text-xs text-ink-soft">
-                    Initial estimate only. Close this tab to go back. <span className="sm:hidden">Turn your phone sideways for more room.</span>
+                    <span className="font-bold text-ink">Preview only, not the final layout.</span> Close this tab to go back. <span className="sm:hidden">Turn your phone sideways for more room.</span>
                 </p>
             </div>
 

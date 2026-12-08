@@ -11,6 +11,8 @@ use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
 use App\Models\User;
 use Database\Seeders\ServiceAssetSeeder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
@@ -71,7 +73,7 @@ function pmProps(Assert $page): array
 
 /* ---------- list and page ---------- */
 
-test('the list shows every request, first come, first served', function () {
+test('the list shows every request, newest first', function () {
     $first = pmRequest($this->customer);
     $this->travel(1)->hours();
     $second = pmRequest($this->customer, [
@@ -91,18 +93,18 @@ test('the list shows every request, first come, first served', function () {
         ->assertInertia(function (Assert $page) use ($first, $second) {
             $requests = pmProps($page)['requests'];
 
+            // Newest first, one light row per request; the full details are on the request page.
             expect($requests)->toHaveCount(2)
-                ->and($requests[0]['id'])->toBe($first->service_request_id)
-                ->and($requests[0]['title'])->toBe('Wedding')
-                ->and($requests[0]['status'])->toBe('Pending')
-                ->and($requests[0]['budget'])->toBe('₱250,000 – ₱500,000')
-                ->and($requests[1]['id'])->toBe($second->service_request_id)
-                ->and($requests[1]['title'])->toBe('Christmas mall display')   // custom: its own title
-                ->and($requests[1]['budget'])->toBe('Above ₱500,000');
+                ->and(collect($requests)->pluck('id')->all())->toBe([$second->service_request_id, $first->service_request_id])
+                ->and(collect($requests)->firstWhere('id', $first->service_request_id)['title'])->toBe("Andrea's Wedding")
+                ->and(collect($requests)->firstWhere('id', $first->service_request_id)['status'])->toBe('Pending')
+                ->and(collect($requests)->firstWhere('id', $second->service_request_id)['title'])->toBe('Christmas mall display')
+                ->and(collect($requests)->firstWhere('id', $second->service_request_id)['custom'])->toBeTrue()
+                ->and($requests[0])->not->toHaveKey('budget');
         });
 });
 
-test('a request opens on its own page', function () {
+test('a request opens on its own page, laid out like the customer\'s', function () {
     $request = pmRequest($this->customer);
 
     $this->actingAs($this->pm)
@@ -111,10 +113,88 @@ test('a request opens on its own page', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->component('project-manager/service-request-show')
             ->where('request.code', $request->fresh()->request_code)
-            ->where('request.customer.name', 'Andrea Santos')
-            ->where('request.customer.email', 'andrea@example.com')
+            ->where('request.requestType', ServiceRequest::TYPE_STANDARD)
             ->where('request.startTime', '14:00')
-            ->where('request.decision', null));
+            ->where('request.venue', 'Grand Palace Events Hall, Quezon City')
+            // JSON turns 50000.0 into 50000, so compare the amounts as numbers.
+            ->where('request.reservationFee', fn ($fee) => (float) $fee === $request->fresh()->reservationFee())
+            ->where('customer.name', 'Andrea Santos')
+            ->where('customer.email', 'andrea@example.com')
+            ->where('customer.phone', '09171234567')
+            ->where('decision', null)
+            ->where('project', null)
+            ->has('layout'));
+});
+
+test('the request page loads with a fixed number of queries', function () {
+    $request = pmRequest($this->customer);
+    $other = pmRequest($this->customer, ['project_description' => 'Another one.']);
+    $this->actingAs($this->pm);
+
+    // Warm-up: the first page load also runs one-time lookups that are cached afterwards.
+    $this->get(route('project-manager.service-requests.show', $request))->assertOk();
+
+    $count = function (ServiceRequest $r) {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->get(route('project-manager.service-requests.show', $r))->assertOk();
+        $queries = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $queries;
+    };
+
+    expect($count($other))->toBe($count($request));
+});
+
+test('an approved request shows who approved it and links to the project', function () {
+    $request = pmRequest($this->customer);
+    $this->actingAs($this->pm)->patch(route('project-manager.service-requests.approve', $request))->assertSessionHasNoErrors();
+    $project = Project::query()->where('service_request_id', $request->service_request_id)->firstOrFail();
+
+    $this->actingAs($this->pm)
+        ->get(route('project-manager.service-requests.show', $request))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('decision.status', ServiceRequest::STATUS_APPROVED)
+            ->where('decision.decidedBy', 'Paolo Reyes')
+            ->where('decision.remarks', null)
+            ->where('project.id', $project->project_id)
+            ->where('project.code', $project->project_code));
+});
+
+test('a rejected request shows the remarks and has no project', function () {
+    $request = pmRequest($this->customer);
+    $this->actingAs($this->pm)
+        ->patch(route('project-manager.service-requests.reject', $request), ['remarks' => 'The venue is outside our service area.'])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($this->pm)
+        ->get(route('project-manager.service-requests.show', $request))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('decision.status', ServiceRequest::STATUS_REJECTED)
+            ->where('decision.remarks', 'The venue is outside our service area.')
+            ->where('project', null));
+});
+
+test('a custom request opens with its dates and no layout', function () {
+    $request = pmRequest($this->customer, [
+        'request_type' => ServiceRequest::TYPE_CUSTOM,
+        'event_type_id' => null,
+        'project_title' => 'Christmas mall display',
+        'end_date' => now()->addMonths(2)->addDays(10)->toDateString(),
+        'event_start_time' => null,
+        'event_end_time' => null,
+        'guest_count' => null,
+    ]);
+
+    $this->actingAs($this->pm)
+        ->get(route('project-manager.service-requests.show', $request))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('request.requestType', ServiceRequest::TYPE_CUSTOM)
+            ->where('request.title', 'Christmas mall display')
+            ->where('request.startTime', null)
+            ->where('layout', null));
 });
 
 test('other roles cannot open the Project Manager service requests', function () {
@@ -199,4 +279,86 @@ test('a decided request cannot be decided again', function () {
 
     expect($request->fresh()->request_status)->toBe(ServiceRequest::STATUS_APPROVED)
         ->and(Project::query()->where('service_request_id', $request->service_request_id)->count())->toBe(1);
+});
+
+/* ---------- fix list (Nov 27): #13 decision email, adviser revision G1 calendar ---------- */
+
+test('the customer is emailed the decision', function () {
+    Mail::fake();
+
+    $approved = pmRequest($this->customer);
+    $this->actingAs($this->pm)->patch(route('project-manager.service-requests.approve', $approved), ['remarks' => ''])->assertSessionHasNoErrors();
+    $project = Project::query()->where('service_request_id', $approved->service_request_id)->firstOrFail();
+    Mail::assertSent(App\Mail\RequestDecisionMail::class, fn (App\Mail\RequestDecisionMail $m) => $m->hasTo('andrea@example.com')
+        && $m->approved
+        && $m->rows[0] === ['Project', $project->project_code]
+        && $m->buttonUrl === route('customer.projects.show', $project));
+
+    $rejected = pmRequest($this->customer);
+    $this->actingAs($this->pm)->patch(route('project-manager.service-requests.reject', $rejected), ['remarks' => 'Fully booked.'])->assertSessionHasNoErrors();
+    Mail::assertSent(App\Mail\RequestDecisionMail::class, fn (App\Mail\RequestDecisionMail $m) => ! $m->approved
+        && $m->remarks === 'Fully booked.'
+        && $m->buttonUrl === route('customer.new-request'));
+});
+
+test('the decision email reads well: first name, headings and our team', function () {
+    $approved = new App\Mail\RequestDecisionMail(
+        approved: true, firstName: 'Bea', requestCode: 'REQ-S-26-0023',
+        rows: [['Project', 'PRJ-S-26-0019'], ['Request', 'REQ-S-26-0023']],
+        buttonText: 'Book my consultation', buttonUrl: 'http://localhost/customer/projects/19',
+    );
+    $approved->assertHasSubject('Your request has been approved · REQ-S-26-0023');
+    $approved->assertSeeInHtml('Your request has been approved');
+    $approved->assertSeeInHtml('Hi Bea,');
+    $approved->assertSeeInHtml('our team reviewed your request and approved it');
+    $approved->assertSeeInHtml('PRJ-S-26-0019');
+    $approved->assertSeeInHtml('Book my consultation');
+
+    $rejected = new App\Mail\RequestDecisionMail(
+        approved: false, firstName: 'Bea', requestCode: 'REQ-S-26-0024',
+        rows: [['Request', 'REQ-S-26-0024']],
+        buttonText: 'Send a new request', buttonUrl: 'http://localhost/customer/new-request', remarks: 'Fully booked.',
+    );
+    $rejected->assertSeeInHtml('Remarks from our team');
+    $rejected->assertSeeInHtml('Fully booked.');
+    $rejected->assertDontSeeInHtml('Book my consultation');
+});
+
+test('the calendar shows the milestones of approved projects and hides cancelled ones', function () {
+    $request = pmRequest($this->customer);
+    $this->actingAs($this->pm)->patch(route('project-manager.service-requests.approve', $request), ['remarks' => '']);
+    $project = Project::query()->where('service_request_id', $request->service_request_id)->first();
+    $month = $request->start_date->format('Y-m');
+
+    $milestones = null;
+    $this->actingAs($this->pm)->get(route('project-manager.calendar').'?month='.$month)->assertOk()
+        ->assertInertia(function (Assert $page) use (&$milestones) {
+            $all = $page->toArray();
+            $milestones = ($all['props'] ?? $all)['milestones'];
+        });
+    expect($milestones)->toHaveCount(1)
+        ->and($milestones[0]['type'])->toBe('event')
+        ->and($milestones[0]['code'])->toBe($project->project_code)
+        ->and($milestones[0]['startDate'])->toBe($request->start_date->toDateString());
+
+    $project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::CANCELLED)]);
+    $this->actingAs($this->pm)->get(route('project-manager.calendar').'?month='.$month)
+        ->assertInertia(fn (Assert $page) => $page->has('milestones', 0));
+});
+
+/* ---------- Dashboard and Billing & Payments ---------- */
+
+test('the dashboard shows its header only for now', function () {
+    $this->actingAs($this->pm)->get(route('project-manager.dashboard'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('project-manager/dashboard')->missing('projects')->missing('requests'));
+});
+
+test('the billing and payments page lists only projects that have bills', function () {
+    $approved = pmRequest($this->customer);
+    $this->actingAs($this->pm)->patch(route('project-manager.service-requests.approve', $approved), ['remarks' => '']);
+
+    // Approved, but no reservation fee yet (that comes after the consultation).
+    $this->actingAs($this->pm)->get(route('project-manager.billing-payments'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('project-manager/billing-payments')
+            ->has('projects', 0));
 });

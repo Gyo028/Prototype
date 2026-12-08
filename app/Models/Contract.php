@@ -8,12 +8,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * One version of a project's contract.
  *
- *
  * @property int $contract_id
  * @property int $project_id
  * @property int|null $design_proposal_id
  * @property int $version_number
- * @property string $status issued | signed | verified | rejected
+ * @property string $status issued | signed | verified | rejected | replaced
  * @property \Carbon\CarbonInterface $issued_at
  * @property string $contract_file_path the generated, unsigned PDF
  * @property array<string, mixed> $contract_data the values the PDF was made from
@@ -27,7 +26,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property \Carbon\CarbonInterface|null $reviewed_at
  * @property \Carbon\CarbonInterface|null $verified_at
  * @property string|null $rejection_reason
- * @property list<string>|null $checklist
+ * @property string|null $replaced_reason why an unsigned version was replaced by a corrected one
+ * @property string|null $correction_note what the customer reported as wrong before signing
+ * @property \Carbon\CarbonInterface|null $correction_requested_at
  */
 class Contract extends Model
 {
@@ -38,6 +39,9 @@ class Contract extends Model
     public const STATUS_VERIFIED = 'verified';
 
     public const STATUS_REJECTED = 'rejected';
+
+    /** An unsigned version superseded by a corrected one. */
+    public const STATUS_REPLACED = 'replaced';
 
     public const METHOD_ELECTRONIC = 'electronic';
 
@@ -63,7 +67,9 @@ class Contract extends Model
         'reviewed_at',
         'verified_at',
         'rejection_reason',
-        'checklist',
+        'replaced_reason',
+        'correction_note',
+        'correction_requested_at',
     ];
 
     protected function casts(): array
@@ -76,24 +82,24 @@ class Contract extends Model
             'signed_at' => 'datetime',
             'reviewed_at' => 'datetime',
             'verified_at' => 'datetime',
-            'checklist' => 'array',
+            'correction_requested_at' => 'datetime',
         ];
     }
 
-    /** e.g. "CON-26-0006": the project's code with CON, shared by all its versions. */
+    /** e.g. "CON-S-26-0006": the project's code with CON, shared by all its versions. */
     public function code(): string
     {
         return self::codeFor($this->project);
     }
 
-    /** "PRJ-26-0006" → "CON-26-0006". */
+    /** "PRJ-S-26-0006" → "CON-S-26-0006". */
     public static function codeFor(Project $project): string
     {
         return 'CON-'.substr((string) $project->project_code, strlen(Project::CODE_PREFIX.'-'));
     }
 
     /**
-     * The file name the customer downloads, e.g. "CON-26-0006_v1_Contract.pdf".
+     * The file name the customer downloads, e.g. "CON-S-26-0006_v1_Contract.pdf".
      * $file: 'contract' (unsigned), 'signed' (the customer's copy) or 'executed' (fully signed).
      */
     public function downloadName(string $file = 'contract'): string

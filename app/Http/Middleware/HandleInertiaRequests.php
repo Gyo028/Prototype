@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Enums\Role;
+use App\Http\Controllers\Owner\DesignProposalController as OwnerDesignProposalController;
 use App\Models\Customer;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -42,11 +43,15 @@ class HandleInertiaRequests extends Middleware
             'name' => config('app.name'),
             'auth' => [
                 'user' => $request->user(),
+                // Picks the layout on pages every role has (My Profile, Notifications).
+                'role' => $request->user()?->role?->value,
             ],
             // Customers only: false until My Profile has a contact number (the dot on "My Profile").
             'customerProfileComplete' => fn () => $request->user()?->role === Role::Customer
                 ? (bool) Customer::query()->where('user_id', $request->user()->id)->first()?->isComplete()
                 : null,
+            // Owner only: design proposals waiting for their review (the count beside Projects).
+            'ownerWaiting' => fn () => $request->user()?->role === Role::Owner ? OwnerDesignProposalController::waitingCount() : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

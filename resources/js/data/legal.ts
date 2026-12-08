@@ -8,7 +8,7 @@
 // ---------------------------------------------------------------------------
 // FILL THESE IN: they appear in the documents and on the page headers.
 // ---------------------------------------------------------------------------
-export const EFFECTIVE_DATE = `November 28, 2026`;
+export const EFFECTIVE_DATE = `November 14, 2026`;
 
 export const COMPANY = {
     name: `GR3AT A's Event Styling Services`,
@@ -16,8 +16,8 @@ export const COMPANY = {
     address: `Altezza, Deparo, Caloocan City, Philippines`,
     email: `gr3ataseventsstyling@gmail.com`,
     phone: `09175352156`,
-    /** Name and email of the Data Protection Officer / privacy contact. Shown in the Privacy Policy once filled in. */
-    privacyContact: ``,
+    /** The "Data Protection Officer / Privacy Contact" line (Privacy Policy contact block). */
+    privacyContact: `gr3ataseventsstyling@gmail.com`,
 };
 
 // ---------------------------------------------------------------------------
@@ -55,221 +55,288 @@ export const termsAndConditions: LegalDocument = {
     title: `Terms and Conditions`,
     shortTitle: `Terms & Conditions`,
     intro: [
-        `These Terms and Conditions (“Terms”) govern access to and use of E-VenturePro, including its public-facing website, customer account, project-management functions, 2D Design Layout Tool, appointment scheduling, project documents, payment-record features, notifications, and related services (collectively, the “Platform”).`,
-        `The Platform is operated for GR3AT A's Event Styling Services (“GR3AT A's,” “we,” “us,” or “our”). “You” or “User” means any person who visits, registers for, or uses the Platform, including customers and authorized personnel.`,
-        `By accessing or using the Platform, creating an account, or selecting an acceptance control where presented, you acknowledge that you have read and agree to these Terms. If you do not agree, do not create an account or use features that require acceptance.`,
-        `These Terms do not replace a separate project contract, approved quotation, or other written agreement; where a signed project contract specifically governs a project matter, that contract controls to the extent of a direct conflict.`,
+        `Welcome to E-VenturePro, the official web-based project management system of GR3AT A's Event Styling Services. By accessing or using this platform, you agree to comply with the following Terms and Conditions. Please read these terms carefully before creating an account or using any of the system's features.`,
     ],
     sections: [
         {
-            title: `Eligibility and Account Registration`,
-            blocks: [
-                { type: 'p', text: `You must provide accurate, current, and complete information when registering and keep your account details updated.` },
-                { type: 'p', text: `Customer accounts must be registered and used by the individual to whom they belong. Do not impersonate another person or register using another person's email without authority.` },
-                { type: 'p', text: `Email verification may be required before an account becomes active. Google sign-in may be offered; use of Google authentication is also subject to Google's terms and privacy practices.` },
-                { type: 'p', text: `You are responsible for maintaining the confidentiality of your password and for activity carried out through your account. Notify us promptly at ${COMPANY.email} if you suspect unauthorized access.` },
-                { type: 'p', text: `Do not share credentials or allow another person to use your account. We may suspend access where we reasonably believe an account is compromised or being misused.` },
-            ],
-        },
-        {
-            title: `User Roles and Authorized Access`,
+            title: `Acceptance of Terms`,
             blocks: [
                 {
                     type: 'p',
-                    text: `The Platform uses role-based permissions. Depending on the account assigned, authorized users may include the Owner, Project Manager, Design Specialist, Bookkeeper, Technical Administrator, and Customer. Each user may access only the functions and records permitted for their assigned role. Internal users must access customer, project, design, and financial information only for legitimate business duties and must keep such information confidential.`,
+                    text: `By registering an account, logging into, or using E-VenturePro, you acknowledge that you have read, understood, and agreed to these Terms and Conditions.`,
+                },
+                {
+                    type: 'p',
+                    text: `If you do not agree with any part of these terms, you should refrain from using the platform.`,
+                },
+                {
+                    type: 'p',
+                    text: `GR3AT A's Event Styling Services reserves the right to update or modify these terms when necessary. Users will be informed of significant changes through the platform or other appropriate communication channels.`,
                 },
             ],
         },
         {
-            title: `Platform Features and Project Workflow`,
+            title: `Account Registration and Security`,
             blocks: [
                 {
-                    type: 'p',
-                    text: `The Platform may allow customers to view services, packages, pricing, sample works and FAQs; submit service requests and project specifications; create preliminary 2D layouts; request appointments; review design proposals; request revisions; approve proposals; view project updates; submit payment records and receipts; and submit ratings or reviews. Internal users may manage requests, projects, schedules, design proposals, contracts, work orders, payment records, expenses, and reports.`,
-                },
-                {
-                    type: 'p',
-                    text: `Features may be updated, changed, limited, or temporarily unavailable for maintenance, security, operational, or technical reasons. We will use reasonable efforts to keep the Platform accessible but do not guarantee uninterrupted or error-free availability.`,
-                },
-            ],
-        },
-        {
-            title: `Service Requests, Appointments and Project Confirmation`,
-            blocks: [
-                { type: 'p', text: `A submitted service request or appointment request is an inquiry and does not, by itself, create a confirmed booking or guarantee that a date, venue, service, personnel, or materials are available.` },
-                { type: 'p', text: `A request becomes accepted only when GR3AT A's communicates acceptance through the Platform or another authorized written channel and any required project documentation or deposit conditions have been satisfied.` },
-                { type: 'p', text: `You must provide accurate event details, event type, theme, budget, event date, venue, dimensions (where known), contact details, and other specifications reasonably needed to assess the request.` },
-                { type: 'p', text: `You are responsible for reviewing appointment details and promptly notifying us of errors or changes. Appointment availability may change until confirmed.` },
-                { type: 'p', text: `Site inspections, venue access, permits, venue rules, supplier availability, and other project dependencies may affect feasibility, schedule, and final pricing.` },
-            ],
-        },
-        {
-            title: `2D Design Layout Tool and Quotations`,
-            blocks: [
-                { type: 'p', text: `The 2D Design Layout Tool allows customers to select items from a pre-priced asset library, arrange items within available layout templates, and add descriptions of custom or placeholder items where supported.` },
-                { type: 'p', text: `Any automatically generated amount or quotation from the 2D Design Layout Tool is an initial material-cost estimate for reference only. It is not a final project quotation, binding offer, or guarantee of the total project cost.` },
-                { type: 'p', text: `The final quotation is subject to review, adjustment, and approval by the Project Manager, taking into account project scope, labor, fabrication, installation, venue conditions, logistics, materials, taxes (if applicable), and other project-specific factors.` },
-                { type: 'p', text: `A design layout is a planning aid and may not reflect every physical, structural, venue, safety, or installation condition. Final implementation is subject to approved project documents and practical site assessment.` },
-                { type: 'p', text: `You must review the final quotation, design proposal, scope, schedule, inclusions, exclusions, and payment terms before approving or signing.` },
-            ],
-        },
-        {
-            title: `Contracts, Approvals and Revisions`,
-            blocks: [
-                {
-                    type: 'p',
-                    text: `Project contracts and other official project documents may be generated through the Platform for review and download. Where the Platform permits electronic signing or uploading of a physically signed document, you must ensure that the person signing has authority to do so. A project proceeds according to the terms of the applicable signed contract and approved documents.`,
-                },
-                {
-                    type: 'p',
-                    text: `Customers may approve a design proposal or request revisions through available Platform functions. Revision requests should be clear, accurate, and submitted within any deadline stated in the project documents. The number of included revisions, additional revision charges, approval deadlines, cancellation terms, and consequences of late changes must be governed by the applicable quotation or signed project contract.`,
-                },
-            ],
-        },
-        {
-            title: `Payments and Payment Records`,
-            blocks: [
-                { type: 'p', text: `The Platform may display a QR Ph code and allow customers to upload proof of payment. The Platform is used to record and track payment information; uploading a receipt is not itself confirmation that funds have been received or cleared.` },
-                { type: 'p', text: `Payments are subject to verification by authorized GR3AT A's personnel. A payment is treated as received only after verification and recording by the business.` },
-                { type: 'p', text: `Cash and cheque payments may be recorded by the Project Manager or other authorized personnel. Customers should request and retain an appropriate acknowledgment or receipt.` },
-                { type: 'p', text: `The Platform does not process credit-card or debit-card payments, as described in the current system specification. Do not upload full card numbers, CVVs, PINs, passwords, or other payment credentials.` },
-                { type: 'p', text: `You must submit genuine, unaltered proof of payment and must not make false payment claims. Suspected fraudulent or duplicate records may be rejected and may result in account restriction or legal action.` },
-                { type: 'p', text: `The final amount due, deposit, installment schedule, due dates, refunds, cancellation charges, and consequences of late or missed payments are governed by the approved quotation and signed project contract.` },
-            ],
-        },
-        {
-            title: `Customer Content and Uploaded Files`,
-            blocks: [
-                {
-                    type: 'p',
-                    text: `You may submit project details, event themes, budgets, venue information, reference images, layout selections, comments, reviews, and files such as signed contracts or payment receipts (“User Content”). You retain ownership of User Content to the extent you own it. You grant GR3AT A's a limited, non-exclusive permission to host, store, reproduce, display, and use it only as reasonably necessary to evaluate requests, prepare and deliver services, administer projects and payments, provide customer support, and operate and secure the Platform.`,
-                },
-                { type: 'p', text: `You represent that you own or have permission to submit each file and that its use for the project will not violate another person's rights.` },
-                { type: 'p', text: `Do not upload unlawful, defamatory, deceptive, infringing, malicious, or irrelevant content; malware; or another person's personal information without a lawful basis and authority.` },
-                { type: 'p', text: `Do not upload sensitive payment credentials or unnecessary sensitive personal information.` },
-                { type: 'p', text: `We may restrict or remove content that violates these Terms or applicable law, while preserving records where required for legitimate business, security, or legal purposes.` },
-            ],
-        },
-        {
-            title: `Intellectual Property`,
-            blocks: [
-                {
-                    type: 'p',
-                    text: `The Platform's software, interface, branding, text, graphics, templates, asset-library materials, and other platform components are owned by or licensed to GR3AT A's or their respective rights holders and are protected by applicable intellectual-property laws. Except for the limited right to use the Platform for its intended purpose, no ownership or license is transferred to you.`,
-                },
-                {
-                    type: 'p',
-                    text: `Customer-supplied references remain subject to the customer's rights and third-party rights. Ownership, permitted use, delivery, reproduction, portfolio display, and licensing of project-specific designs, proposals, layouts, photographs, and final deliverables must be determined by the applicable project contract or written agreement. Nothing in these Terms grants either party rights beyond those expressly stated in that agreement.`,
-                },
-            ],
-        },
-        {
-            title: `Acceptable Use and Prohibited Conduct`,
-            blocks: [
-                { type: 'p', text: `You agree not to:` },
-                {
-                    type: 'list',
+                    type: 'clauses',
                     items: [
-                        `Use the Platform for an unlawful purpose, fraud, harassment, impersonation, or infringement of another person's rights.`,
-                        `Attempt to access another user's account, project, financial record, file, or restricted administrative function.`,
-                        `Probe, scan, disrupt, overload, reverse engineer, or interfere with the Platform or its security, except where expressly authorized by law.`,
-                        `Upload viruses, malicious code, harmful scripts, or files intended to compromise systems.`,
-                        `Scrape, copy, republish, or commercially exploit Platform content or asset-library materials without permission.`,
-                        `Submit false project details, fabricated receipts, misleading reviews, or unauthorized documents.`,
-                        `Use the Platform in a way that compromises its availability, confidentiality, integrity, or the privacy of other users.`,
+                        `2.1. Customers must provide accurate, complete, and updated information when registering an account.`,
+                        `2.2. A valid email address is required for account verification and receiving important system notifications.`,
+                        `2.3. Users are responsible for maintaining the confidentiality of their login credentials and for all activities performed through their accounts.`,
+                        `2.4. Users must not share their passwords or allow unauthorized individuals to access their accounts.`,
+                        `2.5. Users must immediately notify the business if they suspect unauthorized access or suspicious activity involving their accounts.`,
+                        `2.6. GR3AT A's reserves the right to restrict, disable, or suspend accounts involved in unauthorized access, misuse, fraudulent activities, or violations of these terms.`,
                     ],
                 },
             ],
         },
         {
-            title: `Third-Party Services and Links`,
+            title: `Use of the System`,
             blocks: [
                 {
                     type: 'p',
-                    text: `The Platform may rely on or connect with third-party services, including Google authentication, Supabase database or storage infrastructure, and email delivery services such as Gmail SMTP. Third-party services are governed by their own terms and privacy notices. We are not responsible for independent third-party websites or services, but we will take reasonable steps to select and manage service providers involved in processing Platform information.`,
+                    text: `E-VenturePro provides customers with access to business information and digital tools for managing event styling services.`,
+                },
+                { type: 'p', text: `The platform includes the following features:` },
+                {
+                    type: 'list',
+                    items: [
+                        `Viewing business services, packages, pricing, and portfolio.`,
+                        `Submitting project and service requests.`,
+                        `Creating preliminary 2D design layouts using the available asset library.`,
+                        `Viewing initial material cost estimates.`,
+                        `Scheduling consultation appointments and ocular visits.`,
+                        `Reviewing and approving design proposals.`,
+                        `Requesting design revisions.`,
+                        `Viewing project progress and notifications.`,
+                        `Uploading payment receipts and tracking payment records.`,
+                        `Accessing project quotations, contracts, and other related documents.`,
+                        `Submitting ratings and reviews for completed projects.`,
+                    ],
+                },
+                {
+                    type: 'p',
+                    text: `Users agree to use these features only for their intended purposes and in accordance with applicable laws.`,
                 },
             ],
         },
         {
-            title: `Notifications and Electronic Communications`,
+            title: `Service Requests and Project Information`,
             blocks: [
                 {
-                    type: 'p',
-                    text: `You agree that service-related communications may be sent through the Platform and to the email address associated with your account. These may include verification messages, appointment confirmations, project assignments, deadline reminders, project status changes, payment updates, and other operational notices. Keep your email address current and check spam or junk folders. Operational notifications are not a substitute for reviewing your project contract or contacting the business about urgent matters.`,
+                    type: 'clauses',
+                    items: [
+                        `4.1. Customers must provide complete and accurate project information, including the event type, theme, budget, venue, event date, design preferences, and other required specifications.`,
+                        `4.2. Customers may upload reference images and other supporting materials to help the business understand their requested designs.`,
+                        `4.3. Submission of a service request does not automatically guarantee project approval or booking confirmation.`,
+                        `4.4. All submitted requests are subject to review and evaluation by the Project Manager.`,
+                        `4.5. GR3AT A's reserves the right to approve or reject service requests based on project requirements, scheduling availability, operational capacity, and other relevant considerations.`,
+                        `4.6. Customers may be required to attend consultations or ocular visits to further discuss project requirements and assess the event venue.`,
+                    ],
                 },
             ],
         },
         {
-            title: `Suspension and Termination`,
+            title: `2D Design Layout Tool and Initial Quotations`,
             blocks: [
                 {
-                    type: 'p',
-                    text: `We may temporarily restrict, suspend, or terminate access where reasonably necessary to protect the Platform, users, business records, or legal rights; address suspected fraud, unauthorized access, security risks, or violations of these Terms; comply with law; or discontinue a feature or service. Where reasonably practicable, we will provide notice and an opportunity to address the issue. Suspension of Platform access does not automatically cancel a signed project contract or erase payment obligations. Data will be retained or deleted in accordance with the Privacy Policy and applicable law.`,
+                    type: 'clauses',
+                    items: [
+                        `5.1. The 2D Design Layout Tool allows customers to visualize preliminary event styling arrangements using available design templates and pre-priced assets.`,
+                        `5.2. The system automatically generates an initial cost estimate based on the selected services, assets, and customer-provided custom items.`,
+                        `5.3. The automatically generated estimate is intended for reference purposes only and represents an initial material cost estimate, not the final project quotation.`,
+                        `5.4. The initial estimate may not include additional expenses such as labor, transportation, installation, fabrication, and other project-specific requirements.`,
+                        `5.5. The final project quotation will be reviewed, adjusted, and approved by the Project Manager before being presented to the customer.`,
+                        `5.6. Customers acknowledge that the final quotation may differ from the initial estimate following consultation, site assessment, and evaluation of actual project requirements.`,
+                    ],
                 },
             ],
         },
         {
-            title: `Disclaimers`,
+            title: `Design Proposals and Revisions`,
             blocks: [
                 {
-                    type: 'p',
-                    text: `The Platform is provided as an administrative and project-coordination tool. To the extent permitted by law, we do not warrant that it will always be available, uninterrupted, secure, or free of errors, or that preliminary layouts and estimates will exactly match final site conditions or final project costs. The final scope, price, deliverables, schedule, cancellation rights, and warranties for event styling services are those stated in the applicable approved quotation and signed contract.`,
-                },
-                {
-                    type: 'p',
-                    text: `Nothing in these Terms excludes any consumer right, statutory protection, or liability that cannot lawfully be excluded under Philippine law.`,
-                },
-            ],
-        },
-        {
-            title: `Limitation of Liability`,
-            blocks: [
-                {
-                    type: 'p',
-                    text: `To the extent permitted by applicable law, GR3AT A's will not be liable for indirect, incidental, special, or consequential loss arising from inability to access the Platform, user error, inaccurate information supplied by a user, or third-party service interruption. This clause does not exclude liability for fraud, willful misconduct, gross negligence where exclusion is prohibited, breach of mandatory legal duties, personal injury, or any other liability that cannot be limited by law. Any liability arising from the event styling services themselves will be governed by the applicable project contract and Philippine law.`,
+                    type: 'clauses',
+                    items: [
+                        `6.1. Design proposals are prepared by the assigned Design Specialist based on the customer's submitted requirements and approved project specifications.`,
+                        `6.2. Customers may review submitted design proposals and either approve them or request revisions through the system.`,
+                        `6.3. Revision requests must include clear comments or instructions to help the Design Specialist understand the requested changes.`,
+                        `6.4. Customers are responsible for carefully reviewing the submitted design proposals before providing their approval.`,
+                        `6.5. Once a design proposal is approved, it will serve as the reference for the succeeding project preparation and execution activities, subject to the terms of the project contract.`,
+                        `6.6. Any subsequent changes to approved designs must be coordinated with the Project Manager and may require additional costs or adjustments to the project schedule.`,
+                    ],
                 },
             ],
         },
         {
-            title: `Indemnity`,
+            title: `Project Contracts and Agreements`,
             blocks: [
                 {
-                    type: 'p',
-                    text: `To the extent permitted by law, you agree to be responsible for losses, claims, and reasonable costs directly arising from your unlawful use of the Platform, your material breach of these Terms, or your infringement of another person's rights. This does not require you to indemnify GR3AT A's for its own unlawful conduct, negligence, or breach of obligations.`,
+                    type: 'clauses',
+                    items: [
+                        `7.1. Customers are required to review and approve the project contract before the project proceeds to the implementation phase.`,
+                        `7.2. The system may provide an electronic signing option or allow customers to upload a physically signed contract in an accepted file format.`,
+                        `7.3. The submitted contract is subject to verification and approval by the Project Manager.`,
+                        `7.4. Customers must carefully review the project details, scope of work, pricing, payment arrangements, and other provisions stated in the contract before signing.`,
+                        `7.5. The approved project contract shall serve as the formal reference for the agreed project requirements and obligations of the parties.`,
+                    ],
                 },
             ],
         },
         {
-            title: `Changes to the Platform or These Terms`,
+            title: `Payments and Billing`,
             blocks: [
                 {
-                    type: 'p',
-                    text: `We may revise these Terms to reflect changes in the Platform, business operations, or applicable law. The updated version will show a revised “Last updated” date and will be made available through the Platform. If a change materially affects user rights or the purposes of data processing, we will provide notice and obtain any consent required by law. Continued use after an effective update constitutes acceptance only to the extent permitted by law.`,
+                    type: 'clauses',
+                    items: [
+                        `8.1. Customers may submit payments through the QR Ph code provided by GR3AT A's (scannable with any bank or e-wallet app) and upload the corresponding proof of payment through the system.`,
+                        `8.2. Payments made through cash or cheque must be coordinated with the Project Manager for proper recording.`,
+                        `8.3. All submitted payment receipts are subject to verification by the authorized personnel.`,
+                        `8.4. Uploading proof of payment does not automatically mean that the transaction has been verified or accepted.`,
+                        `8.5. Customers may monitor their payment history, outstanding balances, and payment status through the platform.`,
+                        `8.6. Additional charges arising from changes in project requirements or other approved project expenses must be properly documented and communicated to the customer.`,
+                        `8.7. Customers may submit billing disputes through the system when they have concerns regarding recorded charges or payment transactions.`,
+                        `8.8. Payment disputes will be reviewed by the Project Manager, and the resolution will be recorded in the system.`,
+                        `8.9. E-VenturePro does not directly process credit or debit card payments.`,
+                    ],
                 },
             ],
         },
         {
-            title: `Governing Law and Disputes`,
+            title: `Project Scheduling, Rescheduling, and Cancellation`,
             blocks: [
                 {
-                    type: 'p',
-                    text: `These Terms are governed by the laws of the Republic of the Philippines. The parties will first attempt in good faith to resolve disputes through written notice and discussion. If unresolved, disputes may be brought before the courts or appropriate bodies with jurisdiction under Philippine law. Nothing here prevents a consumer from exercising rights before a competent government agency or tribunal.`,
+                    type: 'clauses',
+                    items: [
+                        `9.1. Project schedules, fabrication activities, installation arrangements, and assigned personnel are managed by the Project Manager.`,
+                        `9.2. The Project Manager may reschedule or cancel a project during execution when necessary, provided that the appropriate reason or remarks are recorded in the system.`,
+                        `9.3. Customers will receive notifications regarding project rescheduling or cancellation through the platform or other available communication channels.`,
+                        `9.4. Customers who wish to request changes to their project schedule or cancel an existing booking must coordinate directly with GR3AT A's through its official communication channels.`,
+                        `9.5. Any applicable cancellation charges, refund arrangements, or financial obligations shall be governed by the approved project contract and the applicable agreement between the customer and GR3AT A's.`,
+                        `9.6. Work on a project starts once the signed contract is verified. The final bill (the contract price less the reservation fee) is paid in full, in one payment, no later than the event date.`,
+                    ],
                 },
             ],
         },
         {
-            title: `Severability, Entire Agreement and Waiver`,
+            title: `Customer Responsibilities`,
+            blocks: [
+                { type: 'p', text: `Customers agree to:` },
+                {
+                    type: 'list',
+                    items: [
+                        `Provide truthful and accurate information.`,
+                        `Submit legitimate project requests and supporting documents.`,
+                        `Protect their account credentials.`,
+                        `Review quotations, design proposals, and contracts carefully.`,
+                        `Upload valid payment receipts and supporting documents.`,
+                        `Communicate project concerns and revision requests appropriately.`,
+                        `Avoid submitting offensive, unlawful, misleading, or unauthorized content.`,
+                        `Refrain from attempting to access restricted system functions or other users' information.`,
+                        `Use the platform responsibly and respect the rights of GR3AT A's and other users.`,
+                    ],
+                },
+            ],
+        },
+        {
+            title: `Intellectual Property and Uploaded Materials`,
+            blocks: [
+                {
+                    type: 'clauses',
+                    items: [
+                        `11.1. The system's branding, website content, design templates, asset library, and other original materials belonging to GR3AT A's are protected by applicable intellectual property laws.`,
+                        `11.2. Users must not reproduce, distribute, modify, or commercially exploit the platform's protected materials without proper authorization.`,
+                        `11.3. Customers retain their rights to the original materials they upload, subject to any applicable third-party rights.`,
+                        `11.4. By uploading reference images, design materials, and other project-related files, customers authorize GR3AT A's to use those materials for the purpose of evaluating, preparing, and carrying out the requested project.`,
+                        `11.5. Customers must ensure that they have the necessary rights or permission to upload and use any materials they submit.`,
+                    ],
+                },
+            ],
+        },
+        {
+            title: `System Availability and Limitations`,
+            blocks: [
+                {
+                    type: 'clauses',
+                    items: [
+                        `12.1. E-VenturePro is designed to provide convenient access to project information and business services through supported web browsers and internet-connected devices.`,
+                        `12.2. Temporary interruptions may occur due to maintenance, technical issues, internet connectivity problems, or third-party service disruptions.`,
+                        `12.3. GR3AT A's will make reasonable efforts to maintain system availability and protect stored information.`,
+                        `12.4. The system's 2D Design Layout Tool is intended for preliminary design visualization and does not support highly complex or advanced design customization.`,
+                        `12.5. The system does not provide an integrated 3D design creation tool. Three-dimensional visualizations, when available, are prepared using external software.`,
+                        `12.6. GR3AT A's shall not be held responsible for service interruptions caused by circumstances beyond its reasonable control.`,
+                    ],
+                },
+            ],
+        },
+        {
+            title: `Privacy and Data Protection`,
             blocks: [
                 {
                     type: 'p',
-                    text: `If any provision is held invalid or unenforceable, the remaining provisions will remain effective. These Terms, together with the Privacy Policy and any applicable signed project contract or approved quotation, constitute the agreement governing Platform use. A failure to enforce a provision is not a waiver of the right to enforce it later.`,
+                    text: `GR3AT A's respects the privacy of its users and is committed to protecting personal information collected through E-VenturePro.`,
+                },
+                {
+                    type: 'p',
+                    text: `Personal information will be collected, processed, stored, and used only for legitimate business and operational purposes in accordance with the Philippine Data Privacy Act of 2012 (Republic Act No. 10173).`,
+                },
+                {
+                    type: 'p',
+                    text: `For further information, users should refer to the E-VenturePro Privacy Policy.`,
+                },
+            ],
+        },
+        {
+            title: `Suspension and Termination of Accounts`,
+            blocks: [
+                {
+                    type: 'p',
+                    text: `GR3AT A's reserves the right to restrict, suspend, or terminate access to accounts that violate these Terms and Conditions, engage in fraudulent activities, misuse the platform, or compromise system security.`,
+                },
+                {
+                    type: 'p',
+                    text: `Users who wish to discontinue using the platform or request account-related actions may contact the business through its official communication channels.`,
+                },
+                {
+                    type: 'p',
+                    text: `Any outstanding contractual or financial obligations shall remain subject to the applicable project agreement and relevant laws.`,
+                },
+            ],
+        },
+        {
+            title: `Amendments to Terms`,
+            blocks: [
+                {
+                    type: 'p',
+                    text: `GR3AT A's reserves the right to revise these Terms and Conditions when necessary to reflect changes in business operations, system functionality, or applicable legal requirements.`,
+                },
+                {
+                    type: 'p',
+                    text: `Updated terms will be made available through E-VenturePro. Continued use of the platform after the effective date of the changes constitutes acknowledgment of the updated terms, subject to applicable law.`,
+                },
+            ],
+        },
+        {
+            title: `Governing Law`,
+            blocks: [
+                {
+                    type: 'p',
+                    text: `These Terms and Conditions shall be governed by and interpreted in accordance with the laws of the Republic of the Philippines.`,
+                },
+                {
+                    type: 'p',
+                    text: `Any disputes arising from the use of E-VenturePro or the services provided by GR3AT A's shall be addressed through appropriate communication and resolution procedures, without prejudice to the rights and remedies available under applicable Philippine laws.`,
                 },
             ],
         },
         {
             title: `Contact Information`,
             blocks: [
-                { type: 'p', text: `Questions about these Terms may be directed to GR3AT A's Event Styling Services at:` },
+                {
+                    type: 'p',
+                    text: `For questions, concerns, or clarifications regarding these Terms and Conditions, users may contact:`,
+                },
                 { type: 'contact' },
             ],
         },
@@ -284,112 +351,107 @@ export const privacyPolicy: LegalDocument = {
     slug: 'privacy',
     title: `Privacy Policy`,
     shortTitle: `Privacy Policy`,
-    intro: [`Operated by ${COMPANY.name}, ${COMPANY.address}.`],
+    intro: [
+        `GR3AT A's Event Styling Services values the privacy and security of its customers, employees, and other authorized users. This Privacy Policy explains how E-VenturePro collects, uses, stores, processes, and protects personal information when users access and interact with the platform.`,
+        `This policy is established in accordance with the Data Privacy Act of 2012 (Republic Act No. 10173), its Implementing Rules and Regulations, and other applicable Philippine data protection requirements.`,
+        `By using E-VenturePro, you acknowledge that you have been informed of the data processing practices described in this Privacy Policy.`,
+    ],
     sections: [
         {
-            title: `Introduction`,
+            title: `Personal Information We Collect`,
             blocks: [
-                { type: 'p', text: `GR3AT A's Event Styling Services values the privacy and security of individuals who access and use E-VenturePro.` },
                 {
                     type: 'p',
-                    text: `This Privacy Policy explains how the system collects, uses, stores, processes, and protects personal information obtained from customers, employees, and authorized personnel through the platform.`,
+                    text: `E-VenturePro collects information necessary for account management, project coordination, payment monitoring, and the delivery of event styling services.`,
+                },
+                { type: 'p', text: `The information collected may include the following:` },
+                { type: 'sub', text: `1.1. Account and Personal Information` },
+                {
+                    type: 'list',
+                    items: [
+                        `Full name`,
+                        `Email address`,
+                        `Contact number`,
+                        `Login credentials and authentication-related information`,
+                        `Assigned user role and account status`,
+                    ],
+                },
+                { type: 'sub', text: `1.2. Project and Service Information` },
+                {
+                    type: 'list',
+                    items: [
+                        `Event type and occasion`,
+                        `Event date and preferred schedule`,
+                        `Venue and location details`,
+                        `Event theme and design preferences`,
+                        `Project specifications and requirements`,
+                        `Customer-provided budget`,
+                        `Reference images and other uploaded project materials`,
+                    ],
+                },
+                { type: 'sub', text: `1.3. Payment and Financial Information` },
+                {
+                    type: 'list',
+                    items: [
+                        `Payment amount`,
+                        `Payment method`,
+                        `Payment date`,
+                        `Uploaded payment receipts or proof of payment`,
+                        `Transaction and verification status`,
+                        `Outstanding balances`,
+                        `Billing disputes and supporting documents`,
+                    ],
+                },
+                { type: 'sub', text: `1.4. Project Documents and Files` },
+                {
+                    type: 'p',
+                    text: `Depending on the services requested, E-VenturePro may collect and store:`,
                 },
                 {
-                    type: 'p',
-                    text: `E-VenturePro is committed to respecting the privacy rights of its users and complying with Republic Act No. 10173, also known as the **Data Privacy Act of 2012**, its Implementing Rules and Regulations, and other applicable regulations issued by the National Privacy Commission (NPC).`,
+                    type: 'list',
+                    items: [
+                        `Signed project contracts`,
+                        `Project quotations`,
+                        `Design proposals`,
+                        `2D layout outputs`,
+                        `3D design visualization files, when provided`,
+                        `Site assessment reports`,
+                        `Supporting venue photographs`,
+                        `Other project-related documents`,
+                    ],
                 },
+                { type: 'sub', text: `1.5. Feedback and Communication Information` },
                 {
-                    type: 'p',
-                    text: `By using E-VenturePro and submitting personal information, users acknowledge that they have been informed of the data processing activities described in this policy.`,
+                    type: 'list',
+                    items: [
+                        `Customer ratings`,
+                        `Written reviews and comments`,
+                        `Revision requests`,
+                        `Billing concerns and disputes`,
+                        `Appointment details`,
+                        `System notifications and communication records`,
+                    ],
                 },
             ],
         },
         {
-            title: `Information We Collect`,
+            title: `How We Collect Information`,
             blocks: [
                 {
                     type: 'p',
-                    text: `E-VenturePro may collect and process the following categories of information depending on the user's role and activities within the system.`,
+                    text: `Personal information may be collected through the following activities:`,
                 },
-                { type: 'sub', text: `2.1. Personal and Account Information` },
-                { type: 'p', text: `When users register or maintain an account, the system may collect:` },
                 {
-                    type: 'list',
-                    items: [`Full name`, `Email address`, `Contact number`, `Username and account credentials`, `Assigned user role`, `Account status and relevant account information`],
-                },
-                { type: 'sub', text: `2.2. Customer and Project Information` },
-                { type: 'p', text: `When customers submit service requests or manage projects, the system may collect:` },
-                {
-                    type: 'list',
+                    type: 'clauses',
                     items: [
-                        `Event type and event theme`,
-                        `Preferred event date and schedule`,
-                        `Venue name and address`,
-                        `Project budget`,
-                        `Design preferences and specifications`,
-                        `Project requirements and instructions`,
-                        `Consultation and ocular visit details`,
-                        `Customer feedback and revision requests`,
-                    ],
-                },
-                { type: 'sub', text: `2.3. Uploaded Files and Design Information` },
-                { type: 'p', text: `The system may collect and store files submitted by users, including:` },
-                {
-                    type: 'list',
-                    items: [
-                        `Event reference images and design inspirations`,
-                        `2D design layouts and design proposals`,
-                        `3D visualization files uploaded in supported formats`,
-                        `Signed project contracts`,
-                        `Project-related documents`,
-                        `Payment receipts and proof of payment`,
-                    ],
-                },
-                { type: 'sub', text: `2.4. Payment and Financial Information` },
-                { type: 'p', text: `To support payment monitoring and financial record management, E-VenturePro may process:` },
-                {
-                    type: 'list',
-                    items: [
-                        `Payment amounts`,
-                        `Payment dates`,
-                        `Payment methods`,
-                        `Payment status`,
-                        `Uploaded payment receipts`,
-                        `Outstanding balances`,
-                        `Additional project charges`,
-                        `Financial transaction and billing records`,
-                    ],
-                },
-                {
-                    type: 'p',
-                    text: `Payments made through QR Ph are initiated using the supported payment process. The system collects payment information and supporting documents needed for verification and record-keeping.`,
-                },
-                { type: 'p', text: `E-VenturePro does not support or process credit or debit card payments.` },
-                { type: 'sub', text: `2.5. Employee and Internal Business Information` },
-                { type: 'p', text: `For project coordination and internal operations, the system may process:` },
-                {
-                    type: 'list',
-                    items: [
-                        `Employee names and contact information`,
-                        `Assigned roles and responsibilities`,
-                        `Project assignments`,
-                        `Work schedules and deadlines`,
-                        `Fabrication and installation assignments`,
-                        `Project progress and task updates`,
-                    ],
-                },
-                { type: 'sub', text: `2.6. System and Technical Information` },
-                {
-                    type: 'p',
-                    text: `When applicable, the system may also process technical information necessary for platform security and operation, such as:`,
-                },
-                {
-                    type: 'list',
-                    items: [
-                        `Login and session information`,
-                        `Account activity and system interaction records`,
-                        `Technical logs and error information`,
-                        `Information necessary to maintain system functionality and security`,
+                        `2.1. **Account Registration:** When customers create accounts and submit their registration details.`,
+                        `2.2. **System Usage:** When users log in, access their dashboards, and interact with the available system features.`,
+                        `2.3. **Service Requests:** When customers submit project requirements, event details, design preferences, and reference materials.`,
+                        `2.4. **Appointments:** When customers schedule consultations or ocular visits.`,
+                        `2.5. **Design Activities:** When customers create preliminary 2D layouts, submit design requirements, or review design proposals.`,
+                        `2.6. **Payment Transactions:** When customers upload payment receipts or submit billing concerns.`,
+                        `2.7. **Project Management:** When authorized personnel record project schedules, assignments, updates, expenses, and other operational information.`,
+                        `2.8. **Feedback Submission:** When customers provide ratings and reviews regarding completed projects.`,
                     ],
                 },
             ],
@@ -399,26 +461,79 @@ export const privacyPolicy: LegalDocument = {
             blocks: [
                 {
                     type: 'p',
-                    text: `E-VenturePro collects and processes personal information only for specified and legitimate business and operational purposes, including:`,
+                    text: `E-VenturePro processes personal information for the following purposes:`,
                 },
+                { type: 'sub', text: `3.1. Account Management and Authentication` },
                 {
-                    type: 'clauses',
+                    type: 'list',
                     items: [
-                        `3.1. **Account Management:** To register users, authenticate accounts, and assign appropriate system permissions.`,
-                        `3.2. **Customer Service Requests:** To receive, evaluate, and manage event styling inquiries and project requests.`,
-                        `3.3. **Appointment Management:** To schedule consultations and ocular visits.`,
-                        `3.4. **Project Management:** To coordinate project activities, schedules, deadlines, and employee assignments.`,
-                        `3.5. **Design Proposal Management:** To prepare, review, update, and approve design layouts and proposals.`,
-                        `3.6. **Quotation and Billing:** To calculate project costs, prepare quotations, and maintain billing records.`,
-                        `3.7. **Payment Verification:** To validate submitted payment receipts, monitor balances, and maintain financial records.`,
-                        `3.8. **Notifications:** To send relevant project updates, appointment confirmations, deadlines, and account-related announcements.`,
-                        `3.9. **Reporting and Business Operations:** To generate operational, project, and financial reports.`,
-                        `3.10. **Security and Compliance:** To protect the platform against unauthorized access, maintain system integrity, and comply with applicable legal obligations.`,
+                        `Creating and maintaining user accounts.`,
+                        `Verifying registered email addresses.`,
+                        `Authenticating user identities.`,
+                        `Managing user roles and access permissions.`,
+                        `Protecting accounts against unauthorized access.`,
+                    ],
+                },
+                { type: 'sub', text: `3.2. Service Request and Project Management` },
+                {
+                    type: 'list',
+                    items: [
+                        `Receiving and evaluating customer requests.`,
+                        `Coordinating consultations and ocular visits.`,
+                        `Managing project requirements and specifications.`,
+                        `Preparing and reviewing design proposals.`,
+                        `Managing project schedules, assignments, and progress.`,
+                        `Recording project status updates.`,
+                    ],
+                },
+                { type: 'sub', text: `3.3. Design and Quotation Management` },
+                {
+                    type: 'list',
+                    items: [
+                        `Processing customer design preferences.`,
+                        `Generating preliminary 2D design layouts.`,
+                        `Calculating initial material cost estimates.`,
+                        `Preparing and reviewing final project quotations.`,
+                        `Managing design revisions and approvals.`,
+                    ],
+                },
+                { type: 'sub', text: `3.4. Payment and Financial Management` },
+                {
+                    type: 'list',
+                    items: [
+                        `Recording customer payment submissions.`,
+                        `Verifying uploaded proof of payment.`,
+                        `Monitoring outstanding balances.`,
+                        `Recording cash and cheque transactions.`,
+                        `Managing billing disputes and additional charges.`,
+                        `Generating financial records and reports.`,
+                    ],
+                },
+                { type: 'sub', text: `3.5. Notifications and Communication` },
+                {
+                    type: 'list',
+                    items: [
+                        `Sending email verification messages.`,
+                        `Providing appointment confirmations.`,
+                        `Sending project updates and status notifications.`,
+                        `Informing users about design approvals and revision requests.`,
+                        `Sending payment confirmations and verification results.`,
+                        `Notifying assigned personnel about project schedules and responsibilities.`,
+                    ],
+                },
+                { type: 'sub', text: `3.6. Business Operations and Service Improvement` },
+                {
+                    type: 'list',
+                    items: [
+                        `Monitoring ongoing and completed projects.`,
+                        `Evaluating customer feedback.`,
+                        `Reviewing business performance.`,
+                        `Improving service delivery and operational processes.`,
                     ],
                 },
                 {
                     type: 'p',
-                    text: `Personal information shall not be processed for purposes unrelated to those declared in this policy unless another lawful basis permits such processing and the user is properly informed where required.`,
+                    text: `Personal information will not be processed for purposes unrelated to those disclosed in this policy unless another lawful basis permits such processing.`,
                 },
             ],
         },
@@ -427,159 +542,130 @@ export const privacyPolicy: LegalDocument = {
             blocks: [
                 {
                     type: 'p',
-                    text: `In accordance with the Data Privacy Act of 2012, E-VenturePro processes personal information only when a lawful basis for processing exists.`,
+                    text: `GR3AT A's processes personal information based on applicable lawful grounds under the Data Privacy Act of 2012.`,
                 },
-                { type: 'p', text: `Depending on the circumstances, processing may be based on:` },
+                { type: 'p', text: `These may include:` },
                 {
                     type: 'list',
                     items: [
-                        `**Consent:** When users voluntarily provide their personal information and agree to a specific processing activity.`,
-                        `**Contractual Necessity:** When processing is necessary to fulfill a service request, manage an approved project, or perform obligations under an agreement.`,
-                        `**Legal Obligation:** When processing is necessary to comply with applicable Philippine laws and regulations.`,
-                        `**Legitimate Interests:** When processing is necessary for legitimate business interests, provided that such interests do not override the fundamental rights and freedoms of the data subject.`,
+                        `**Consent:** When users voluntarily provide permission for specific data processing activities, where consent is the appropriate legal basis.`,
+                        `**Contractual Necessity:** When processing is necessary to fulfill a requested service, manage a project, or take steps requested by the customer before entering into a contract.`,
+                        `**Legal Obligation:** When information must be processed or retained to comply with applicable laws and regulations.`,
+                        `**Legitimate Interests:** When processing is necessary for legitimate business and operational purposes, provided that these interests do not override the fundamental rights and freedoms of the data subject.`,
                     ],
-                },
-                {
-                    type: 'p',
-                    text: `Where consent is the applicable legal basis, users may withdraw their consent, subject to legal limitations and any other lawful basis that may independently justify continued processing.`,
                 },
             ],
         },
         {
-            title: `Data Sharing and Disclosure`,
+            title: `Data Storage and Security`,
             blocks: [
                 {
                     type: 'p',
-                    text: `GR3AT A's Event Styling Services does not authorize the unauthorized disclosure or sale of users' personal information.`,
+                    text: `E-VenturePro uses a centralized database and file storage infrastructure to manage system records and uploaded documents.`,
                 },
                 {
                     type: 'p',
-                    text: `However, personal information may be accessed or disclosed when necessary for legitimate operational purposes, including:`,
+                    text: `The system is designed to implement security measures such as:`,
                 },
-                { type: 'sub', text: `5.1. Authorized Company Personnel` },
-                { type: 'p', text: `Relevant information may be accessed by authorized personnel according to their assigned system roles.` },
-                { type: 'p', text: `For example:` },
                 {
                     type: 'list',
                     items: [
-                        `Project Managers may access customer requests, project details, proposals, and payment verification records.`,
-                        `Design Specialists may access assigned project information and design requirements.`,
-                        `Bookkeepers may access financial transactions, billing information, and payment records.`,
-                        `Technical Administrators may manage user accounts, roles, and system permissions.`,
-                        `The Owner may access business dashboards and relevant operational reports.`,
+                        `Password hashing to protect stored passwords.`,
+                        `Secure session management.`,
+                        `HTTPS connections for secure communication.`,
+                        `Role-Based Access Control (RBAC) to limit access according to assigned responsibilities.`,
+                        `Private file storage for uploaded receipts, contracts, design proposals, and other project documents.`,
+                        `Scheduled database backups to support data recovery.`,
                     ],
                 },
-                { type: 'p', text: `Access is limited according to the responsibilities and permissions assigned to each user.` },
-                { type: 'sub', text: `5.2. Service Providers and Third Parties` },
                 {
                     type: 'p',
-                    text: `Information may be processed by authorized third-party service providers when necessary to support the system's operations, such as hosting, database management, email delivery, payment-related services, or file storage.`,
+                    text: `Access to personal information is limited to authorized personnel whose responsibilities require access to the relevant records.`,
                 },
                 {
                     type: 'p',
-                    text: `Such providers must be subject to appropriate confidentiality and data protection safeguards, consistent with applicable laws.`,
-                },
-                { type: 'sub', text: `5.3. Legal and Regulatory Requirements` },
-                {
-                    type: 'p',
-                    text: `Information may be disclosed when required by law, lawful orders, regulatory authorities, or other legally recognized circumstances.`,
-                },
-                {
-                    type: 'p',
-                    text: `Personal information shall not be disclosed to unauthorized individuals or organizations for unrelated purposes.`,
+                    text: `GR3AT A's takes reasonable measures to protect personal information against unauthorized access, alteration, disclosure, loss, and destruction. However, no electronic system or internet-based transmission can be guaranteed to be completely secure.`,
                 },
             ],
         },
         {
-            title: `Data Storage and Retention`,
+            title: `Sharing and Disclosure of Information`,
             blocks: [
                 {
                     type: 'p',
-                    text: `Personal information collected through E-VenturePro shall be stored in the system's designated databases and file storage facilities.`,
+                    text: `GR3AT A's does not intend to sell or disclose personal information for unrelated commercial purposes.`,
                 },
                 {
                     type: 'p',
-                    text: `GR3AT A's Event Styling Services shall retain personal information only for as long as necessary to fulfill the purposes for which it was collected, including:`,
+                    text: `Information may be shared with the following authorized recipients when necessary:`,
+                },
+                { type: 'sub', text: `6.1. Internal Personnel` },
+                {
+                    type: 'p',
+                    text: `Depending on their assigned responsibilities, the following personnel may access relevant customer and project information:`,
                 },
                 {
                     type: 'list',
                     items: [
-                        `Maintaining active user accounts.`,
-                        `Managing ongoing and completed projects.`,
-                        `Preserving project proposals and approved contracts.`,
-                        `Maintaining payment records and financial documentation.`,
-                        `Addressing customer concerns and contractual obligations.`,
-                        `Complying with applicable legal and regulatory requirements.`,
+                        `Owner`,
+                        `Project Manager`,
+                        `Design Specialist`,
+                        `Bookkeeper`,
+                        `Technical Administrator`,
+                        `Assigned fabrication and installation personnel`,
                     ],
                 },
                 {
                     type: 'p',
-                    text: `When personal information is no longer necessary for its intended purpose and there is no legal or legitimate reason to retain it, it shall be securely disposed of, deleted, anonymized, or otherwise handled in accordance with applicable requirements.`,
+                    text: `Access is limited according to their respective system roles and operational requirements.`,
+                },
+                { type: 'sub', text: `6.2. Technology and Service Providers` },
+                {
+                    type: 'p',
+                    text: `E-VenturePro may rely on third-party service providers to support its operations, including:`,
+                },
+                {
+                    type: 'list',
+                    items: [
+                        `**Supabase:** For database management and file storage.`,
+                        `**Gmail SMTP:** For sending automated email notifications.`,
+                        `**Google:** For supported Google account authentication services.`,
+                    ],
                 },
                 {
                     type: 'p',
-                    text: `Certain records may be retained beyond account closure when necessary for legal claims, financial obligations, or statutory record-keeping requirements.`,
+                    text: `These providers may process or access information as necessary to deliver their respective services, subject to applicable agreements and safeguards.`,
+                },
+                { type: 'sub', text: `6.3. Legal and Regulatory Authorities` },
+                {
+                    type: 'p',
+                    text: `Information may be disclosed when required by applicable laws, regulations, court orders, or lawful government requests.`,
+                },
+                { type: 'sub', text: `6.4. Project-Related Personnel` },
+                {
+                    type: 'p',
+                    text: `Relevant project details may be shared with assigned fabrication and installation personnel when necessary to perform their responsibilities, such as receiving project work orders and installation schedules.`,
+                },
+                {
+                    type: 'p',
+                    text: `Only information necessary for the intended purpose should be disclosed.`,
                 },
             ],
         },
         {
-            title: `Data Security Measures`,
+            title: `Data Retention and Disposal`,
             blocks: [
                 {
                     type: 'p',
-                    text: `GR3AT A's Event Styling Services recognizes the importance of protecting personal information against unauthorized access, disclosure, alteration, loss, or destruction.`,
-                },
-                { type: 'p', text: `E-VenturePro is designed to incorporate security measures such as:` },
-                { type: 'sub', text: `7.1. Technical Safeguards` },
-                {
-                    type: 'list',
-                    items: [
-                        `Password hashing to protect stored account credentials.`,
-                        `Secure HTTPS connections for data transmission.`,
-                        `Session management to help prevent unauthorized account access.`,
-                        `Role-Based Access Control (RBAC) to restrict access to authorized functions.`,
-                        `Appropriate access restrictions for sensitive project and financial records.`,
-                    ],
-                },
-                { type: 'sub', text: `7.2. Organizational Safeguards` },
-                {
-                    type: 'list',
-                    items: [
-                        `Limiting access to personal information based on assigned responsibilities.`,
-                        `Requiring authorized personnel to handle confidential information appropriately.`,
-                        `Implementing procedures for managing user accounts and permissions.`,
-                        `Addressing suspected unauthorized access and security incidents.`,
-                    ],
-                },
-                { type: 'sub', text: `7.3. Backup and Recovery` },
-                {
-                    type: 'p',
-                    text: `The system documentation includes scheduled and manual database backup mechanisms intended to support data recovery and business continuity.`,
+                    text: `Personal information will only be retained for as long as necessary to fulfill the purposes for which it was collected, comply with legal obligations, or establish, exercise, or defend legal claims.`,
                 },
                 {
                     type: 'p',
-                    text: `These measures are intended to reduce the risk of data loss and help maintain the availability of important project and business records.`,
-                },
-            ],
-        },
-        {
-            title: `Data Breach and Security Incidents`,
-            blocks: [
-                {
-                    type: 'p',
-                    text: `In the event of a suspected or confirmed personal data breach, GR3AT A's Event Styling Services shall take appropriate steps to investigate, contain, and address the incident.`,
+                    text: `Project records, payment information, signed contracts, and other business documents may be retained when required for legitimate operational, accounting, or legal purposes.`,
                 },
                 {
                     type: 'p',
-                    text: `When the breach meets the applicable legal notification requirements under the Data Privacy Act and its Implementing Rules and Regulations, the organization shall notify the National Privacy Commission and affected data subjects within the legally prescribed period.`,
-                },
-                {
-                    type: 'p',
-                    text: `Under applicable NPC rules, a qualifying breach requiring notification must generally be reported within seventy-two (72) hours from knowledge of, or reasonable belief that, a personal data breach has occurred.`,
-                },
-                {
-                    type: 'p',
-                    text: `Affected individuals shall be provided with relevant information about the incident and appropriate guidance on steps they may take to reduce potential risks.`,
+                    text: `When personal information is no longer necessary, it will be securely deleted, destroyed, or anonymized, subject to applicable legal retention requirements.`,
                 },
             ],
         },
@@ -588,118 +674,130 @@ export const privacyPolicy: LegalDocument = {
             blocks: [
                 {
                     type: 'p',
-                    text: `Under Republic Act No. 10173, users whose personal information is processed by E-VenturePro are entitled to the following rights, subject to the conditions and limitations provided by law:`,
+                    text: `In accordance with the Data Privacy Act of 2012, users have the following rights regarding their personal information:`,
                 },
-                { type: 'sub', text: `9.1. Right to Be Informed` },
+                { type: 'sub', text: `8.1. Right to Be Informed` },
                 {
                     type: 'p',
                     text: `Users have the right to know whether their personal information is being collected, stored, or processed and the purposes for which it is used.`,
                 },
-                { type: 'sub', text: `9.2. Right to Access` },
+                { type: 'sub', text: `8.2. Right to Access` },
                 {
                     type: 'p',
-                    text: `Users may request reasonable access to their personal information held by the organization, including information regarding its processing and disclosure, as provided by law.`,
+                    text: `Users may request reasonable access to their personal information and relevant details regarding its processing.`,
                 },
-                { type: 'sub', text: `9.3. Right to Rectification` },
-                { type: 'p', text: `Users may request the correction of inaccurate, incomplete, or outdated personal information.` },
-                { type: 'sub', text: `9.4. Right to Erasure or Blocking` },
+                { type: 'sub', text: `8.3. Right to Rectification` },
                 {
                     type: 'p',
-                    text: `Users may request the blocking, removal, or destruction of their personal information when the applicable legal grounds are established.`,
+                    text: `Users may request corrections to inaccurate or incomplete personal information.`,
                 },
-                { type: 'p', text: `This right may be subject to lawful retention requirements and other exceptions under applicable laws.` },
-                { type: 'sub', text: `9.5. Right to Object` },
+                { type: 'sub', text: `8.4. Right to Object` },
                 {
                     type: 'p',
-                    text: `Users may object to the processing of their personal information when the conditions under the Data Privacy Act permit such objection.`,
+                    text: `Users may object to the processing of their personal information when permitted under applicable law.`,
                 },
-                { type: 'sub', text: `9.6. Right to Data Portability` },
+                { type: 'sub', text: `8.5. Right to Erasure or Blocking` },
                 {
                     type: 'p',
-                    text: `Where applicable, users may request a copy of their personal information in a commonly used electronic or structured format.`,
+                    text: `Users may request the removal, blocking, or destruction of their personal information when the conditions under the Data Privacy Act are satisfied.`,
                 },
-                { type: 'sub', text: `9.7. Right to File a Complaint` },
+                { type: 'sub', text: `8.6. Right to Data Portability` },
                 {
                     type: 'p',
-                    text: `Users may file a complaint with the National Privacy Commission if they believe their personal information has been mishandled or their data privacy rights have been violated.`,
+                    text: `Users may request a copy of their personal information in a structured and commonly used electronic format, where applicable.`,
                 },
-                { type: 'sub', text: `9.8. Right to Damages` },
+                { type: 'sub', text: `8.7. Right to Damages` },
                 {
                     type: 'p',
-                    text: `Users may seek indemnification for damages sustained as a result of inaccurate, incomplete, outdated, false, unlawfully obtained, or unauthorized use of their personal information, as provided by law.`,
+                    text: `Users may seek compensation for damages sustained due to inaccurate, incomplete, outdated, false, unlawfully obtained, or unauthorized use of their personal information, subject to applicable law.`,
                 },
-            ],
-        },
-        {
-            title: `Cookies and Similar Technologies`,
-            blocks: [
+                { type: 'sub', text: `8.8. Right to File a Complaint` },
                 {
                     type: 'p',
-                    text: `E-VenturePro may use cookies or similar technologies when necessary to support essential website functionality, maintain user sessions, and improve system performance.`,
+                    text: `Users may file a complaint with the National Privacy Commission if they believe their data privacy rights have been violated.`,
                 },
                 {
                     type: 'p',
-                    text: `Where applicable, users shall be informed of the use of non-essential cookies and provided with appropriate choices.`,
-                },
-                { type: 'p', text: `Information collected through such technologies shall only be used for legitimate and disclosed purposes.` },
-            ],
-        },
-        {
-            title: `Third-Party Websites and Services`,
-            blocks: [
-                { type: 'p', text: `E-VenturePro may contain links, integrations, or references to external platforms and services.` },
-                {
-                    type: 'p',
-                    text: `Examples may include the bank or e-wallet apps customers use to pay through QR Ph, and external platforms used for 3D design creation.`,
-                },
-                { type: 'p', text: `These third-party services operate under their own privacy policies, terms, and security practices.` },
-                {
-                    type: 'p',
-                    text: `GR3AT A's Event Styling Services does not control the independent privacy practices of external platforms. Users are encouraged to review the relevant policies before providing information directly to those services.`,
+                    text: `The exercise of these rights is subject to applicable legal requirements, including lawful grounds for continued processing or retention.`,
                 },
             ],
         },
         {
-            title: `Privacy Policy Updates`,
+            title: `Data Breach and Security Incidents`,
             blocks: [
                 {
                     type: 'p',
-                    text: `This Privacy Policy may be updated when necessary to reflect changes in system functionality, business operations, data processing practices, or applicable legal requirements.`,
+                    text: `In the event of a personal data breach or security incident, GR3AT A's will take appropriate steps to investigate, contain, and address the incident.`,
                 },
                 {
                     type: 'p',
-                    text: `Users shall be informed of significant changes through appropriate system announcements or other available communication channels.`,
+                    text: `Where notification is required under applicable laws and regulations, affected data subjects and the National Privacy Commission will be notified within the prescribed period.`,
                 },
-                { type: 'p', text: `The updated policy shall indicate its effective date and last revision date.` },
+                {
+                    type: 'p',
+                    text: `Reasonable measures will also be taken to prevent similar incidents from occurring.`,
+                },
             ],
         },
         {
-            title: `Contact Information and Privacy Concerns`,
+            title: `Cookies and Session Management`,
             blocks: [
                 {
                     type: 'p',
-                    text: `For requests involving personal information, privacy rights, corrections, data access, or other privacy-related concerns, users may contact:`,
+                    text: `E-VenturePro may use session-related technologies necessary for authentication, maintaining user sessions, and supporting essential system functionality.`,
                 },
-                { type: 'contact', dpo: true },
-                { type: 'p', text: `Users may also contact the National Privacy Commission through its official website:` },
-                { type: 'p', text: `https://privacy.gov.ph/` },
+                {
+                    type: 'p',
+                    text: `These technologies help ensure that users can securely access the appropriate system features and dashboards.`,
+                },
+                {
+                    type: 'p',
+                    text: `Any additional analytics or non-essential tracking technologies, if implemented, should be disclosed separately and handled in accordance with applicable privacy requirements.`,
+                },
             ],
         },
         {
-            title: `Acknowledgment`,
+            title: `External Links and Third-Party Services`,
             blocks: [
                 {
                     type: 'p',
-                    text: `By registering for or using E-VenturePro, users acknowledge that they have been informed of the collection and processing of their personal information as described in this Privacy Policy.`,
+                    text: `E-VenturePro may contain links or integrations involving third-party platforms and services.`,
                 },
                 {
                     type: 'p',
-                    text: `Where consent is the applicable legal basis, users shall be given an appropriate opportunity to provide or withdraw consent in accordance with applicable law.`,
+                    text: `These external services operate under their own privacy policies and terms of use. GR3AT A's does not control the privacy practices of external websites or platforms.`,
                 },
                 {
                     type: 'p',
-                    text: `GR3AT A's Event Styling Services is committed to respecting the privacy rights of its users and handling personal information responsibly in accordance with the Data Privacy Act of 2012 and other applicable Philippine laws.`,
+                    text: `Users are encouraged to review the applicable privacy policies of third-party services before providing information through them.`,
                 },
+            ],
+        },
+        {
+            title: `Changes to This Privacy Policy`,
+            blocks: [
+                {
+                    type: 'p',
+                    text: `GR3AT A's reserves the right to update this Privacy Policy to reflect changes in system functionality, business operations, security practices, or applicable legal requirements.`,
+                },
+                {
+                    type: 'p',
+                    text: `Significant changes will be communicated through the platform or other appropriate channels.`,
+                },
+                {
+                    type: 'p',
+                    text: `The updated Privacy Policy will indicate its effective date.`,
+                },
+            ],
+        },
+        {
+    title: `Contact Information and Privacy Concerns`,
+    blocks: [
+        {
+            type: 'p',
+            text: `For questions, requests, or concerns regarding the collection and processing of personal information, users may contact:`,
+        },
+        { type: 'contact' },
             ],
         },
     ],

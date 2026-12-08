@@ -12,6 +12,7 @@ use App\Models\Payment;
 use App\Models\Project;
 use App\Services\Billings;
 use App\Services\ReservationFees;
+use App\Services\StaffNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -25,15 +26,21 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * index():   one row per project that has bills: contract price, paid,
  *            remaining and the next bill due.
  * project(): one project's bills, with its totals.
- * show():    one bill: its details, the GCash payment form, payment history
- *            and the billing dispute.
+ * show():    one bill: its details, what its amount is based on (with the full
+ *            quotation), the QR Ph payment form, payment history and the
+ *            billing dispute.
  *
  * The project page links here ("Pay now") for the reservation fee and the
- * down payment.
+ * final bill.
  */
 class BillingController extends Controller
 {
-    public function __construct(private Billings $billings, private ReservationFees $fees) {}
+    public function __construct(
+        private Billings $billings,
+        private ReservationFees $fees,
+        // Payments and disputes email the project's Project Manager.
+        private StaffNotifier $notifier,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -69,39 +76,20 @@ class BillingController extends Controller
     }
 
     /**
-     * A project's money summary and its bills (oldest first).
-     *
-     * Remaining: once the contract is verified, the contract price plus any
-     * additional charges, minus what is paid. Before that, the unpaid bills
-     * issued so far (the reservation fee).
+     * A project's money summary and its bills (oldest first). The money, the next
+     * bill and the billing status come from Billings::summary, shared with the
+     * Project Manager's Billing & Payments table.
      *
      * Fully paid: the contract is verified and nothing remains. Before the
      * contract, paying every bill so far is "nothing due", not fully paid,
-     * since the down payment and balance are still to come.
+     * since the final bill is still to come.
      *
      * @return array<string, mixed>
      */
     private function projectSummary(Project $project): array
     {
-        $bills = $project->billings->sortBy('billing_id')->values()->each->setRelation('project', $project);
-        $paid = $bills->filter(fn (Billing $b) => $this->billings->isPaid($b))->sum(fn (Billing $b) => (float) $b->amount);
-        $unpaidBilled = $bills
-            ->reject(fn (Billing $b) => $this->billings->isPaid($b) || $b->status === Billing::STATUS_OVERDUE)
-            ->sum(fn (Billing $b) => (float) $b->amount);
-
-        $verified = $project->contracts->firstWhere('status', Contract::STATUS_VERIFIED);
-        $extras = $bills->where('billing_type', Billing::TYPE_ADDITIONAL_CHARGE)->sum(fn (Billing $b) => (float) $b->amount);
-        $remaining = $verified
-            ? max(0, round((float) $verified->contract_data['quotation']['total'] + $extras - $paid, 2))
-            : $unpaidBilled;
-
-        $cards = $bills->map(fn (Billing $b) => $this->billings->card($b));
-
-        // The next bill to deal with: the earliest due among those not paid (and not overdue).
-        $next = $cards
-            ->filter(fn (array $c) => in_array($c['state'], [Billings::STATE_UNPAID, Billings::STATE_UNDER_REVIEW, Billings::STATE_DISPUTED], true))
-            ->sortBy('dueDate')
-            ->first();
+        $summary = $this->billings->summary($project, Billings::FOR_CUSTOMER);
+        $cards = $project->billings->sortBy('billing_id')->values()->map(fn (Billing $b) => $this->billings->card($b));
 
         return [
             'id' => $project->project_id,
@@ -110,16 +98,13 @@ class BillingController extends Controller
             'status' => ProjectController::statusOf($project),
             'url' => "/customer/billing/projects/{$project->project_id}",
             'contractPrice' => $this->billings->contractPrice($project),
-            'paid' => $paid,
-            'remaining' => $remaining,
-            'fullyPaid' => $verified !== null && $remaining <= 0,
-            'nextBill' => $next ? [
-                'kind' => $next['kind'], // reservation_fee | down_payment | balance | additional_charge
-                'title' => $next['title'],
-                'dueDate' => $next['dueDate'],
-                'state' => $next['state'],
-                'pastDue' => $next['pastDue'],
-            ] : null,
+            'total' => $summary['total'],
+            'paid' => $summary['paid'],
+            'remaining' => $summary['remaining'],
+            'fullyPaid' => $summary['fullyPaid'],
+            'billingStatus' => $summary['status'], // unpaid | overdue | under_review | disputed | cancelled | nothing_due | fully_paid
+            'attention' => $summary['attention'],
+            'nextBill' => $summary['nextBill'],
             'bills' => $cards->values(),
         ];
     }
@@ -129,7 +114,16 @@ class BillingController extends Controller
         $this->ensureOwned($request, $billing);
         $this->fees->cancelOverdue($billing->project->serviceRequest->customer_id);
 
-        $billing->refresh()->load(['payments', 'project.serviceRequest.eventType', 'project.serviceRequest.customer', 'project.status', 'project.billings']);
+        $billing->refresh()->load([
+            'payments',
+            'project.serviceRequest.eventType',
+            'project.serviceRequest.customer',
+            'project.serviceRequest.services.service',
+            'project.serviceRequest.preliminaryLayout.items.asset',
+            'project.status',
+            'project.billings',
+            'project.contracts',
+        ]);
         $project = $billing->project;
         $kind = $this->billings->kind($billing);
         $payBlocked = $this->billings->payBlockedReason($billing);
@@ -148,6 +142,7 @@ class BillingController extends Controller
                 'status' => $billing->status,
                 'description' => $billing->description,
                 'texts' => $this->texts($kind, $project->serviceRequest->reservationFeeBasis()),
+                'basis' => $this->basisOf($billing, $kind),
             ],
             // The payment form and history (same shape as before, for the payment panel).
             'payment' => [
@@ -176,7 +171,7 @@ class BillingController extends Controller
                 'payBlockedReason' => $payBlocked,
                 'expectedAmount' => (float) $billing->amount,
                 'dueDays' => $this->fees->dueDays(),
-                'gcash' => config('payments.gcash'),
+                'qrPh' => config('payments.qr_ph'),
                 'receipt' => ['maxMb' => (int) config('payments.receipt.max_mb', 5), 'types' => config('payments.receipt.mimes')],
             ],
             'dispute' => [
@@ -202,7 +197,7 @@ class BillingController extends Controller
         ]);
     }
 
-    /** A GCash payment for the whole bill, with its receipt. */
+    /** A QR Ph payment for the whole bill, with its receipt. */
     public function pay(PaymentRequest $request, Billing $billing): RedirectResponse
     {
         $this->ensureOwned($request, $billing);
@@ -225,7 +220,8 @@ class BillingController extends Controller
             return back()->withErrors(['paymentDate' => 'The payment date cannot be before the bill was issued.']);
         }
 
-        $this->fees->submit($billing, $data, $request->file('receipt'), $request->user());
+        $payment = $this->fees->submit($billing, $data, $request->file('receipt'), $request->user());
+        $this->notifier->paymentSent($billing, $payment);
 
         return back();
     }
@@ -239,6 +235,7 @@ class BillingController extends Controller
         }
 
         $this->billings->dispute($billing, trim($request->validated('details')), $request->file('proof'));
+        $this->notifier->billDisputed($billing, trim($request->validated('details')), $request->hasFile('proof'));
 
         return back();
     }
@@ -262,31 +259,119 @@ class BillingController extends Controller
         ProjectController::ensureOwned($request, $billing->project);
     }
 
+    /**
+     * What a bill's amount is a share of, for "10% of your initial quotation ₱68,075.00",
+     * with the full quotation for the "View full quotation" pop-up:
+     *  - reservation fee, standard: the initial quotation from the request
+     *    (the services, then the layout assets, at the prices saved then)
+     *  - reservation fee, custom (or no saved layout): the budget, no items
+     *  - final bill: the approved quotation in the verified contract, minus the
+     *    reservation fee paid
+     *  - additional charge: null (its description says what it is for)
+     *
+     * @return array<string, mixed>|null
+     */
+    private function basisOf(Billing $billing, string $kind): ?array
+    {
+        $project = $billing->project;
+        $request = $project->serviceRequest;
+
+        if ($kind === Billings::KIND_RESERVATION_FEE) {
+            $percent = (int) round((float) config('payments.reservation_fee.rate', 0.10) * 100);
+            $layout = $request->isCustom() ? null : $request->preliminaryLayout;
+
+            if ($layout === null) {
+                return [
+                    'percent' => $percent,
+                    'label' => 'your budget',
+                    'amount' => (float) ($request->budget_max ?? $request->budget_min),
+                    'quotation' => null,
+                ];
+            }
+
+            $services = $request->services->map(fn ($line) => [
+                'name' => $line->service?->service_name ?? 'Service',
+                'note' => $line->service?->service_category,
+                'quantity' => (int) $line->quantity,
+                'unitPrice' => (float) $line->unit_price,
+                'subtotal' => (float) $line->subtotal,
+            ]);
+            $assets = $layout->items->sortBy('layout_item_id')->map(fn ($item) => [
+                'name' => $item->isCustom() ? (string) $item->custom_item_name : ($item->asset?->asset_name ?? 'Design asset'),
+                'note' => $item->unit_price === null
+                    ? 'Your own item · priced later'
+                    : ($item->isCustom() ? (string) $item->custom_item_category : ($item->asset?->asset_category ?? null)),
+                'quantity' => (int) $item->quantity,
+                'unitPrice' => $item->unit_price === null ? null : (float) $item->unit_price,
+                'subtotal' => $item->subtotal === null ? null : (float) $item->subtotal,
+            ]);
+
+            return [
+                'percent' => $percent,
+                'label' => 'your initial quotation',
+                'amount' => (float) $layout->total_initial_cost,
+                'quotation' => [
+                    'title' => 'Initial quotation',
+                    'source' => 'From your service request, '.$request->request_date->format('M j, Y'),
+                    'items' => $services->concat($assets)->values(),
+                    'total' => (float) $layout->total_initial_cost,
+                    'note' => 'Initial only. The final price is set when you approve your design proposal.',
+                ],
+            ];
+        }
+
+        if ($kind === Billings::KIND_FINAL) {
+            $contract = $project->contracts->where('status', Contract::STATUS_VERIFIED)->sortByDesc('version_number')->first()
+                ?? $project->contracts->sortByDesc('version_number')->first();
+            $quotation = $contract?->contract_data['quotation'] ?? null;
+
+            if ($quotation === null) {
+                return null;
+            }
+
+            // "Contract price ₱210,400 − reservation fee ₱15,000 = ₱195,400"
+            return [
+                'percent' => 100,
+                'label' => 'your contract price',
+                'amount' => (float) $quotation['total'],
+                'deduction' => (float) ($contract->contract_data['payment']['reservationFeePaid'] ?? 0),
+                'quotation' => [
+                    'title' => 'Approved quotation',
+                    'source' => 'From your contract, design proposal version '.($quotation['version'] ?? 1),
+                    'items' => collect($quotation['items'] ?? [])->map(fn (array $i) => [
+                        'name' => $i['name'],
+                        'note' => $i['description'] ?? null,
+                        'quantity' => (int) $i['quantity'],
+                        'unitPrice' => (float) $i['unitPrice'],
+                        'subtotal' => (float) $i['subtotal'],
+                    ])->values(),
+                    'total' => (float) $quotation['total'],
+                    'note' => null,
+                ],
+            ];
+        }
+
+        return null;
+    }
+
     /** Wording for the payment panel, per kind of bill. @return array<string, string> */
     private function texts(string $kind, string $feeBasis = 'your budget'): array
     {
-        $down = (int) config('contract.payment.down_payment_percent', 50);
-
         return match ($kind) {
             Billings::KIND_RESERVATION_FEE => [
                 'heading' => "Reservation fee · 10% of {$feeBasis}",
                 'dueNote' => 'Pay in full by the due date. If it is not paid by then, your project is cancelled and the date is released.',
-                'pendingNote' => 'Our Project Manager will check your payment. Your event date is confirmed once it is verified.',
+                'pendingNote' => 'Our team will check your payment. Your event date is confirmed once it is verified.',
             ],
-            Billings::KIND_DOWN_PAYMENT => [
-                'heading' => "Down payment · {$down}% of the final billing",
-                'dueNote' => 'Pay in full by the due date. Work on your project starts once your down payment is verified.',
-                'pendingNote' => 'Our Project Manager will check your payment. Work on your project starts once it is verified.',
-            ],
-            Billings::KIND_BALANCE => [
-                'heading' => 'Remaining balance · '.(100 - $down).'% of the final billing',
-                'dueNote' => 'Pay in full by the due date, before your event.',
-                'pendingNote' => 'Our Project Manager will check your payment.',
+            Billings::KIND_FINAL => [
+                'heading' => 'Final bill · contract price minus the reservation fee',
+                'dueNote' => 'Pay it in full any time before your project is completed. Your project can only be completed once it is paid.',
+                'pendingNote' => 'Our team will check your payment.',
             ],
             default => [
                 'heading' => 'Additional charge',
                 'dueNote' => 'Pay in full by the due date.',
-                'pendingNote' => 'Our Project Manager will check your payment.',
+                'pendingNote' => 'Our team will check your payment.',
             ],
         };
     }

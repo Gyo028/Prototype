@@ -10,6 +10,7 @@ use App\Models\ProjectSchedule;
 use App\Models\ServiceRequest;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 
 /**
@@ -49,29 +50,24 @@ class CustomerDashboard
         $this->fees->cancelOverdue($customer->customer_id);
 
         $requests = $customer->serviceRequests()
-            ->with([
-                'eventType',
-                'customer',
-                'project.status',
-                'project.serviceRequest.eventType',
-                'project.serviceRequest.customer',
-                'project.schedules.outcome',
-                'project.billings.payments',
-                'project.reservationFee.payments',
-                'project.downPayment.payments',
-                'project.siteAccessDocuments',
-                'project.designProposals',
-                'project.contracts',
-            ])
+            ->with(['eventType', 'project'])
             ->latest('service_request_id')
             ->get();
+
+        // The customer and each project's service request are already in memory:
+        // attach them instead of loading them again (each query is a trip to the database).
+        foreach ($requests as $r) {
+            $r->setRelation('customer', $customer);
+            $r->project?->setRelation('serviceRequest', $r);
+        }
 
         if ($requests->isEmpty()) {
             return $this->empty($customer);
         }
 
-        /** @var Collection<int, Project> $projects */
-        $projects = $requests->pluck('project')->filter()->values();
+        /** @var EloquentCollection<int, Project> $projects */
+        $projects = new EloquentCollection($requests->pluck('project')->filter()->values()->all());
+        $this->progress->preload($projects);
         $open = $projects->reject(fn (Project $p) => $p->status->is_terminal)->values();
 
         return [
@@ -157,7 +153,8 @@ class CustomerDashboard
             'date' => $event->start_datetime->toDateString(),
             'startTime' => $event->start_datetime->format('H:i'),
             'endTime' => $event->end_datetime->format('H:i'),
-            'endDate' => $event->end_datetime->toDateString(),
+            // The event's last date: an event that runs past midnight still has one date.
+            'endDate' => ($project->serviceRequest->end_date ?? $project->serviceRequest->start_date)->toDateString(),
             'venue' => $project->serviceRequest->venue,
             'daysLeft' => (int) $today->diffInDays($this->dayOf($event->start_datetime)),
             'steps' => $steps->map(fn (array $s) => ['label' => $s['label'], 'state' => $s['state']])->values(),
@@ -228,7 +225,7 @@ class CustomerDashboard
         return match ($action['button']) {
             'Book now' => str_contains($action['title'], 'ocular')
                 ? 'Pick a date for our visit to your venue'
-                : 'Pick a date to meet our Project Manager',
+                : 'Pick a date to meet our team',
             'Upload documents' => 'Authorization letter and venue permit, before your visit',
             'Review design' => 'Approve it or ask for changes',
             'Sign contract' => str_contains($action['title'], 'not accepted')
@@ -265,6 +262,7 @@ class CustomerDashboard
                     'where' => match (true) {
                         $s->schedule_type === ProjectSchedule::TYPE_OCULAR_VISIT => 'At the venue',
                         $s->meeting_mode === ProjectSchedule::MODE_ONLINE => 'Online',
+                        $s->meeting_place !== null => 'Face to face · '.$s->meeting_place,
                         default => 'Face to face',
                     },
                     // A third-party venue's visit waits for the Project Manager to approve the documents.

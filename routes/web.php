@@ -4,6 +4,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use App\Http\Controllers\Auth\EmailVerificationController;
+use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\TechnicalAdmin\UserAccountController;
 use App\Http\Controllers\TechnicalAdmin\EmployeeController;
 use App\Http\Controllers\TechnicalAdmin\FaqController;
@@ -15,6 +16,7 @@ use App\Http\Controllers\TechnicalAdmin\ServicesAssetsController;
 use App\Http\Controllers\TechnicalAdmin\DesignThemeController;
 use App\Http\Controllers\TechnicalAdmin\LayoutAssetController;
 use App\Http\Controllers\TechnicalAdmin\DashboardController;
+use App\Http\Controllers\TechnicalAdmin\DemoModeController;
 use App\Http\Controllers\Customer\ServiceRequestController;
 use App\Http\Controllers\Customer\ProjectController as CustomerProjectController;
 use App\Http\Controllers\Customer\BillingController as CustomerBillingController;
@@ -26,19 +28,56 @@ use App\Http\Controllers\Customer\OcularVisitController;
 use App\Http\Controllers\Customer\PaymentController as CustomerPaymentController;
 use App\Http\Controllers\Customer\ProfileController as CustomerProfileController;
 use App\Http\Controllers\Customer\RequestController as CustomerRequestController;
+use App\Http\Controllers\Customer\VenueController;
 use App\Http\Controllers\DesignSpecialist;
 use App\Http\Controllers\Bookkeeper\ExpenseController;
 use App\Http\Controllers\Bookkeeper\FinancialReportController;
 use App\Http\Controllers\ProjectExpenseRecordController;
 use App\Http\Controllers\ProjectManager\ServiceRequestController as PmServiceRequestController;
 use App\Http\Controllers\ProjectManager\ProjectController as PmProjectController;
+use App\Http\Controllers\ProjectManager\ProjectStatusController as PmProjectStatusController;
+use App\Http\Controllers\Owner\CalendarController as OwnerCalendarController;
+use App\Http\Controllers\Owner\DesignProposalController as OwnerDesignProposalController;
+use App\Http\Controllers\Owner\ProjectController as OwnerProjectController;
 use App\Http\Controllers\ProjectManager\ConsultationController as PmConsultationController;
 use App\Http\Controllers\ProjectManager\PaymentController as PmPaymentController;
+use App\Http\Controllers\ProjectManager\SiteAssessmentController as PmSiteAssessmentController;
+use App\Http\Controllers\ProjectManager\OcularVisitController as PmOcularVisitController;
+use App\Http\Controllers\ProjectManager\SiteAccessDocumentController as PmSiteAccessDocumentController;
+use App\Http\Controllers\ProjectManager\DesignAssignmentController as PmDesignAssignmentController;
+use App\Http\Controllers\ProjectManager\DesignProposalController as PmDesignProposalController;
+use App\Http\Controllers\ProjectManager\ContractController as PmContractController;
+use App\Http\Controllers\ProjectManager\AdditionalChargeController as PmAdditionalChargeController;
+use App\Http\Controllers\ProjectManager\DisputeController as PmDisputeController;
+use App\Http\Controllers\ProjectManager\EventDateController as PmEventDateController;
+use App\Http\Controllers\ProjectManager\ExecutionScheduleController as PmExecutionScheduleController;
+use App\Http\Controllers\ProjectManager\CalendarController as PmCalendarController;
+use App\Http\Controllers\ProjectManager\BillingController as PmBillingController;
+use App\Http\Controllers\ProjectManager\DashboardController as PmDashboardController;
+use App\Http\Controllers\ProjectManager\MeetingLinkController as PmMeetingLinkController;
+use App\Http\Controllers\ProjectManager\WorkOrderController as PmWorkOrderController;
 use App\Http\Controllers\PublicSiteController;
+use App\Http\Controllers\WorkOrderFilesController;
+use App\Http\Controllers\StaffProfileController;
+
+
 
 
 
 Route::get('/', [PublicSiteController::class, 'landing'])->name('home');
+
+// Address suggestions on the register page (Google Places, VenuePlaces):
+// open to visitors, a few searches a minute each, since they share the daily quota.
+Route::middleware(['guest', 'throttle:15,1'])->group(function () {
+    Route::get('/places', [VenueController::class, 'suggest'])->name('places.suggest');
+    Route::get('/places/{placeId}', [VenueController::class, 'show'])->name('places.show');
+});
+
+// "Continue with Google" (GoogleController): to Google and back, in a small window when the browser allows it.
+Route::middleware('guest')->prefix('auth/google')->name('google.')->group(function () {
+    Route::get('redirect', [GoogleController::class, 'redirect'])->name('redirect');
+    Route::get('callback', [GoogleController::class, 'callback'])->name('callback');
+});
 
 // Email verification without logging in (the login page's "Verify your email" modal).
 Route::post('/email/verification/resend', [EmailVerificationController::class, 'resend'])
@@ -52,6 +91,15 @@ Route::get('/our-works', [PublicSiteController::class, 'ourWorks'])->name('our-w
 Route::get('/services/corporate-events', [PublicSiteController::class, 'corporateEvents'])->name('services.corporate-events');
 Route::get('/services/special-occasions', [PublicSiteController::class, 'specialOccasions'])->name('services.special-occasions');
 Route::get('/services/custom-fabrication', [PublicSiteController::class, 'customProjects'])->name('services.custom-fabrication');
+
+// The project files linked from a work order email: signed links for the Heads, who have no accounts.
+Route::middleware(['signed', 'throttle:60,1'])->group(function () {
+    Route::get('work-orders/{schedule}', [WorkOrderFilesController::class, 'show'])->name('work-orders.files');
+    Route::get('work-orders/{schedule}/files/{kind}/{id?}', [WorkOrderFilesController::class, 'file'])
+        ->whereIn('kind', ['order', 'instructions', 'design', 'site'])
+        ->whereNumber('id')
+        ->name('work-orders.file');
+});
 Route::get('/terms', [PublicSiteController::class, 'terms'])->name('terms');
 Route::get('/privacy', [PublicSiteController::class, 'privacy'])->name('privacy');
 
@@ -106,6 +154,8 @@ Route::middleware(['auth', 'verified', 'role:technical_admin'])
         Route::patch('employees/{employee}', [EmployeeController::class, 'update'])->name('employees.update');
         Route::patch('employees/{employee}/archive', [EmployeeController::class, 'archive'])->name('employees.archive');
         Route::patch('employees/{employee}/restore', [EmployeeController::class, 'restore'])->name('employees.restore');
+        Route::get('demo-mode', [DemoModeController::class, 'index'])->name('demo-mode');
+        Route::patch('demo-mode', [DemoModeController::class, 'update'])->name('demo-mode.update');
     });
 
 Route::middleware(['auth', 'verified', 'role:customer'])
@@ -115,10 +165,16 @@ Route::middleware(['auth', 'verified', 'role:customer'])
         Route::get('/', [CustomerDashboardController::class, 'index'])->name('dashboard');
         Route::get('new-request', [ServiceRequestController::class, 'create'])->name('new-request');
         Route::post('new-request', [ServiceRequestController::class, 'store'])->name('new-request.store');
+        // Venue suggestions (Google Places), limited per customer so the daily quota lasts.
+        Route::middleware('throttle:40,1')->group(function () {
+            Route::get('venues', [VenueController::class, 'suggest'])->name('venues.suggest');
+            Route::get('venues/{placeId}', [VenueController::class, 'show'])->name('venues.show');
+        });
         Route::get('projects', [CustomerProjectController::class, 'index'])->name('projects');
         // The layout canvas on its own, full screen, in a new tab (filled from the page that opened it).
         Route::inertia('layout-view', 'customer/layout-view')->name('layout-view');
         Route::get('requests/{serviceRequest}', [CustomerRequestController::class, 'show'])->name('requests.show');
+        Route::get('requests/{serviceRequest}/summary', [CustomerRequestController::class, 'summary'])->name('requests.summary');
         Route::get('requests/{serviceRequest}/files/{file}', [CustomerRequestController::class, 'file'])->name('requests.files.show');
         Route::get('projects/{project}', [CustomerProjectController::class, 'show'])->name('projects.show');
         Route::post('projects/{project}/consultation', [ConsultationController::class, 'store'])->name('projects.consultation.store');
@@ -136,6 +192,7 @@ Route::middleware(['auth', 'verified', 'role:customer'])
         Route::get('projects/{project}/design-files/{file}', [DesignProposalController::class, 'file'])->name('projects.design.files.show');
         Route::post('projects/{project}/contract/sign', [CustomerContractController::class, 'sign'])->name('projects.contract.sign');
         Route::post('projects/{project}/contract/upload', [CustomerContractController::class, 'upload'])->name('projects.contract.upload');
+        Route::post('projects/{project}/contract/report', [CustomerContractController::class, 'report'])->name('projects.contract.report');
         Route::get('projects/{project}/contracts/{contract}/file', [CustomerContractController::class, 'file'])->name('projects.contract.file');
         Route::get('billing', [CustomerBillingController::class, 'index'])->name('billing');
         Route::get('billing/projects/{project}', [CustomerBillingController::class, 'project'])->name('billing.project');
@@ -144,6 +201,7 @@ Route::middleware(['auth', 'verified', 'role:customer'])
         Route::post('billing/{billing}/dispute', [CustomerBillingController::class, 'dispute'])->name('billing.dispute');
         Route::get('billing/{billing}/dispute-proof', [CustomerBillingController::class, 'disputeProof'])->name('billing.dispute-proof');
         Route::get('payments/{payment}/receipt', [CustomerPaymentController::class, 'receipt'])->name('payments.receipt');
+        Route::inertia('notifications', 'shared/notifications')->name('notifications');
         Route::get('profile', [CustomerProfileController::class, 'edit'])->name('profile');
         Route::patch('profile', [CustomerProfileController::class, 'update'])->name('profile.update');
     });
@@ -152,31 +210,83 @@ Route::middleware(['auth', 'verified', 'role:project_manager'])
     ->prefix('project-manager')
     ->name('project-manager.')
     ->group(function () {
-        Route::inertia('/', 'project-manager/dashboard')->name('dashboard');
-                // Backlog #13: Service Requests
+        // Dashboard
+        Route::get('/', [PmDashboardController::class, 'index'])->name('dashboard');
+        // Service Requests
         Route::get('service-requests', [PmServiceRequestController::class, 'index'])->name('service-requests');
         Route::get('service-requests/{serviceRequest}', [PmServiceRequestController::class, 'show'])->name('service-requests.show');
         Route::patch('service-requests/{serviceRequest}/approve', [PmServiceRequestController::class, 'approve'])->name('service-requests.approve');
         Route::patch('service-requests/{serviceRequest}/reject', [PmServiceRequestController::class, 'reject'])->name('service-requests.reject');
         Route::get('service-requests/{serviceRequest}/files/{file}', [PmServiceRequestController::class, 'file'])->name('service-requests.file');
-                // Projects (connected step by step) and backlog #16: Consultation
+        // Projects and the consultation
         Route::get('projects', [PmProjectController::class, 'index'])->name('projects');
         Route::get('projects/{project}', [PmProjectController::class, 'show'])->name('projects.show');
         Route::patch('projects/{project}/consultation', [PmConsultationController::class, 'update'])->name('projects.consultation');
-                // Backlog #27: Verify online payments
+        Route::patch('projects/{project}/consultation/decision', [PmConsultationController::class, 'decide'])->name('projects.consultation.decision');
+        // Verify online payments
         Route::patch('projects/{project}/payments/{payment}/verify', [PmPaymentController::class, 'verify'])->name('projects.payments.verify');
         Route::patch('projects/{project}/payments/{payment}/reject', [PmPaymentController::class, 'reject'])->name('projects.payments.reject');
         Route::get('payments/{payment}/receipt', [PmPaymentController::class, 'receipt'])->name('payments.receipt');
-        Route::inertia('billing-payments', 'project-manager/billing-payments')->name('billing-payments');
+        // Record cash / cheque payments
+        Route::post('projects/{project}/payments', [PmPaymentController::class, 'record'])->name('projects.payments.record');
+        // Add additional charges
+        Route::post('projects/{project}/additional-charges', [PmAdditionalChargeController::class, 'store'])->name('projects.additional-charges');
+        // Review and resolve billing disputes
+        Route::patch('projects/{project}/disputes/{billing}/review', [PmDisputeController::class, 'review'])->name('projects.disputes.review');
+        Route::patch('projects/{project}/disputes/{billing}/resolve', [PmDisputeController::class, 'resolve'])->name('projects.disputes.resolve');
+        Route::get('projects/{project}/disputes/{billing}/proof', [PmDisputeController::class, 'proof'])->name('projects.disputes.proof');
+        // Fabrication and installation: schedule or reschedule a stage (each sends the work order), resend, files
+        Route::put('projects/{project}/execution-schedule/{phase}', [PmExecutionScheduleController::class, 'store'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.execution-schedule');
+        Route::put('projects/{project}/execution-schedule/{phase}/reschedule', [PmExecutionScheduleController::class, 'reschedule'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.execution-schedule.reschedule');
+        Route::post('projects/{project}/work-orders/{phase}', [PmWorkOrderController::class, 'send'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.work-orders.send');
+        Route::get('projects/{project}/work-orders/{schedule}/{file}', [PmWorkOrderController::class, 'file'])->whereIn('file', ['pdf', 'instructions'])->name('projects.work-orders.file');
+        // Update the project's status
+        Route::post('projects/{project}/assignments/{phase}/complete', [PmProjectStatusController::class, 'complete'])->whereIn('phase', ['fabrication', 'installation'])->name('projects.assignments.complete');
+        Route::patch('projects/{project}/status', [PmProjectStatusController::class, 'update'])->name('projects.status');
+        // Move the event to a later date (agreed with the customer), with the reason
+        Route::patch('projects/{project}/event-date', [PmEventDateController::class, 'update'])->name('projects.event-date');
+        // The online consultation's meeting link, emailed to the customer
+        Route::patch('projects/{project}/consultation/meeting-link', [PmMeetingLinkController::class, 'send'])->name('projects.consultation.meeting-link');
+        // Site assessment (and the site access documents)
+        Route::post('projects/{project}/site-assessment', [PmSiteAssessmentController::class, 'store'])->name('projects.site-assessment');
+        Route::get('projects/{project}/site-assessment/files/{file}', [PmSiteAssessmentController::class, 'file'])->name('projects.site-assessment.file');
+        Route::patch('projects/{project}/ocular-visit/confirm', [PmOcularVisitController::class, 'confirm'])->name('projects.ocular-visit.confirm');
+        Route::patch('projects/{project}/site-access-documents/request', [PmOcularVisitController::class, 'requestDocuments'])->name('projects.site-access-documents.request');
+        Route::patch('projects/{project}/ocular-visit/reschedule', [PmOcularVisitController::class, 'reschedule'])->name('projects.ocular-visit.reschedule');
+        Route::get('projects/{project}/site-access-documents/{document}', [PmSiteAccessDocumentController::class, 'show'])->name('projects.site-access-documents.show');
+        // Assign a Design Specialist
+        Route::patch('projects/{project}/design-assignment', [PmDesignAssignmentController::class, 'update'])->name('projects.design-assignment');
+        Route::patch('projects/{project}/design-assignment/deadline', [PmDesignAssignmentController::class, 'deadline'])->name('projects.design-assignment.deadline');
+        // Review the design proposal
+        Route::patch('projects/{project}/design-proposal/approve', [PmDesignProposalController::class, 'approve'])->name('projects.design-proposal.approve');
+        Route::patch('projects/{project}/design-proposal/return', [PmDesignProposalController::class, 'returnForRevision'])->name('projects.design-proposal.return');
+        Route::get('projects/{project}/design-proposal/files/{file}', [PmDesignProposalController::class, 'file'])->name('projects.design-proposal.file');
+        // Capstone Scope #14: the finalized quotation as a PDF
+        Route::get('projects/{project}/design-proposal/quotation', [PmDesignProposalController::class, 'quotation'])->name('projects.design-proposal.quotation');
+        // The project contract: correct the event details before signing, then verify or reject it
+        Route::patch('projects/{project}/contract/details', [PmContractController::class, 'details'])->name('projects.contract.details');
+        Route::patch('projects/{project}/contract/approve', [PmContractController::class, 'approve'])->name('projects.contract.approve');
+        Route::patch('projects/{project}/contract/reject', [PmContractController::class, 'reject'])->name('projects.contract.reject');
+        Route::get('projects/{project}/contracts/{contract}/file', [PmContractController::class, 'file'])->name('projects.contract.file');
+        // Billing & Payments: the list, one project's bills, one bill
+        Route::get('billing-payments', [PmBillingController::class, 'index'])->name('billing-payments');
+        Route::get('billing-payments/projects/{project}', [PmBillingController::class, 'project'])->name('billing-payments.project');
+        Route::get('billing-payments/bills/{billing}', [PmBillingController::class, 'show'])->name('billing-payments.bill');
+        // The calendar of every project's milestones
+        Route::get('calendar', [PmCalendarController::class, 'index'])->name('calendar');
     });
 
 Route::middleware(['auth', 'verified', 'role:design_specialist'])
     ->prefix('design-specialist')
     ->name('design-specialist.')
     ->group(function () {
-        Route::get('/', [DesignSpecialist\DashboardController::class, 'index'])->name('dashboard');
+        Route::get('/', fn () => to_route('design-specialist.projects'))->name('dashboard');
         Route::get('projects', [DesignSpecialist\ProjectController::class, 'index'])->name('projects');
         Route::get('projects/{project}', [DesignSpecialist\ProjectController::class, 'show'])->name('projects.show');
+        Route::get('projects/{project}/request-files/{file}', [DesignSpecialist\ProjectController::class, 'requestFile'])->name('projects.request-files.show');
+        Route::get('projects/{project}/site-assessment/files/{file}', [DesignSpecialist\ProjectController::class, 'siteAssessmentFile'])->name('projects.site-assessment.files.show');
+        Route::post('projects/{project}/proposal', [DesignSpecialist\DesignProposalController::class, 'save'])->name('projects.proposal.save');
+        Route::get('projects/{project}/proposal-files/{file}', [DesignSpecialist\DesignProposalController::class, 'file'])->name('projects.proposal-files.show');
     });
 
 Route::middleware(['auth', 'verified', 'role:owner'])
@@ -184,6 +294,19 @@ Route::middleware(['auth', 'verified', 'role:owner'])
     ->name('owner.')
     ->group(function () {
         Route::inertia('/', 'owner/dashboard')->name('dashboard');
+        Route::get('projects', [OwnerProjectController::class, 'index'])->name('projects');
+        Route::get('projects/{project}', [OwnerProjectController::class, 'show'])->name('projects.show');
+        // "View project details": the original request, read-only, and its files
+        Route::get('projects/{project}/request', [OwnerProjectController::class, 'request'])->name('projects.request');
+        Route::get('requests/{serviceRequest}/files/{file}', [PmServiceRequestController::class, 'file'])->name('requests.file');
+        // Final records shown on the project page: assessment and consultation files, the verified contract
+        Route::get('projects/{project}/files/{file}', [PmSiteAssessmentController::class, 'file'])->name('projects.file');
+        Route::get('projects/{project}/contracts/{contract}/file', [PmContractController::class, 'file'])->name('projects.contract.file');
+        Route::get('calendar', [OwnerCalendarController::class, 'index'])->name('calendar');
+        // The Owner's review of a design proposal, done on the project page (Project Manager → Owner → customer)
+        Route::patch('design-proposals/{project}/approve', [OwnerDesignProposalController::class, 'approve'])->name('design-proposals.approve');
+        Route::patch('design-proposals/{project}/return', [OwnerDesignProposalController::class, 'returnForRevision'])->name('design-proposals.return');
+        Route::get('design-proposals/{project}/files/{file}', [OwnerDesignProposalController::class, 'file'])->name('design-proposals.file');
     });
 
 Route::middleware(['auth', 'verified', 'role:bookkeeper'])
@@ -202,6 +325,20 @@ Route::middleware(['auth', 'verified', 'role:bookkeeper'])
     });
 
 // An expense's receipt and change trail, viewable by the Bookkeeper, Owner and Project Manager.
+// Every staff role: My Profile (from the user in the top bar) and Notifications (coming soon),
+// under the role's own section, e.g. /project-manager/profile.
+foreach (['technical_admin', 'project_manager', 'design_specialist', 'owner', 'bookkeeper'] as $staffRole) {
+    $section = str_replace('_', '-', $staffRole);
+    Route::middleware(['auth', 'verified', "role:{$staffRole}"])
+        ->prefix($section)
+        ->name("{$section}.")
+        ->group(function () {
+            Route::get('profile', [StaffProfileController::class, 'edit'])->name('profile');
+            Route::patch('profile', [StaffProfileController::class, 'update'])->name('profile.update');
+            Route::inertia('notifications', 'shared/notifications')->name('notifications');
+        });
+}
+
 Route::middleware(['auth', 'verified', 'role:bookkeeper,owner,project_manager'])
     ->prefix('project-expenses')
     ->name('project-expenses.')

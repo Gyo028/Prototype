@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { Box, CheckCircle2, Download, ExternalLink, FileText, History, Link2, MessageSquare, Palette, Receipt } from 'lucide-react';
+import { Box, Check, CheckCircle2, ChevronDown, Download, ExternalLink, FileText, History, ListChecks, MessageSquare, Palette } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
@@ -10,12 +10,25 @@ import { Field, GoldButton, OutlineButton, Pill, cx, textareaClass } from '@/com
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 /*
- * Review, approve or request revisions of the design proposal (Plan Project, step 4).
+ * The Proposal step (the project status stays "Designing"): review, approve or ask
+ * for changes to the design proposal. One card, so it reads without much scrolling:
  *
- * The customer sees the newest version approved by the Project Manager and the
- * Owner: the 2D design, any 3D output, and the quotation's line items. They
- * approve it (the project moves to Contract) or ask for changes with comments;
- * the designer then prepares the next version. Earlier versions stay listed.
+ *  - top: the version, its status and dates, and the quotation total with
+ *    View quotation (the line items, reservation fee paid and remaining balance
+ *    in a pop-up)
+ *  - your comments, when you asked for changes
+ *  - while it waits for you: the 3 review steps (open the design, check the
+ *    quotation, approve or request changes), ticking off as you open things
+ *  - the files as tiles, two per row: the 2D design and the 3D visualization
+ *    (files, or the shared Google Drive / OneDrive link for raw 3D files). The designer's
+ *    "other" files aren't shown to customers: they can be anything, with no label.
+ *  - while it waits for you: Request changes and Approve proposal in a bar at the
+ *    bottom (side by side on phones)
+ *  - earlier versions, folded
+ *
+ * Approving moves the project to Contract; asking for changes sends comments to the
+ * Design Specialist, who prepares the next version. The header band already says
+ * where things stand (e.g. a revision in progress), so the card doesn't repeat it.
  */
 
 type Props = {
@@ -26,13 +39,17 @@ type Props = {
 const DECISION: Record<DesignProposalVersion['decision'], { label: string; tone: 'yellow' | 'green' | 'red' }> = {
     pending: { label: 'Waiting for your review', tone: 'yellow' },
     approved: { label: 'Approved', tone: 'green' },
-    revision_requested: { label: 'Revision requested', tone: 'red' },
+    revision_requested: { label: 'Changes requested', tone: 'red' },
 };
 
 export default function DesignProposalPanel({ projectId, design }: Props) {
-    const { latest, history, canDecide, revisionInProgress, reservationFeePaid, remarksMax } = design;
+    const { latest, history, canDecide, reservationFeePaid, remarksMax } = design;
 
     const [dialog, setDialog] = useState<'approve' | 'revise' | null>(null);
+    const [quotation, setQuotation] = useState<DesignProposalVersion | null>(null);
+    // The review guide ticks off as the customer opens the files and the quotation.
+    const [openedFiles, setOpenedFiles] = useState(false);
+    const [openedQuotation, setOpenedQuotation] = useState(false);
     const [comments, setComments] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
@@ -64,8 +81,8 @@ export default function DesignProposalPanel({ projectId, design }: Props) {
                     }
                     toast.success(
                         kind === 'approve'
-                            ? 'Design approved. Your contract and final billing are next.'
-                            : 'Revision request sent. We will let you know when the new version is ready.',
+                            ? 'Proposal approved. Your contract and final billing are next.'
+                            : 'Changes requested. We will let you know when the new version is ready.',
                     );
                     setDialog(null);
                 },
@@ -78,53 +95,87 @@ export default function DesignProposalPanel({ projectId, design }: Props) {
     if (!latest) {
         return (
             <Block>
-                <BlockHeader title="Design proposal" icon={<Palette className="size-5" />} />
+                <BlockHeader title="Your proposal" icon={<Palette className="size-5" />} />
                 <Notice>
                     {design.designerAssigned
-                        ? 'Our Design Specialist is preparing your design proposal and quotation. It will appear here once our Project Manager and Owner have reviewed it.'
-                        : 'A Design Specialist will be assigned to your project soon.'}
+                        ? 'Our team is preparing your design and quotation. It will appear here once our team has reviewed it.'
+                        : 'Our team will start on your design soon.'}
                 </Notice>
             </Block>
         );
     }
 
+    const d = DECISION[latest.decision];
+
     return (
-        <div className="grid gap-4">
-            {revisionInProgress && (
-                <Notice>
-                    You asked for changes to version {latest.version}. Our Design Specialist is working on the next version; it will appear here once our
-                    Project Manager and Owner have reviewed it.
-                </Notice>
-            )}
-
-            <ProposalBlock proposal={latest} reservationFeePaid={reservationFeePaid} current />
-
-            {canDecide && (
-                <Block className="border-gold/50 bg-gold/5">
-                    <h3 className="font-bold text-ink">What do you think?</h3>
-                    <p className="mt-1 text-sm text-ink-soft">
-                        Approve the design and quotation to move on to your contract, or tell us what you would like changed.
+        <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
+            {/* Version, status and dates; the quotation total with View quotation. */}
+            <div className="flex flex-col gap-3 border-b border-black/10 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 text-base font-bold text-ink">
+                        Version {latest.version} <Pill tone={d.tone}>{d.label}</Pill>
                     </p>
-                    <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                        <GoldButton onClick={() => open('approve')}>
-                            <CheckCircle2 className="size-4" /> Approve Design
-                        </GoldButton>
-                        <OutlineButton onClick={() => open('revise')}>
-                            <MessageSquare className="size-4" /> Request Revisions
-                        </OutlineButton>
+                    <p className="text-xs text-ink-soft">{dateLine(latest)}</p>
+                </div>
+                <div className="flex items-center justify-between gap-4 sm:justify-end">
+                    <div className="sm:text-right">
+                        <p className="text-[11px] text-ink-soft">Quotation</p>
+                        <p className="text-lg leading-tight font-bold text-ink">{peso(latest.quotationAmount)}</p>
                     </div>
-                </Block>
+                    <OutlineButton
+                        onClick={() => {
+                            setQuotation(latest);
+                            setOpenedQuotation(true);
+                        }}
+                        className="shrink-0"
+                    >
+                        <ListChecks className="size-4" /> View quotation
+                    </OutlineButton>
+                </div>
+            </div>
+
+            {latest.decision === 'revision_requested' && latest.comments && (
+                <div className="border-b border-black/10 bg-neutral-50 px-4 py-3 sm:px-5">
+                    <Comments text={latest.comments} date={latest.decidedAt} />
+                </div>
             )}
 
-            {history.length > 0 && (
-                <Block>
-                    <BlockHeader title="Earlier versions" description="What you saw before, and your comments" icon={<History className="size-5" />} />
-                    <ul className="grid gap-3">
-                        {history.map((p) => (
-                            <EarlierVersion key={p.id} proposal={p} />
-                        ))}
-                    </ul>
-                </Block>
+            {/* How to review it: only while it waits for the customer. */}
+            {canDecide && (
+                <Guide
+                    steps={[
+                        { title: 'Open the design', hint: 'The 2D design PDF and the 3D files', done: openedFiles },
+                        { title: 'Check the quotation', hint: "Every item, and what's left after your reservation fee", done: openedQuotation },
+                        { title: 'Approve or request changes', hint: 'Approving prepares your contract', done: false },
+                    ]}
+                />
+            )}
+
+            <Files proposal={latest} onOpen={() => setOpenedFiles(true)} />
+
+            {/* Waiting for the customer: the decision, buttons on the right (side by side on phones too). */}
+            {canDecide && (
+                <div className="flex flex-col gap-3 border-t border-gold/40 bg-gold/10 px-4 py-3 sm:px-5 md:flex-row md:items-center md:justify-between">
+                    <p className="text-xs text-ink-soft">Approve to move on to your contract, or tell us what to change.</p>
+                    <div className="grid grid-cols-2 gap-2 md:flex md:shrink-0">
+                        <OutlineButton onClick={() => open('revise')} className="w-full md:w-auto">
+                            <MessageSquare className="size-4" /> Request changes
+                        </OutlineButton>
+                        <GoldButton onClick={() => open('approve')} className="w-full md:w-auto">
+                            <CheckCircle2 className="size-4" /> Approve <span className="hidden sm:inline">proposal</span>
+                        </GoldButton>
+                    </div>
+                </div>
+            )}
+
+            {history.length > 0 && <EarlierVersions versions={history} onQuotation={setQuotation} />}
+
+            {quotation && (
+                <QuotationDialog
+                    proposal={quotation}
+                    reservationFeePaid={quotation.id === latest.id ? reservationFeePaid : null}
+                    onClose={() => setQuotation(null)}
+                />
             )}
 
             <Dialog open={dialog === 'approve'} onOpenChange={(o) => !o && setDialog(null)}>
@@ -132,14 +183,16 @@ export default function DesignProposalPanel({ projectId, design }: Props) {
                     <DialogHeader>
                         <DialogTitle>Approve version {latest.version}?</DialogTitle>
                         <DialogDescription>
-                            You approve this design and the quotation of <b>{peso(latest.quotationAmount)}</b>. Your contract and final billing are prepared
-                            next. This can't be undone here; contact our Project Manager if you change your mind.
+                            You approve this design and the quotation of <b>{peso(latest.quotationAmount)}</b>. Your contract and final billing are
+                            prepared next. This can't be undone here; contact our team if you change your mind.
                         </DialogDescription>
                     </DialogHeader>
                     {error && <Notice tone="error">{error}</Notice>}
-                    <DialogFooter>
-                        <OutlineButton onClick={() => setDialog(null)}>Back</OutlineButton>
-                        <GoldButton onClick={() => submit('approve')} disabled={saving}>
+                    <DialogFooter className="flex-row justify-center gap-2 sm:justify-center">
+                        <OutlineButton onClick={() => setDialog(null)} className="flex-1 sm:flex-none">
+                            Back
+                        </OutlineButton>
+                        <GoldButton onClick={() => submit('approve')} disabled={saving} className="flex-1 sm:flex-none">
                             {saving ? 'Approving…' : 'Yes, Approve'}
                         </GoldButton>
                     </DialogFooter>
@@ -149,8 +202,8 @@ export default function DesignProposalPanel({ projectId, design }: Props) {
             <Dialog open={dialog === 'revise'} onOpenChange={(o) => !o && setDialog(null)}>
                 <DialogContent className="sm:max-w-xl">
                     <DialogHeader>
-                        <DialogTitle>Request revisions to version {latest.version}</DialogTitle>
-                        <DialogDescription>Tell our Design Specialist what to change: colours, pieces, layout or the quotation.</DialogDescription>
+                        <DialogTitle>Request changes to version {latest.version}</DialogTitle>
+                        <DialogDescription>Tell our team what to change: colours, pieces, layout or the quotation.</DialogDescription>
                     </DialogHeader>
                     <Field label="Your comments" htmlFor="design-comments" required error={error ?? undefined}>
                         <textarea
@@ -165,236 +218,294 @@ export default function DesignProposalPanel({ projectId, design }: Props) {
                             {comments.length}/{remarksMax}
                         </span>
                     </Field>
-                    <DialogFooter>
-                        <OutlineButton onClick={() => setDialog(null)}>Back</OutlineButton>
-                        <GoldButton onClick={() => submit('revise')} disabled={saving}>
-                            {saving ? 'Sending…' : 'Send Revision Request'}
+                    <DialogFooter className="flex-row justify-center gap-2 sm:justify-center">
+                        <OutlineButton onClick={() => setDialog(null)} className="flex-1 sm:flex-none">
+                            Back
+                        </OutlineButton>
+                        <GoldButton onClick={() => submit('revise')} disabled={saving} className="flex-1 sm:flex-none">
+                            {saving ? 'Sending…' : 'Send Request'}
                         </GoldButton>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
-        </div>
+        </section>
     );
 }
 
-/** One version: its status, files and quotation. */
-function ProposalBlock({ proposal: p, reservationFeePaid, current = false }: { proposal: DesignProposalVersion; reservationFeePaid: number | null; current?: boolean }) {
-    const d = DECISION[p.decision];
+/** "Sent Nov 29, 2026 · you approved it Nov 30" */
+function dateLine(p: DesignProposalVersion): string {
+    const sent = p.submittedAt ? `Sent ${formatDate(p.submittedAt)}` : '';
+    const decided =
+        p.decidedAt && p.decision !== 'pending'
+            ? `you ${p.decision === 'approved' ? 'approved it' : 'asked for changes'} ${formatDate(p.decidedAt)}`
+            : '';
+    return [sent, decided].filter(Boolean).join(' · ');
+}
 
-    return (
-        <Block>
-            <BlockHeader
-                title={`Design proposal · Version ${p.version}`}
-                description={p.submittedAt ? `Submitted ${formatDate(p.submittedAt)}` : undefined}
-                icon={<Palette className="size-5" />}
-                action={<Pill tone={d.tone}>{d.label}</Pill>}
+/**
+ * The 2D design and the 3D visualization as tiles, two per row (stacked on phones):
+ * the design files, any 3D files, and the shared link for raw 3D files.
+ */
+function Files({ proposal: p, onOpen }: { proposal: DesignProposalVersion; onOpen?: () => void }) {
+    const tiles: ReactNode[] = [
+        ...p.designFiles.map((f) => (
+            <FileTile
+                key={`d${f.id}`}
+                kind={`2D design${f.extension === 'pdf' ? ' · PDF' : ''}`}
+                icon={<FileText className="size-5" />}
+                file={f}
+                onOpen={onOpen}
             />
+        )),
+        ...p.visualizationFiles.map((f) => (
+            <FileTile key={`v${f.id}`} kind="3D visualization" icon={<Box className="size-5" />} file={f} onOpen={onOpen} />
+        )),
+    ];
 
-            {p.decision === 'approved' && p.decidedAt && (
-                <p className="mb-4 flex items-center gap-2 text-sm text-ink">
-                    <CheckCircle2 className="size-4 text-green-700" /> You approved this version on {formatDate(p.decidedAt)}.
-                </p>
-            )}
-            {p.decision === 'revision_requested' && p.comments && current && <Comments text={p.comments} date={p.decidedAt} />}
+    if (p.externalLink) {
+        const where = linkProvider(p.externalLink);
+        tiles.push(
+            <Tile
+                key="link"
+                kind="3D visualization · shared folder"
+                icon={<Box className="size-5" />}
+                name={where ? `Raw 3D files on ${where}` : 'Raw 3D files (shared link)'}
+                note="Opens in a new tab. You may need a 3D app to open the files."
+            >
+                <a href={p.externalLink} target="_blank" rel="noreferrer" onClick={onOpen} className="inline-flex items-center gap-1 hover:underline">
+                    <ExternalLink className="size-3.5" /> Open link
+                </a>
+            </Tile>,
+        );
+    }
 
-            <Section title="2D design" icon={<FileText className="size-4" />}>
-                {p.designFiles.length > 0 ? (
-                    <ul className="grid gap-2">
-                        {p.designFiles.map((f) => (
-                            <FileRow key={f.id} file={f} />
-                        ))}
-                    </ul>
-                ) : (
-                    <p className="text-sm text-ink-soft">No file attached.</p>
-                )}
-            </Section>
-
-            {(p.visualizationFiles.length > 0 || p.externalLink) && (
-                <Section title="3D visualization" icon={<Box className="size-4" />}>
-                    <ul className="grid gap-2">
-                        {p.visualizationFiles.map((f) => (
-                            <FileRow key={f.id} file={f} />
-                        ))}
-                        {p.externalLink && (
-                            <li className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 p-3 text-sm">
-                                <span className="flex min-w-0 items-center gap-2 font-semibold text-ink">
-                                    <Link2 className="size-5 shrink-0 text-gold-dark" /> 3D files (shared link)
-                                </span>
-                                <a
-                                    href={p.externalLink}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-black/15 px-3 py-1.5 text-sm font-bold text-ink hover:border-gold"
-                                >
-                                    <ExternalLink className="size-4" /> Open link
-                                </a>
-                            </li>
-                        )}
-                    </ul>
-                </Section>
-            )}
-
-            {p.otherFiles.length > 0 && (
-                <Section title="Other files" icon={<FileText className="size-4" />}>
-                    <ul className="grid gap-2">
-                        {p.otherFiles.map((f) => (
-                            <FileRow key={f.id} file={f} />
-                        ))}
-                    </ul>
-                </Section>
-            )}
-
-            <Section title="Quotation" icon={<Receipt className="size-4" />}>
-                <Quotation proposal={p} reservationFeePaid={reservationFeePaid} />
-            </Section>
-        </Block>
-    );
-}
-
-function Section({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
     return (
-        <div className="mt-4 first:mt-0">
-            <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-ink-soft uppercase">
-                {icon} {title}
-            </h4>
-            {children}
+        <div className="grid gap-3 p-4 sm:grid-cols-2 sm:px-5">
+            {tiles.length > 0 ? tiles : <p className="text-sm text-ink-soft">No design files attached.</p>}
         </div>
     );
 }
 
-function Quotation({ proposal: p, reservationFeePaid }: { proposal: DesignProposalVersion; reservationFeePaid: number | null }) {
+/** "Google Drive" or "OneDrive" from the shared link, or null for any other site. */
+function linkProvider(url: string): string | null {
+    let host: string;
+    try {
+        host = new URL(url).hostname.toLowerCase();
+    } catch {
+        return null;
+    }
+    if (host === 'drive.google.com' || host === 'docs.google.com') return 'Google Drive';
+    if (host === '1drv.ms' || host.endsWith('onedrive.live.com') || host.endsWith('.sharepoint.com')) return 'OneDrive';
+    return null;
+}
+
+function FileTile({ kind, icon, file, onOpen }: { kind: string; icon: ReactNode; file: DesignFile; onOpen?: () => void }) {
+    return (
+        <Tile kind={kind} icon={icon} name={file.name}>
+            {file.viewable && (
+                <a href={file.url} target="_blank" rel="noreferrer" onClick={onOpen} className="inline-flex items-center gap-1 hover:underline">
+                    <ExternalLink className="size-3.5" /> View
+                </a>
+            )}
+            <a href={`${file.url}?download=1`} onClick={onOpen} className="inline-flex items-center gap-1 hover:underline">
+                <Download className="size-3.5" /> Download
+            </a>
+        </Tile>
+    );
+}
+
+function Tile({ kind, icon, name, note, children }: { kind: string; icon: ReactNode; name: string; note?: string; children: ReactNode }) {
+    return (
+        <div className="flex items-center gap-3 rounded-lg border border-black/10 p-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gold/10 text-gold-dark">{icon}</span>
+            <div className="min-w-0 flex-1">
+                <p className="text-[11px] text-ink-soft">{kind}</p>
+                <p className="truncate text-sm font-semibold text-ink" title={name}>
+                    {name}
+                </p>
+                {note && <p className="text-[11px] text-ink-soft">{note}</p>}
+                <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs font-bold text-gold-dark">{children}</div>
+            </div>
+        </div>
+    );
+}
+
+/** The 3 review steps across the card. Done ones turn green; the first unfinished one is gold. */
+function Guide({ steps }: { steps: { title: string; hint: string; done: boolean }[] }) {
+    const next = steps.findIndex((s) => !s.done);
+
+    return (
+        // gap-px over a grey background draws the dividers between steps on every layout.
+        <ol className="grid grid-cols-1 gap-px border-b border-black/10 bg-black/10 sm:grid-cols-3" aria-label="How to review your proposal">
+            {steps.map((s, i) => {
+                const current = i === next;
+                return (
+                    <li key={s.title} aria-current={current ? 'step' : undefined} className="flex items-start gap-3 bg-neutral-50 px-4 py-3 sm:px-5">
+                        <span
+                            className={cx(
+                                'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                                s.done ? 'bg-green-600 text-white' : current ? 'bg-gold text-white' : 'bg-black/10 text-ink-soft',
+                            )}
+                        >
+                            {s.done ? <Check className="size-3.5" /> : i + 1}
+                        </span>
+                        <span className="min-w-0">
+                            <span className={cx('block text-sm font-bold', s.done || current ? 'text-ink' : 'text-ink-soft')}>{s.title}</span>
+                            <span className="block text-xs text-ink-soft">{s.hint}</span>
+                        </span>
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}
+
+/** The quotation's line items, total, and (latest version) the reservation fee paid and remaining balance. */
+function QuotationDialog({
+    proposal: p,
+    reservationFeePaid,
+    onClose,
+}: {
+    proposal: DesignProposalVersion;
+    reservationFeePaid: number | null;
+    onClose: () => void;
+}) {
     const balance = reservationFeePaid !== null ? Math.max(p.quotationAmount - reservationFeePaid, 0) : null;
 
     return (
-        <div className="overflow-x-auto rounded-lg border border-black/10">
-            <table className="w-full min-w-[520px] text-sm">
-                <thead className="bg-black/[0.03] text-left text-xs text-ink-soft">
-                    <tr>
-                        <th className="px-3 py-2 font-medium">Item</th>
-                        <th className="px-3 py-2 text-right font-medium">Qty</th>
-                        <th className="px-3 py-2 text-right font-medium">Unit price</th>
-                        <th className="px-3 py-2 text-right font-medium">Subtotal</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {p.items.map((i) => (
-                        <tr key={i.id} className="border-t border-black/5 align-top">
-                            <td className="px-3 py-2">
-                                <span className="font-semibold text-ink">{i.name}</span>
-                                {i.description && <span className="block text-xs text-ink-soft">{i.description}</span>}
-                            </td>
-                            <td className="px-3 py-2 text-right whitespace-nowrap">
-                                {i.quantity} {i.unit ?? ''}
-                            </td>
-                            <td className="px-3 py-2 text-right whitespace-nowrap">{peso(i.unitPrice)}</td>
-                            <td className="px-3 py-2 text-right font-semibold whitespace-nowrap">{peso(i.subtotal)}</td>
-                        </tr>
-                    ))}
-                </tbody>
-                <tfoot className="border-t border-black/10">
-                    <tr>
-                        <td colSpan={3} className="px-3 py-2 text-right font-bold text-ink">
-                            Total
-                        </td>
-                        <td className="px-3 py-2 text-right font-bold whitespace-nowrap text-ink">{peso(p.quotationAmount)}</td>
-                    </tr>
-                    {reservationFeePaid !== null && balance !== null && (
-                        <>
-                            <tr className="text-ink-soft">
-                                <td colSpan={3} className="px-3 py-1 text-right">
-                                    Reservation fee paid
-                                </td>
-                                <td className="px-3 py-1 text-right whitespace-nowrap">− {peso(reservationFeePaid)}</td>
-                            </tr>
+        <Dialog open onOpenChange={(o) => !o && onClose()}>
+            <DialogContent className="max-h-[90vh] overflow-y-auto p-4 sm:max-w-2xl sm:p-6">
+                <DialogHeader>
+                    <DialogTitle>Quotation · Version {p.version}</DialogTitle>
+                    <DialogDescription>{p.submittedAt ? `Sent ${formatDate(p.submittedAt)}` : 'Your design proposal'}</DialogDescription>
+                </DialogHeader>
+
+                {/* Laptops: a table. Phones: one row per item with its numbers under the name. */}
+                <div className="overflow-hidden rounded-lg border border-black/10">
+                    <table className="w-full text-sm">
+                        <thead className="hidden bg-neutral-50 text-xs text-ink-soft sm:table-header-group">
                             <tr>
-                                <td colSpan={3} className="px-3 py-2 text-right font-bold text-ink">
-                                    Remaining balance
-                                </td>
-                                <td className="px-3 py-2 text-right font-bold whitespace-nowrap text-gold-dark">{peso(balance)}</td>
+                                <th className="px-3 py-2 text-left font-semibold">Item</th>
+                                <th className="px-3 py-2 text-right font-semibold">Qty</th>
+                                <th className="px-3 py-2 text-right font-semibold">Unit price</th>
+                                <th className="px-3 py-2 text-right font-semibold">Subtotal</th>
                             </tr>
-                        </>
-                    )}
-                </tfoot>
-            </table>
-        </div>
+                        </thead>
+                        <tbody className="divide-y divide-black/10">
+                            {p.items.map((i) => (
+                                <tr key={i.id} className="align-top">
+                                    <td className="px-3 py-2">
+                                        <span className="block font-semibold text-ink">{i.name}</span>
+                                        {i.description && <span className="block text-xs text-ink-soft">{i.description}</span>}
+                                        <span className="block text-xs text-ink-soft sm:hidden">
+                                            {i.quantity} {i.unit ?? ''} × {peso(i.unitPrice)}
+                                        </span>
+                                    </td>
+                                    <td className="hidden px-3 py-2 text-right whitespace-nowrap sm:table-cell">
+                                        {i.quantity} {i.unit ?? ''}
+                                    </td>
+                                    <td className="hidden px-3 py-2 text-right whitespace-nowrap sm:table-cell">{peso(i.unitPrice)}</td>
+                                    <td className="px-3 py-2 text-right font-semibold whitespace-nowrap text-ink">{peso(i.subtotal)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                        <tfoot className="border-t border-black/10">
+                            <SumRow label="Total" amount={peso(p.quotationAmount)} strong />
+                            {reservationFeePaid !== null && balance !== null && (
+                                <>
+                                    <SumRow label="Reservation fee paid" amount={`− ${peso(reservationFeePaid)}`} />
+                                    <SumRow label="Remaining balance" amount={peso(balance)} strong gold />
+                                </>
+                            )}
+                        </tfoot>
+                    </table>
+                </div>
+
+                <DialogFooter>
+                    <OutlineButton onClick={onClose}>Close</OutlineButton>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }
 
-/** An earlier version, folded: open to see its files and quotation. */
-function EarlierVersion({ proposal: p }: { proposal: DesignProposalVersion }) {
-    const [open, setOpen] = useState(false);
-    const d = DECISION[p.decision];
+function SumRow({ label, amount, strong = false, gold = false }: { label: string; amount: string; strong?: boolean; gold?: boolean }) {
+    const cls = cx(
+        'px-3 py-2 text-right whitespace-nowrap',
+        strong ? 'font-bold' : 'text-ink-soft',
+        gold ? 'bg-gold/10 text-gold-dark' : strong && 'text-ink',
+    );
 
     return (
-        <li className="rounded-xl border border-black/10 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-ink">
-                    Version {p.version}
-                    <span className="font-normal text-ink-soft">
-                        {' · '}
-                        {peso(p.quotationAmount)}
-                        {p.submittedAt && ` · ${formatDate(p.submittedAt)}`}
-                    </span>
-                </span>
-                <span className="flex items-center gap-2">
-                    <Pill tone={d.tone}>{d.label}</Pill>
-                    <button type="button" onClick={() => setOpen((v) => !v)} className="text-xs font-semibold text-gold-dark hover:underline">
-                        {open ? 'Hide' : 'View'}
-                    </button>
-                </span>
-            </div>
-            {p.comments && <Comments text={p.comments} date={p.decidedAt} />}
+        <tr>
+            <td className={cx(cls, 'sm:hidden')}>{label}</td>
+            <td colSpan={3} className={cx(cls, 'hidden sm:table-cell')}>
+                {label}
+            </td>
+            <td className={cls}>{amount}</td>
+        </tr>
+    );
+}
+
+/** Earlier versions, folded at the bottom of the card: each with its status, total, your comments and files. */
+function EarlierVersions({ versions, onQuotation }: { versions: DesignProposalVersion[]; onQuotation: (p: DesignProposalVersion) => void }) {
+    const [open, setOpen] = useState(false);
+
+    return (
+        <div className="border-t border-black/10 bg-neutral-50">
+            <button
+                type="button"
+                onClick={() => setOpen((v) => !v)}
+                aria-expanded={open}
+                className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold text-ink-soft hover:text-ink sm:px-5"
+            >
+                <History className="size-4" /> Earlier versions ({versions.length})
+                <ChevronDown className={cx('ml-auto size-4 transition', open && 'rotate-180')} />
+            </button>
             {open && (
-                <div className="mt-3 border-t border-black/10 pt-3">
-                    <ul className="grid gap-2">
-                        {[...p.designFiles, ...p.visualizationFiles, ...p.otherFiles].map((f) => (
-                            <FileRow key={f.id} file={f} />
-                        ))}
-                    </ul>
-                    <div className="mt-3">
-                        <Quotation proposal={p} reservationFeePaid={null} />
-                    </div>
-                </div>
+                <ul className="grid gap-3 px-4 pb-4 sm:px-5">
+                    {versions.map((p) => {
+                        const d = DECISION[p.decision];
+                        return (
+                            <li key={p.id} className="rounded-lg border border-black/10 bg-white">
+                                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                                    <span className="text-sm">
+                                        <span className="font-bold text-ink">Version {p.version}</span>
+                                        <span className="text-ink-soft"> · {dateLine(p)}</span>
+                                    </span>
+                                    <span className="flex items-center gap-3">
+                                        <Pill tone={d.tone}>{d.label}</Pill>
+                                        <button
+                                            type="button"
+                                            onClick={() => onQuotation(p)}
+                                            className="text-xs font-bold text-gold-dark hover:underline"
+                                        >
+                                            {peso(p.quotationAmount)} · quotation
+                                        </button>
+                                    </span>
+                                </div>
+                                {p.comments && (
+                                    <div className="border-t border-black/10 px-3 py-2">
+                                        <Comments text={p.comments} date={p.decidedAt} />
+                                    </div>
+                                )}
+                                <div className="border-t border-black/10 [&>div]:p-3">
+                                    <Files proposal={p} />
+                                </div>
+                            </li>
+                        );
+                    })}
+                </ul>
             )}
-        </li>
+        </div>
     );
 }
 
 function Comments({ text, date }: { text: string; date: string | null }) {
     return (
-        <div className="mt-2 mb-2 rounded-lg border border-black/10 bg-black/[0.02] p-3 text-sm">
+        <div className="text-sm">
             <p className="text-xs font-semibold text-ink-soft">Your comments{date && ` · ${formatDate(date)}`}</p>
-            <p className="mt-1 whitespace-pre-line text-ink">{text}</p>
+            <p className="mt-0.5 whitespace-pre-line text-ink">{text}</p>
         </div>
-    );
-}
-
-function FileRow({ file }: { file: DesignFile }) {
-    return (
-        <li className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 p-3">
-            <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-ink">
-                <FileText className="size-5 shrink-0 text-gold-dark" />
-                <span className="truncate">{file.name}</span>
-                <span className="text-xs font-normal text-ink-soft uppercase">{file.extension}</span>
-            </span>
-            <span className="flex gap-2">
-                {file.viewable && (
-                    <a
-                        href={file.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-black/15 px-3 py-1.5 text-sm font-bold text-ink hover:border-gold"
-                    >
-                        <ExternalLink className="size-4" /> View
-                    </a>
-                )}
-                <a
-                    href={`${file.url}?download=1`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-gold bg-white px-3 py-1.5 text-sm font-bold text-ink hover:bg-gold/10"
-                >
-                    <Download className="size-4" /> Download
-                </a>
-            </span>
-        </li>
     );
 }

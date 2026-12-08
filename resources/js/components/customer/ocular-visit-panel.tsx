@@ -3,22 +3,33 @@ import {
     Building2,
     CalendarCheck,
     CalendarClock,
+    Clock,
+    DoorOpen,
     Download,
     ExternalLink,
     FileCheck2,
     FileText,
     FileUp,
-    History,
-    Home,
+    Image as ImageIcon,
+    Info,
+    Palette,
     Ruler,
     X,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { toast } from 'sonner';
-import { AppointmentCard, Block, BlockHeader, EMPTY_SLOT, Notice, ReasonField, SlotPicker, durationText } from '@/components/customer/appointment-parts';
+import { Block, BlockHeader, BookingGuide, EMPTY_SLOT, HistoryFold, Notice, ReasonField, SlotPicker, Tip, addMinutes } from '@/components/customer/appointment-parts';
 import type { AppointmentErrors, AppointmentSlot } from '@/components/customer/appointment-parts';
-import { VENUE_OWNERSHIPS, formatDate, formatLongDate, formatTime } from '@/components/customer/project-types';
-import type { OcularVisitInfo, OutcomeFile, SiteAccessDocument, SiteAccessFile, SiteAssessment, VenueOwnership } from '@/components/customer/project-types';
+import { addDaysISO, formatDate, formatLongDate, formatTime, fromISO } from '@/components/customer/project-types';
+import type {
+    AppointmentSchedule,
+    OcularVisitInfo,
+    OutcomeFile,
+    SiteAccessDocument,
+    SiteAccessFile,
+    SiteAssessment,
+} from '@/components/customer/project-types';
 import { Field, GoldButton, OutlineButton, Pill, cx } from '@/components/dashboard/ui';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import PhotoViewer from '@/components/customer/photo-viewer';
@@ -28,19 +39,23 @@ import PhotoViewer from '@/components/customer/photo-viewer';
  *
  * Only when the consultation said a site visit is needed, after the
  * reservation fee is verified. The customer picks a date and a 2-hour slot;
- * the visit is face to face at their venue and is confirmed right away.
- *
- * The customer also says whose venue it is:
- *  - own property: no documents; the visit is confirmed right away
- *  - rented or third-party venue: the authorization letter and venue permit
- *    (optional when booking, PDF/JPG/PNG up to 5 MB each). The visit stays
- *    pending until the Project Manager approves both.
+ * the visit is face to face at their venue. They can add the authorization
+ * letter and the venue permit (optional, PDF/JPG/PNG up to 5 MB each). Every
+ * booking is pending until our team checks the date and confirms it.
  * The customer can upload or replace the documents, and reschedule with a
  * reason, until the day before. There is no cancel: the visit is needed
  * before the design can start.
  *
  * Once the Project Manager records the site assessment, the
  * report and venue photos are shown here.
+ *
+ * Layout: each state is one edge-to-edge card.
+ *  - booking: 3-step guide, calendar left / time and documents right, summary bar with Book
+ *  - booked: date tile, time with its status, "Site access documents" button (pop-up with the
+ *    requirements and, for a rented venue, each file); then "Before the visit" (with Reschedule)
+ *    beside "After the visit"
+ *  - held: green date tile, then the site assessment (notes beside the report, photos across)
+ * Earlier bookings are folded at the bottom of the card.
  */
 
 type Props = {
@@ -49,7 +64,7 @@ type Props = {
     ocularVisit: OcularVisitInfo;
 };
 
-type Errors = AppointmentErrors & Partial<Record<'venueOwnership' | 'authorizationLetter' | 'venuePermit' | 'documents', string>>;
+type Errors = AppointmentErrors & Partial<Record<'authorizationLetter' | 'venuePermit' | 'documents', string>>;
 
 /** The booking form's two optional files, by request field. */
 const BOOKING_FILES = [
@@ -80,14 +95,15 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
     const held = history.find((s) => s.status === 'completed') ?? null;
     const earlier = history.filter((s) => s !== held);
     const visit = current ?? held;
-    const thirdParty = visit?.venueOwnership === 'third_party';
+    // A document our team asked for: missing, or a file that was not accepted.
+    const askedForDocuments = documents.some((d) => d.requested !== null || d.current?.status === 'rejected');
 
     const [slot, setSlot] = useState<AppointmentSlot>(EMPTY_SLOT);
-    const [ownership, setOwnership] = useState<VenueOwnership | ''>('');
     const [files, setFiles] = useState<Record<BookingFileField, File | null>>({ authorizationLetter: null, venuePermit: null });
     const [errors, setErrors] = useState<Errors>({});
     const [saving, setSaving] = useState(false);
     const [rescheduling, setRescheduling] = useState(false);
+    const [docsOpen, setDocsOpen] = useState(false);
     const [reason, setReason] = useState('');
 
     const checkSlot = (): Errors => {
@@ -111,7 +127,6 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
                 }
                 toast.success(done);
                 setSlot(EMPTY_SLOT);
-                setOwnership('');
                 setFiles({ authorizationLetter: null, venuePermit: null });
                 setReason('');
                 setRescheduling(false);
@@ -124,25 +139,15 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
 
     const book = () => {
         const e = checkSlot();
-        if (!ownership) e.venueOwnership = 'Tell us whose venue it is.';
         setErrors(e);
         if (Object.keys(e).length > 0) return;
 
-        const data: Record<string, string | File> = { date: slot.date, time: slot.time, venueOwnership: ownership };
-        if (ownership === 'third_party') {
-            for (const { field } of BOOKING_FILES) {
-                const f = files[field];
-                if (f) data[field] = f;
-            }
+        const data: Record<string, string | File> = { date: slot.date, time: slot.time };
+        for (const { field } of BOOKING_FILES) {
+            const f = files[field];
+            if (f) data[field] = f;
         }
-        send(
-            'post',
-            base,
-            data,
-            ownership === 'own_property'
-                ? 'Your ocular visit is booked.'
-                : 'Your ocular visit is booked. It will be confirmed once your documents are approved.',
-        );
+        send('post', base, data, "Your ocular visit is booked. We'll email you once our team confirms it.");
     };
 
     const pickBookingFile = (field: BookingFileField, label: string, file: File | undefined | null) => {
@@ -172,116 +177,195 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
             {errors.ocularVisit && !rescheduling && <Notice tone="error">{errors.ocularVisit}</Notice>}
 
             {current ? (
-                <Block>
-                    <BlockHeader
-                        title="Your ocular visit"
-                        description={
-                            current.status === 'pending'
-                                ? 'Booked · pending until your site access documents are approved'
-                                : 'Booked and confirmed'
+                /* Booked: one card. Date row (status next to the time, documents on the right), then before / after the visit. */
+                <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
+                    <VisitTopRow
+                        visit={current}
+                        tone="gold"
+                        heading={
+                            <>
+                                {formatTime(current.startTime)} – {formatTime(current.endTime)}
+                                <Pill tone={current.status === 'pending' ? 'yellow' : 'green'} className="ml-2 align-middle">
+                                    {current.status === 'pending' ? 'Pending' : 'Confirmed'}
+                                </Pill>
+                            </>
                         }
-                        icon={<CalendarCheck className="size-5" />}
+                        line={current.status === 'pending' ? 'Waiting for our team to confirm the date' : 'Confirmed by our team'}
+                        onDocuments={() => setDocsOpen(true)}
                     />
-                    <AppointmentCard schedule={current} place={venue} />
-                    <VenueLine ownership={current.venueOwnership} />
-                    <Notice className="mt-4">
-                        Our Project Manager will measure and check your venue. Please make sure someone can let our team in, and let the venue know
-                        we are coming.
-                    </Notice>
-                    {canChange ? (
-                        <>
-                            <div className="mt-5 flex flex-wrap gap-3">
-                                <OutlineButton onClick={openReschedule}>
-                                    <CalendarClock className="size-4" /> Reschedule
-                                </OutlineButton>
-                            </div>
-                            <p className="mt-3 text-xs text-ink-soft">
-                                You can reschedule until {rules.changeCutoffDays} day before the visit. The visit can't be cancelled, as we need it
-                                before the design can start.
-                            </p>
-                        </>
-                    ) : (
-                        changeBlockedReason && <Notice className="mt-5">{changeBlockedReason}</Notice>
-                    )}
-                </Block>
-            ) : canBook ? (
-                <Block>
-                    <BlockHeader
-                        title="Book your ocular visit"
-                        description={`Our Project Manager visits ${venue} to take measurements and check the site.`}
-                        icon={<CalendarCheck className="size-5" />}
-                    />
-                    <SlotPicker noun="ocular visit" slot={slot} setSlot={setSlot} errors={errors} availableSlots={availableSlots} rules={rules} />
-
-                    <div className="mt-6 grid gap-5 border-t border-black/10 pt-5">
-                        <Field label="Whose venue is it?" required error={errors.venueOwnership}>
-                            <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Venue ownership">
-                                {VENUE_OWNERSHIPS.map((o) => {
-                                    const selected = ownership === o.value;
-                                    const Icon = o.value === 'own_property' ? Home : Building2;
-                                    return (
-                                        <button
-                                            key={o.value}
-                                            type="button"
-                                            role="radio"
-                                            aria-checked={selected}
-                                            onClick={() => setOwnership(o.value)}
-                                            className={cx(
-                                                'flex items-start gap-3 rounded-xl border p-3 text-left transition',
-                                                selected ? 'border-gold bg-gold/10' : 'border-black/15 bg-white hover:border-gold',
-                                            )}
-                                        >
-                                            <Icon className={cx('mt-0.5 size-5 shrink-0', selected ? 'text-gold-dark' : 'text-ink-soft')} />
-                                            <span>
-                                                <span className="block text-sm font-bold text-ink">{o.label}</span>
-                                                <span className="block text-xs text-ink-soft">{o.hint}</span>
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </Field>
-
-                        {ownership === 'third_party' && (
-                            <div className="grid gap-4">
-                                <Notice>
-                                    So our team can inspect the venue even if you can't be there, please add a letter allowing us to inspect it and
-                                    the venue's permit. You can add them now or later, until {rules.changeCutoffDays} day before the visit. Your visit
-                                    is confirmed once our Project Manager approves both; without them, it may be rescheduled.
-                                </Notice>
-                                <div className="grid gap-4 sm:grid-cols-2">
-                                    {BOOKING_FILES.map((d) => (
-                                        <FilePicker
-                                            key={d.field}
-                                            label={d.label}
-                                            hint={d.hint}
-                                            file={files[d.field]}
-                                            error={errors[d.field]}
-                                            maxMb={documentRules.maxMb}
-                                            onPick={(f) => pickBookingFile(d.field, d.label, f)}
-                                        />
-                                    ))}
+                    <div className="grid grid-cols-1 divide-y divide-black/10 border-t border-black/10 md:grid-cols-2 md:divide-x md:divide-y-0">
+                        <div className="p-4">
+                            <h4 className="font-bold text-ink">Before the visit</h4>
+                            <ul className="mt-2 grid gap-2 text-sm text-ink">
+                                <Tip icon={FileUp}>
+                                    {askedForDocuments ? 'Our team asked for your' : 'Renting the venue? Add the'}{' '}
+                                    <button type="button" onClick={() => setDocsOpen(true)} className="font-bold text-gold-dark hover:underline">
+                                        site access documents
+                                    </button>{' '}
+                                    by {formatDate(addDaysISO(current.date, -rules.changeCutoffDays))}
+                                    {askedForDocuments ? '.' : ' (optional).'}
+                                </Tip>
+                                <Tip icon={DoorOpen}>Make sure someone can let our team in.</Tip>
+                                <Tip icon={Building2}>Let the venue know we are coming.</Tip>
+                            </ul>
+                            {canChange ? (
+                                <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                                    <OutlineButton onClick={openReschedule} className="w-full shrink-0 sm:w-auto">
+                                        <CalendarClock className="size-4" /> Reschedule
+                                    </OutlineButton>
+                                    <p className="text-xs text-ink-soft">
+                                        Until {formatDate(addDaysISO(current.date, -rules.changeCutoffDays))}. The visit can&apos;t be cancelled, as we need it
+                                        before the design can start.
+                                    </p>
                                 </div>
-                            </div>
-                        )}
+                            ) : (
+                                changeBlockedReason && <p className="mt-4 text-xs text-ink-soft">{changeBlockedReason}</p>
+                            )}
+                        </div>
+                        <div className="p-4">
+                            <h4 className="font-bold text-ink">After the visit</h4>
+                            <ul className="mt-2 grid gap-2 text-sm text-ink">
+                                <Tip icon={Ruler}>Our team measures and checks your venue.</Tip>
+                                <Tip icon={ImageIcon}>The site assessment report and venue photos appear here.</Tip>
+                                <Tip icon={Palette}>Then we start on your design proposal.</Tip>
+                            </ul>
+                        </div>
+                    </div>
+                    <HistoryFold earlier={earlier} />
+                </section>
+            ) : canBook ? (
+                /*
+                 * One edge-to-edge card: the 4 booking steps across the top, the form
+                 * (calendar left; time, venue and documents right) and the summary bar
+                 * with the Book button. The "what to do" line is in the page header and
+                 * the venue and length are next to the step title, so nothing repeats here.
+                 */
+                <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
+                    <BookingGuide
+                        steps={[
+                            {
+                                title: 'Pick a date and time',
+                                short: 'Date',
+                                hint: rules.bookBy ? `Mon–Sat, by ${formatDate(rules.bookBy)}` : `Mon–Sat, ${rules.leadDays}+ days ahead`,
+                                done: !!slot.date && !!slot.time,
+                            },
+                            {
+                                title: 'Add site access documents',
+                                short: 'Papers',
+                                hint: 'Optional',
+                                done: !!files.authorizationLetter && !!files.venuePermit,
+                            },
+                            { title: 'Book', short: 'Book', hint: 'Our team confirms it', done: false },
+                        ]}
+                    />
+
+                    {/* The booking window: past its last day the project is cancelled (OcularVisitDeadlines). */}
+                    {rules.bookBy && (
+                        <p className="flex items-start gap-2 border-b border-amber-300/60 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 sm:px-5">
+                            <CalendarClock className="mt-0.5 size-4 shrink-0" />
+                            <span>
+                                Book by <strong>{formatDate(rules.bookBy)}</strong>
+                                {rules.bookByText ? `, ${rules.bookByText}` : ''}, or this project will be cancelled. The reservation fee is not refundable.
+                            </span>
+                        </p>
+                    )}
+
+                    <div className="p-4 sm:p-5">
+                        <SlotPicker
+                            noun="ocular visit"
+                            slot={slot}
+                            setSlot={setSlot}
+                            errors={errors}
+                            availableSlots={availableSlots}
+                            rules={rules}
+                            labelPrefix="1 · "
+                            aside={
+                                <>
+                                    {/* Optional for everyone: useful for a rented venue. */}
+                                    <div className="grid gap-2">
+                                        <div>
+                                            <p className="text-sm font-semibold text-ink">
+                                                2 · Site access documents <span className="font-normal text-ink-soft">(optional)</span>
+                                            </p>
+                                            <p className="text-xs text-ink-soft">
+                                                Renting the venue? Add the authorization letter and the venue permit, so our team can inspect it even
+                                                without you. You can also add them later, until {rules.changeCutoffDays} day before the visit.
+                                            </p>
+                                        </div>
+                                        <div className="grid gap-3 sm:grid-cols-2">
+                                            {BOOKING_FILES.map((d) => (
+                                                <FilePicker
+                                                    key={d.field}
+                                                    label={d.label}
+                                                    hint={d.hint}
+                                                    file={files[d.field]}
+                                                    error={errors[d.field]}
+                                                    maxMb={documentRules.maxMb}
+                                                    onPick={(f) => pickBookingFile(d.field, d.label, f)}
+                                                />
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {/* The visit tips fill the bottom of the column, level with the calendar. */}
+                                    <p className="mt-auto flex items-start gap-2 rounded-lg bg-black/[0.03] p-3 text-xs text-ink-soft">
+                                        <Info className="mt-0.5 size-4 shrink-0" />
+                                        <span>
+                                            Make sure someone can let our team in on the day, and let the venue know we are coming. You can reschedule
+                                            until {rules.changeCutoffDays} day before; the visit can't be cancelled, as we need it before the design can
+                                            start.
+                                        </span>
+                                    </p>
+                                </>
+                            }
+                        />
                     </div>
 
-                    <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                        <p className="text-xs text-ink-soft">Face to face, at your venue · about {durationText(rules.slotMinutes)}</p>
-                        <GoldButton onClick={book} disabled={saving}>
+                    {/* 4 · What the customer picked, with the Book button. */}
+                    <div className="flex flex-col gap-3 border-t border-gold/40 bg-gold/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-bold tracking-wide text-gold-dark uppercase">3 · Your booking</p>
+                            <p className="text-sm font-bold text-ink">{bookingSummary(slot, rules.slotMinutes) ?? 'No date or time picked yet'}</p>
+                            {(errors.date || errors.time) && (
+                                <p className="mt-0.5 text-xs text-red-700" role="alert">
+                                    {[errors.date, errors.time].filter(Boolean).join(' ')}
+                                </p>
+                            )}
+                        </div>
+                        <GoldButton onClick={book} disabled={saving} className="w-full shrink-0 sm:w-auto">
                             {saving ? 'Booking…' : 'Book Ocular Visit'}
                         </GoldButton>
                     </div>
-                </Block>
+                </section>
             ) : held ? (
-                <Block>
-                    <BlockHeader title="Ocular visit held" description="Thank you for having us at your venue" icon={<CalendarCheck className="size-5" />} />
-                    <AppointmentCard schedule={held} place={venue} />
-                    <VenueLine ownership={held.venueOwnership} />
-                    {!assessment && (
-                        <Notice className="mt-5">Our team is writing up the site assessment. The report and venue photos will appear here.</Notice>
+                /* Held: one card. The visit, then the site assessment (notes beside the report, photos across), then earlier bookings. */
+                <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
+                    <VisitTopRow
+                        visit={held}
+                        tone="green"
+                        heading={
+                            <>
+                                Visit held
+                                <Pill tone="green" className="ml-2 align-middle">
+                                    Done
+                                </Pill>
+                            </>
+                        }
+                        line={`${formatTime(held.startTime)} – ${formatTime(held.endTime)}${
+                            assessment ? ` · assessed ${formatDate(assessment.recordedAt)} by the ${assessment.recordedBy}` : ''
+                        }`}
+                        onDocuments={() => setDocsOpen(true)}
+                    />
+                    {assessment ? (
+                        <AssessmentSections assessment={assessment} />
+                    ) : (
+                        <p className="flex items-start gap-2 border-t border-black/10 bg-neutral-50 p-4 text-sm text-ink-soft">
+                            <Clock className="mt-0.5 size-4 shrink-0" /> Our team is writing up the site assessment. The report and venue photos will
+                            appear here.
+                        </p>
                     )}
-                </Block>
+                    <HistoryFold earlier={earlier} />
+                </section>
             ) : (
                 bookingBlockedReason && (
                     <Block>
@@ -291,29 +375,17 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
                 )
             )}
 
-            {thirdParty && (
-                <DocumentsBlock
+            {visit && (
+                <DocumentsDialog
+                    open={docsOpen}
+                    onOpenChange={setDocsOpen}
                     projectId={projectId}
+                    venue={venue}
                     documents={documents}
                     canUpload={ocularVisit.canUploadDocuments}
                     rules={documentRules}
-                    cutoffDays={rules.changeCutoffDays}
+                    cutoff={formatDate(addDaysISO(visit.date, -rules.changeCutoffDays))}
                 />
-            )}
-
-            {assessment && <AssessmentBlock assessment={assessment} />}
-
-            {earlier.length > 0 && (
-                <Block>
-                    <BlockHeader title="History" description="Earlier bookings for this visit" icon={<History className="size-5" />} />
-                    <ul className="grid gap-3">
-                        {earlier.map((s) => (
-                            <li key={s.id} className="rounded-xl border border-black/10 p-4">
-                                <AppointmentCard schedule={s} compact />
-                            </li>
-                        ))}
-                    </ul>
-                </Block>
             )}
 
             <Dialog open={rescheduling} onOpenChange={(open) => !open && setRescheduling(false)}>
@@ -340,31 +412,94 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
     );
 }
 
-/** The site assessment: findings, the report and the venue photos. */
-function AssessmentBlock({ assessment: a }: { assessment: SiteAssessment }) {
-    const [photo, setPhoto] = useState<number | null>(null);
+/**
+ * The visit card's date row: a date tile on the left; the heading (time and status, or "Visit held")
+ * with one line under it; and the Site access documents button on the right (under the text on phones).
+ */
+function VisitTopRow({
+    visit,
+    tone,
+    heading,
+    line,
+    onDocuments,
+}: {
+    visit: AppointmentSchedule;
+    tone: 'gold' | 'green';
+    heading: ReactNode;
+    line: string;
+    onDocuments: () => void;
+}) {
+    const d = fromISO(visit.date);
+    const tile = tone === 'green' ? 'border-green-200 bg-green-50 text-green-800' : 'border-gold/40 bg-gold/10 text-gold-dark';
 
     return (
-        <Block>
-            <BlockHeader
-                title="Site assessment"
-                description={`Recorded ${formatDate(a.recordedAt)} by the ${a.recordedBy}`}
-                icon={<Ruler className="size-5" />}
-            />
+        <div className="flex items-stretch">
+            <div className={cx('flex w-20 shrink-0 flex-col items-center justify-center border-r px-2 py-3 text-center sm:w-24', tile)}>
+                <span className="text-[11px] font-bold uppercase">{d.toLocaleDateString('en-US', { month: 'short' })}</span>
+                <span className="text-3xl leading-tight font-bold text-ink">{d.getDate()}</span>
+                <span className="text-[11px] font-semibold uppercase">
+                    {d.toLocaleDateString('en-US', { weekday: 'short' })} · {d.getFullYear()}
+                </span>
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                    <p className="text-base font-bold text-ink sm:text-lg">{heading}</p>
+                    <p className="text-sm text-ink-soft">{line}</p>
+                    {visit.remarks && (
+                        <p className="mt-1 text-xs text-ink-soft">
+                            {visit.remarks}
+                            {visit.changedBy && ` — by ${visit.changedBy}`}
+                        </p>
+                    )}
+                </div>
+                <OutlineButton onClick={onDocuments} className="w-full shrink-0 sm:w-auto">
+                    <FileCheck2 className="size-4" /> Site access documents
+                </OutlineButton>
+            </div>
+        </div>
+    );
+}
 
-            {a.notes && <p className="mb-4 text-sm whitespace-pre-line text-ink">{a.notes}</p>}
+/** The site assessment inside the held card: notes beside the report and other files, then the photos across. */
+function AssessmentSections({ assessment: a }: { assessment: SiteAssessment }) {
+    const [photo, setPhoto] = useState<number | null>(null);
+    const files = [...(a.report ? [a.report] : []), ...a.attachments];
+    const both = !!a.notes && files.length > 0;
 
-            {a.report && (
-                <div className="mb-4">
-                    <h4 className="mb-2 text-xs font-semibold tracking-wide text-ink-soft uppercase">Report</h4>
-                    <FileRow file={a.report} />
+    return (
+        <>
+            {(a.notes || files.length > 0) && (
+                <div
+                    className={cx(
+                        'grid grid-cols-1 divide-y divide-black/10 border-t border-black/10',
+                        both && 'md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] md:divide-x md:divide-y-0',
+                    )}
+                >
+                    {a.notes && (
+                        <div className="p-4">
+                            <h4 className="font-bold text-ink">Notes</h4>
+                            <p className="mt-1 text-sm whitespace-pre-line text-ink">{a.notes}</p>
+                        </div>
+                    )}
+                    {files.length > 0 && (
+                        <div className="p-4">
+                            <h4 className="font-bold text-ink">{a.report ? 'Report' : 'Files'}</h4>
+                            <ul className="mt-2 grid gap-2">
+                                {files.map((f) => (
+                                    <li key={f.id}>
+                                        <FileRow file={f} />
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
                 </div>
             )}
 
             {a.photos.length > 0 && (
-                <div className="mb-4">
-                    <h4 className="mb-2 text-xs font-semibold tracking-wide text-ink-soft uppercase">Venue photos ({a.photos.length})</h4>
-                    <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="border-t border-black/10 p-4">
+                    <h4 className="font-bold text-ink">Venue photos ({a.photos.length})</h4>
+                    <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
                         {a.photos.map((p, i) => (
                             <li key={p.id}>
                                 <button
@@ -381,21 +516,8 @@ function AssessmentBlock({ assessment: a }: { assessment: SiteAssessment }) {
                 </div>
             )}
 
-            {a.attachments.length > 0 && (
-                <div>
-                    <h4 className="mb-2 text-xs font-semibold tracking-wide text-ink-soft uppercase">Other files</h4>
-                    <ul className="grid gap-2">
-                        {a.attachments.map((f) => (
-                            <li key={f.id}>
-                                <FileRow file={f} />
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-
             <PhotoViewer photos={a.photos} index={photo} onIndex={setPhoto} caption={`Ocular visit on ${formatDate(a.visitDate)}`} />
-        </Block>
+        </>
     );
 }
 
@@ -430,17 +552,12 @@ function FileRow({ file }: { file: OutcomeFile }) {
     );
 }
 
-/** Under the visit: whose venue it is. */
-function VenueLine({ ownership }: { ownership: VenueOwnership | null }) {
-    if (!ownership) return null;
-    const o = VENUE_OWNERSHIPS.find((x) => x.value === ownership);
-    const Icon = ownership === 'own_property' ? Home : Building2;
-    return (
-        <p className="mt-2 flex items-center gap-2 text-sm text-ink-soft">
-            <Icon className="size-4 shrink-0" /> {o?.label}
-            {ownership === 'own_property' && ' · no site access documents needed'}
-        </p>
-    );
+/** "Saturday, December 12, 2026 · 9:00 AM – 11:00 AM", or null when nothing is picked. */
+function bookingSummary(slot: { date: string; time: string }, slotMinutes: number): string | null {
+    const parts: string[] = [];
+    if (slot.date) parts.push(formatLongDate(slot.date));
+    if (slot.time) parts.push(`${formatTime(slot.time)} – ${formatTime(addMinutes(slot.time, slotMinutes))}`);
+    return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 /** A file field for the booking form: pick, show the name, remove. */
@@ -501,19 +618,28 @@ function FilePicker({
     );
 }
 
-/** The authorization letter and venue permit after booking: status, files, upload or replace. */
-function DocumentsBlock({
+/**
+ * "Site access documents" pop-up, opened from the visit card: what they are and why
+ * (optional, mostly for a rented venue), then each document with its status, upload or replace.
+ */
+function DocumentsDialog({
+    open,
+    onOpenChange,
     projectId,
+    venue,
     documents,
     canUpload,
     rules,
-    cutoffDays,
+    cutoff,
 }: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
     projectId: number;
+    venue: string;
     documents: SiteAccessDocument[];
     canUpload: boolean;
     rules: OcularVisitInfo['documentRules'];
-    cutoffDays: number;
+    cutoff: string;
 }) {
     const [uploading, setUploading] = useState<string | null>(null);
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
@@ -537,7 +663,7 @@ function DocumentsBlock({
                         setErrors((e) => ({ ...e, [doc.type]: serverErrors.documents ?? serverErrors.file }));
                         return;
                     }
-                    toast.success(`${doc.label} uploaded. Our Project Manager will review it.`);
+                    toast.success(`${doc.label} uploaded. Our team will review it.`);
                 },
                 onError: (serverErrors) =>
                     setErrors((e) => ({ ...e, [doc.type]: (serverErrors as Record<string, string>).file ?? (serverErrors as Record<string, string>).documents })),
@@ -547,32 +673,52 @@ function DocumentsBlock({
     };
 
     return (
-        <Block>
-            <BlockHeader
-                title="Site access documents"
-                description="Needed for a rented or third-party venue, so our team can inspect it even without you"
-                icon={<FileCheck2 className="size-5" />}
-            />
-            <ul className="grid gap-3">
-                {documents.map((doc) => (
-                    <DocumentRow
-                        key={doc.type}
-                        doc={doc}
-                        canUpload={canUpload}
-                        uploading={uploading === doc.type}
-                        error={errors[doc.type]}
-                        maxMb={rules.maxMb}
-                        onUpload={(f) => upload(doc, f)}
-                    />
-                ))}
-            </ul>
-            {canUpload && (
-                <p className="mt-3 text-xs text-ink-soft">
-                    You can upload or replace these until {cutoffDays} day before the visit. A new file is reviewed again before your visit is
-                    confirmed.
-                </p>
-            )}
-        </Block>
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="max-h-[90vh] overflow-y-auto p-4 sm:max-w-xl sm:p-6">
+                <DialogHeader>
+                    <DialogTitle>Site access documents</DialogTitle>
+                    <DialogDescription>
+                        Optional. If {venue} is rented or managed by someone else, these let our team inspect it even without you.
+                    </DialogDescription>
+                </DialogHeader>
+
+                <div className="rounded-lg border border-gold/40 bg-gold/10 p-3 text-sm">
+                    <p className="font-bold text-ink">For a rented or third-party venue</p>
+                    <ol className="mt-1 grid gap-1">
+                        {BOOKING_FILES.map((d, i) => (
+                            <li key={d.field} className="flex gap-2">
+                                <span className="font-bold text-gold-dark">{i + 1}.</span>
+                                <span>
+                                    <span className="font-semibold text-ink">{d.label}</span>
+                                    <span className="text-ink-soft"> — {d.hint}</span>
+                                </span>
+                            </li>
+                        ))}
+                    </ol>
+                    <p className="mt-2 text-xs text-ink-soft">
+                        PDF, JPG or PNG, up to {rules.maxMb} MB each. Upload or replace until {cutoff}. Our team checks them when confirming your visit.
+                    </p>
+                </div>
+
+                <ul className="grid gap-3">
+                    {documents.map((doc) => (
+                        <DocumentRow
+                            key={doc.type}
+                            doc={doc}
+                            canUpload={canUpload}
+                            uploading={uploading === doc.type}
+                            error={errors[doc.type]}
+                            maxMb={rules.maxMb}
+                            onUpload={(f) => upload(doc, f)}
+                        />
+                    ))}
+                </ul>
+
+                <DialogFooter>
+                    <OutlineButton onClick={() => onOpenChange(false)}>Close</OutlineButton>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }
 
@@ -599,8 +745,20 @@ function DocumentRow({
         <li className="rounded-xl border border-black/10 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-ink">{doc.label}</span>
-                {c ? <Pill tone={DOC_STATUS[c.status].tone}>{DOC_STATUS[c.status].label}</Pill> : <Pill tone="gray">Not uploaded</Pill>}
+                {c ? (
+                    <Pill tone={DOC_STATUS[c.status].tone}>{DOC_STATUS[c.status].label}</Pill>
+                ) : doc.requested !== null ? (
+                    <Pill tone="red">Requested by our team</Pill>
+                ) : (
+                    <Pill tone="gray">Not uploaded</Pill>
+                )}
             </div>
+
+            {!c && doc.requested !== null && (
+                <Notice tone="error" className="mt-2">
+                    {doc.requested ? `${doc.requested} ` : ''}Please upload it so we can confirm your visit.
+                </Notice>
+            )}
 
             {c && (
                 <div className="mt-2">

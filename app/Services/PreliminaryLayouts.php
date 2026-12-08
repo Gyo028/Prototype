@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\DesignTheme;
 use App\Models\LayoutAsset;
 use App\Models\PreliminaryLayout;
+use App\Models\PreliminaryLayoutItem;
 use App\Models\ServiceRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -113,7 +114,21 @@ class PreliminaryLayouts
             'generated_at' => now(),
         ]);
 
-        $layout->items()->createMany($items);
+        // All the items in one insert. Every row needs the same columns.
+        $columns = array_diff((new PreliminaryLayoutItem)->getFillable(), ['preliminary_layout_id']);
+        $rows = array_map(function (array $item) use ($layout, $columns) {
+            $row = ['preliminary_layout_id' => $layout->preliminary_layout_id];
+            foreach ($columns as $column) {
+                $row[$column] = $item[$column] ?? null;
+            }
+            $row['is_default'] = (bool) ($row['is_default'] ?? false);
+
+            return $row;
+        }, $items);
+
+        if ($rows !== []) {
+            PreliminaryLayoutItem::query()->insert($rows);
+        }
 
         return $layout;
     }

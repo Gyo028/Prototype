@@ -15,9 +15,17 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property string $schedule_status pending | tentative | confirmed | completed | cancelled
  * @property \Carbon\CarbonInterface|null $completed_at when the work was finished (fabrication, installation)
  * @property string|null $meeting_mode online | face_to_face (appointments only)
+ * @property string|null $meeting_place where a face-to-face consultation happens, as the customer typed it
  * @property string|null $venue_ownership own_property | third_party (ocular visits only)
  * @property string|null $remarks
  * @property int|null $changed_by user who rescheduled or cancelled it
+ * @property int|null $assigned_employee_id the Fabrication or Installation Head
+ * @property string|null $activity
+ * @property string|null $instructions_file_name the Project Manager's instructions for the Head (PDF or DOCX)
+ * @property string|null $instructions_file_path
+ * @property string|null $work_order_pdf_path the generated work order
+ * @property \Carbon\CarbonInterface|null $work_order_sent_at
+ * @property bool $needs_reschedule an installation set for the event's old date, until it is rescheduled
  */
 class ProjectSchedule extends Model
 {
@@ -66,9 +74,19 @@ class ProjectSchedule extends Model
         'schedule_status',
         'completed_at',
         'meeting_mode',
+        'meeting_place',
         'venue_ownership',
         'remarks',
         'changed_by',
+        'assigned_employee_id',
+        'work_order_instructions',
+        'work_order_sent_at',
+        'instructions_file_name',
+        'instructions_file_path',
+        'work_order_pdf_path',
+        'needs_reschedule',
+        'activity',
+        'meeting_link',
     ];
 
     protected function casts(): array
@@ -77,6 +95,8 @@ class ProjectSchedule extends Model
             'start_datetime' => 'datetime',
             'end_datetime' => 'datetime',
             'completed_at' => 'datetime',
+            'work_order_sent_at' => 'datetime',
+            'needs_reschedule' => 'boolean',
         ];
     }
 
@@ -92,6 +112,11 @@ class ProjectSchedule extends Model
         return $this->belongsTo(User::class, 'changed_by');
     }
 
+    /** The Fabrication / Installation Head responsible for it (backlog #32). @return BelongsTo<Employee, $this> */
+    public function assignedEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'assigned_employee_id');
+    }
     /** What came out of a held consultation or ocular visit. @return HasOne<AppointmentOutcome, $this> */
     public function outcome(): HasOne
     {

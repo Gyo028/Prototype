@@ -14,12 +14,13 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * on the service request.
  *
  * @property int $project_id
- * @property string|null $project_code e.g. "PRJ-26-0001" (year created + number, restarting every year); set right after it is created
+ * @property string|null $project_code e.g. "PRJ-S-26-0001" (type of its request, year created + number, restarting every year); set right after it is created
  * @property int $service_request_id
  * @property int $project_manager_id employee_id
  * @property int|null $design_specialist_id employee_id
  * @property int $current_status_id
  * @property \Illuminate\Support\Carbon|null $design_assigned_at
+ * @property \Illuminate\Support\Carbon|null $design_deadline set by the Project Manager (PM side not built yet)
  * @property string|null $customer_proceed_decision proceed | hold | cancelled
  * @property bool|null $ocular_visit_required null until the consultation is recorded
  * @property int|null $customer_rating
@@ -49,22 +50,27 @@ class Project extends Model
         'design_specialist_id',
         'current_status_id',
         'design_assigned_at',
+        'design_deadline',
         'customer_proceed_decision',
         'ocular_visit_required',
         'customer_rating',
         'customer_review_text',
         'customer_reviewed_at',
         'featured_on_website',
+        'status_remarks',
+        'status_changed_at',
     ];
 
     protected function casts(): array
     {
         return [
             'design_assigned_at' => 'datetime',
+            'design_deadline' => 'date',
             'ocular_visit_required' => 'boolean',
             'customer_rating' => 'integer',
             'customer_reviewed_at' => 'datetime',
             'featured_on_website' => 'boolean',
+            'status_changed_at' => 'datetime',
         ];
     }
 
@@ -75,6 +81,12 @@ class Project extends Model
     }
 
     /** @return BelongsTo<ServiceRequest, $this> */
+    /** The code's type letter comes from the service request: S (standard) or C (custom). */
+    protected function codeType(): ?string
+    {
+        return ServiceRequest::query()->whereKey($this->service_request_id)->value('request_type');
+    }
+
     public function serviceRequest(): BelongsTo
     {
         return $this->belongsTo(ServiceRequest::class, 'service_request_id');
@@ -136,18 +148,17 @@ class Project extends Model
         return $this->hasMany(Contract::class, 'project_id')->orderBy('version_number');
     }
 
-    /** The 50% down payment bill, once the contract is verified. @return HasOne<Billing, $this> */
-    public function downPayment(): HasOne
+    /** The final bill (contract price minus the reservation fee), once the contract is verified. @return HasOne<Billing, $this> */
+    public function finalBill(): HasOne
     {
         return $this->hasOne(Billing::class, 'project_id')
             ->ofMany(['billing_id' => 'min'], fn ($q) => $q->where('billing_type', Billing::TYPE_FINAL_BILLING));
     }
 
-    /** The remaining balance bill (the second final billing). @return HasOne<Billing, $this> */
-    public function balanceBill(): HasOne
+    /** Moves of the event to a later date, oldest first. @return HasMany<EventDateChange, $this> */
+    public function eventDateChanges(): HasMany
     {
-        return $this->hasOne(Billing::class, 'project_id')
-            ->ofMany(['billing_id' => 'max'], fn ($q) => $q->where('billing_type', Billing::TYPE_FINAL_BILLING));
+        return $this->hasMany(EventDateChange::class, 'project_id')->orderBy('change_id');
     }
 
     /** Design proposal versions, oldest first. @return HasMany<DesignProposal, $this> */

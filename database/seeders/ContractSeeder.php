@@ -21,9 +21,9 @@ use Illuminate\Support\Facades\DB;
  *
  *  - Contract sample: version 1 issued, waiting for the customer to sign.
  *  - Fabricating, Installing and Completed samples: version 1 e-signed and
- *    verified (fully signed copy with the Owner's signature), with the down
- *    payment paid. The balance is paid for Installing
- *    and Completed, and still due for Fabricating.
+ *    verified (fully signed copy with the Owner's signature) and the final bill
+ *    issued. It is still unpaid for Fabricating (to try paying it), and paid for
+ *    Installing and Completed (a project is only completed once it is paid).
  *
  * The PDFs are made from resources/views/pdf/contract.blade.php (dompdf).
  * Needs DesignProposalSeeder first. Skips if any contract already exists.
@@ -64,7 +64,7 @@ class ContractSeeder extends Seeder
         });
     }
 
-    private function signedAndPaid(Contracts $contracts, Project $project, DesignProposal $proposal, Carbon $issuedAt, ?User $manager, bool $balancePaid): void
+    private function signedAndPaid(Contracts $contracts, Project $project, DesignProposal $proposal, Carbon $issuedAt, ?User $manager, bool $finalPaid): void
     {
         $contract = $contracts->issue($project, $proposal, $issuedAt);
         $customer = $project->serviceRequest->customer;
@@ -80,20 +80,17 @@ class ContractSeeder extends Seeder
             'reviewed_by' => $manager?->id,
             'reviewed_at' => $verifiedAt,
             'verified_at' => $verifiedAt,
-            'checklist' => Contracts::CHECKLIST,
         ]);
 
         $contracts->execute($contract->refresh(), $verifiedAt);
-        [$down, $balance] = $contracts->issueFinalBills($project, $contract, $verifiedAt);
+        $final = $contracts->issueFinalBill($project, $contract, $verifiedAt);
 
-        $this->pay($down, $verifiedAt->copy()->addDays(2), $customer->user_id, $manager);
-
-        if ($balancePaid) {
-            $this->pay($balance, Carbon::parse($balance->due_date)->subDays(2)->setTime(11, 0), $customer->user_id, $manager);
+        if ($finalPaid) {
+            $this->pay($final, $verifiedAt->copy()->addDays(3)->setTime(11, 0), $customer->user_id, $manager);
         }
     }
 
-    /** A verified GCash payment for the whole bill, and the bill marked paid. */
+    /** A verified QR Ph payment for the whole bill, and the bill marked paid. */
     private function pay(Billing $bill, Carbon $paidAt, ?int $customerUserId, ?User $manager): void
     {
         $bill->payments()->create([
@@ -101,7 +98,7 @@ class ContractSeeder extends Seeder
             'payment_reference' => (string) random_int(1000000000000, 9999999999999),
             'payment_date' => $paidAt,
             'submitted_at' => $paidAt->copy()->addMinutes(10),
-            'payment_method' => Payment::METHOD_GCASH,
+            'payment_method' => Payment::METHOD_QR_PH,
             'status' => Payment::STATUS_VERIFIED,
             'recorded_by' => $customerUserId ?? $manager?->id,
             'verified_at' => $paidAt->copy()->addDay(),

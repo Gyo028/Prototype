@@ -15,13 +15,17 @@ use App\Models\User;
 use App\Services\ReservationFees;
 use Database\Seeders\ServiceAssetSeeder;
 use Illuminate\Support\Facades\Storage;
+use App\Mail\NoticeMail;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * Backlog #27: Verify online payments (the reservation fee, step 2 of the project page).
- *   1. The decision and the payment status are saved, and the payment record is updated.
- *   2. A payment with a missing or invalid receipt cannot be verified.
- *   3. A payment cannot be rejected without remarks.
+ * Verifying payments, and the Billing & Payments pages.
+ *   - The decision and the payment status are saved, and the payment record is updated.
+ *   - A payment with a missing or invalid receipt cannot be verified.
+ *   - A payment cannot be rejected without remarks; a rejection is emailed to the customer.
+ *   - A paid reservation fee confirms the event date.
  */
 
 beforeEach(function () {
@@ -101,7 +105,7 @@ function pvProject(Customer $customer, Employee $manager): Project
     return $project;
 }
 
-/** A GCash payment waiting for verification; pass $receipt = null for one without a receipt. */
+/** A QR Ph payment waiting for verification; pass $receipt = null for one without a receipt. */
 function pvPayment(Billing $bill, User $customerUser, ?string $receipt = 'gcash-receipt.jpg'): Payment
 {
     $path = null;
@@ -117,7 +121,7 @@ function pvPayment(Billing $bill, User $customerUser, ?string $receipt = 'gcash-
         'receipt_file_name' => $receipt,
         'receipt_file_path' => $path,
         'submitted_at' => now()->subHours(2),
-        'payment_method' => Payment::METHOD_GCASH,
+        'payment_method' => Payment::METHOD_QR_PH,
         'status' => Payment::STATUS_SUBMITTED,
         'recorded_by' => $customerUser->id,
     ]);
@@ -142,7 +146,7 @@ test('the project page lists the reservation fee payment waiting for verificatio
                 ->and($project['payments'])->toHaveCount(1)
                 ->and($project['payments'][0]['type'])->toBe('Reservation Fee')
                 ->and($project['payments'][0]['billingId'])->toBeNull()
-                ->and($project['payments'][0]['method'])->toBe('GCash')
+                ->and($project['payments'][0]['method'])->toBe('QR Ph')
                 ->and($project['payments'][0]['status'])->toBe('For Verification')
                 ->and($project['payments'][0]['receipt']['url'])->toBe("/project-manager/payments/{$this->payment->payment_id}/receipt")
                 ->and($project['payments'][0]['review'])->toBeNull();
@@ -158,6 +162,26 @@ test('verifying the reservation fee marks the bill paid and books the project', 
         ->and($this->payment->remarks)->toBe('Payment received in full.')
         ->and($this->bill->refresh()->status)->toBe(Billing::STATUS_PAID)
         ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::BOOKED);
+});
+
+test('after the fee is verified the customer sees it paid on the ocular visit until the visit is booked', function () {
+    customerProjectPage($this->actingAs($this->customerUser), $this->project)
+        ->assertInertia(fn (Assert $page) => $page->where('paidReservationFee', null));
+
+    pvDecide($this, 'verify')->assertSessionHasNoErrors();
+
+    customerProjectPage($this->actingAs($this->customerUser), $this->project)
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('reservationFee', null)
+            ->where('paidReservationFee.amount', 25000)
+            ->whereType('paidReservationFee.verifiedAt', 'string')
+            ->where('paidReservationFee.url', "/customer/billing/{$this->bill->billing_id}"));
+
+    // Once the visit is booked the project moves past Booked and the line goes away.
+    $this->project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::SITE_ASSESSMENT)]);
+
+    customerProjectPage($this->actingAs($this->customerUser), $this->project->refresh())
+        ->assertInertia(fn (Assert $page) => $page->where('paidReservationFee', null));
 });
 
 test('a payment without a receipt cannot be verified', function () {
@@ -220,4 +244,107 @@ test('the project manager can open the receipt; other roles cannot', function ()
     $this->actingAs($this->customerUser)
         ->get(route('project-manager.payments.receipt', $this->payment))
         ->assertForbidden();
+});
+
+/* ---------- fix list (Nov 27): payment confirmation ---------- */
+
+test('verifying emails the customer a payment confirmation', function () {
+    Mail::fake();
+
+    pvDecide($this, 'verify')->assertSessionHasNoErrors();
+
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Payment confirmation' && $m->details['Bill'] === 'Reservation Fee');
+});
+
+test('a paid reservation fee confirms the event date', function () {
+    expect($this->project->eventSchedule->schedule_status)->toBe(ProjectSchedule::STATUS_TENTATIVE);
+
+    pvDecide($this, 'verify')->assertSessionHasNoErrors();
+
+    expect($this->project->fresh('eventSchedule')->eventSchedule->schedule_status)->toBe(ProjectSchedule::STATUS_CONFIRMED);
+});
+
+test('rejecting emails the customer the remarks', function () {
+    Mail::fake();
+
+    pvDecide($this, 'reject', 'The amount on the receipt is ₱5,000.')->assertSessionHasNoErrors();
+
+    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Your payment was not accepted'
+        && $m->details['Remarks'] === 'The amount on the receipt is ₱5,000.'
+        && $m->details['Bill'] === 'Reservation Fee');
+});
+
+/* ---------- Billing & Payments pages ---------- */
+
+test('the list shows what needs the project manager, and its queries do not grow with the projects', function () {
+    $count = function () {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $rows = [];
+        $this->actingAs($this->pm)->get(route('project-manager.billing-payments'))
+            ->assertOk()
+            ->assertInertia(function (Assert $page) use (&$rows) {
+                $all = $page->toArray();
+                $rows = ($all['props'] ?? $all)['projects'];
+            });
+        $queries = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return [$rows, $queries];
+    };
+
+    $count(); // warm-up: one-time lookups are cached afterwards
+    [$rows, $few] = $count();
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows[0]['status'])->toBe('under_review')
+        ->and($rows[0]['attention'])->toBeTrue()
+        ->and($rows[0]['next']['label'])->toBe('Verify payment')
+        ->and($rows[0]['next']['bill']['title'])->toBe('Reservation fee')
+        ->and($rows[0]['paymentCodes'])->toBe([$this->payment->fresh()->payment_code]);
+
+    foreach (range(1, 4) as $i) {
+        $other = pvProject($this->customer, $this->manager);
+        $bill = app(ReservationFees::class)->issue($other);
+        if ($i % 2) {
+            pvPayment($bill, $this->customerUser);
+        }
+    }
+    [$rows, $many] = $count();
+
+    expect($rows)->toHaveCount(5)
+        ->and($many)->toBe($few);
+});
+
+test('the project page shows the totals and the bills', function () {
+    $this->actingAs($this->pm)
+        ->get(route('project-manager.billing-payments.project', $this->project))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('project-manager/billing-project')
+            ->where('project.contractPrice', null)
+            ->where('project.remaining', fn ($n) => (float) $n === 25000.0)
+            ->where('project.bills.0.state', 'under_review')
+            ->where('project.canAddCharge', false));
+});
+
+test('the bill page shows the payment to verify and what the fee is based on', function () {
+    $this->actingAs($this->pm)
+        ->get(route('project-manager.billing-payments.bill', $this->bill))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('project-manager/billing-bill')
+            ->where('bill.title', 'Reservation fee')
+            ->where('bill.state', 'under_review')
+            ->where('bill.basis', '10% of the budget (₱250,000)')
+            ->where('pending.reference', '1029384756123')
+            ->where('pending.receipt.valid', true)
+            ->where('canDecide', true)
+            ->where('record.canRecord', false)
+            ->where('project.customer.firstName', 'Andrea'));
+});
+
+test('other roles cannot open the billing pages', function () {
+    $this->actingAs($this->customerUser)->get(route('project-manager.billing-payments'))->assertForbidden();
+    $this->actingAs($this->customerUser)->get(route('project-manager.billing-payments.bill', $this->bill))->assertForbidden();
 });

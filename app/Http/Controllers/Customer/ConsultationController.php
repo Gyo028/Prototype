@@ -7,6 +7,7 @@ use App\Http\Requests\Customer\ConsultationRequest;
 use App\Models\Project;
 use App\Models\ProjectSchedule;
 use App\Services\ConsultationScheduler;
+use App\Services\StaffNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 
@@ -16,10 +17,16 @@ use Illuminate\Support\Facades\DB;
  * A booking is confirmed right away. Rescheduling keeps history: the old
  * row is cancelled with the reason and who changed it, and a new row is
  * added. The Project Manager side will use the same columns later.
+ *
+ * Each booking, move and cancellation emails the project's Project Manager
+ * (StaffNotifier).
  */
 class ConsultationController extends Controller
 {
-    public function __construct(private ConsultationScheduler $scheduler) {}
+    public function __construct(
+        private ConsultationScheduler $scheduler,
+        private StaffNotifier $notifier,
+    ) {}
 
     public function store(ConsultationRequest $request, Project $project): RedirectResponse
     {
@@ -36,7 +43,8 @@ class ConsultationController extends Controller
                 return back()->withErrors(['time' => $problem]);
             }
 
-            $this->createBooking($project, $data);
+            $booking = $this->createBooking($project, $data);
+            $this->notifier->consultationBooked($project, $booking);
 
             return back();
         });
@@ -65,7 +73,8 @@ class ConsultationController extends Controller
                 'changed_by' => $request->user()->id,
             ]);
 
-            $this->createBooking($project, $data);
+            $booking = $this->createBooking($project, $data);
+            $this->notifier->consultationRescheduled($project, $current, $booking, $data['reason']);
 
             return back();
         });
@@ -87,20 +96,23 @@ class ConsultationController extends Controller
             'changed_by' => $request->user()->id,
         ]);
 
+        $this->notifier->consultationCancelled($project, $current, (string) $request->validated('reason'));
+
         return back();
     }
 
-    /** @param array{date: string, time: string, meetingMode: string} $data */
-    private function createBooking(Project $project, array $data): void
+    /** @param array{date: string, time: string, meetingMode: string, meetingPlace: ?string} $data */
+    private function createBooking(Project $project, array $data): ProjectSchedule
     {
         [$start, $end] = $this->scheduler->slotBounds($data['date'], $data['time']);
 
-        $project->schedules()->create([
+        return $project->schedules()->create([
             'schedule_type' => ProjectSchedule::TYPE_CONSULTATION,
             'start_datetime' => $start,
             'end_datetime' => $end,
             'schedule_status' => ProjectSchedule::STATUS_CONFIRMED,
             'meeting_mode' => $data['meetingMode'],
+            'meeting_place' => $data['meetingMode'] === ProjectSchedule::MODE_FACE_TO_FACE ? $data['meetingPlace'] : null,
         ]);
     }
 }

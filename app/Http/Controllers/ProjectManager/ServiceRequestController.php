@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\ProjectManager;
 
 use App\Http\Controllers\Controller;
+use App\Mail\RequestDecisionMail;
 use App\Http\Controllers\Customer\ProjectController as CustomerProjectController;
+use App\Http\Controllers\Customer\RequestController as CustomerRequestController;
 use App\Models\Employee;
 use App\Models\Project;
 use App\Models\ProjectSchedule;
@@ -11,8 +13,11 @@ use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
 use App\Models\ServiceRequestFile;
 use App\Models\ServiceRequestService;
+use App\Services\ProjectManagerLists;
+use App\Services\ProjectNotices;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -21,12 +26,12 @@ use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Backlog #13: Project Manager > Service Requests.
+ * Project Manager > Service Requests.
  *
- *  - index    every service request, first come, first served (oldest first)
- *  - show     one request on its own page (revision, Nov 19)
+ *  - index    every service request, newest first (light rows, see ProjectManagerLists)
+ *  - show     one request on its own page
  *  - approve  the request becomes a project (status "Consultation"); remarks optional
- *  - reject   remarks are required (acceptance criterion 2)
+ *  - reject   remarks are required
  *  - file     a reference file the customer uploaded
  *
  * The customer sees the decision (and the rejection remarks) on their own request page.
@@ -35,29 +40,66 @@ class ServiceRequestController extends Controller
 {
     private const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
-    private const RELATIONS = ['customer.user', 'eventType', 'services.service', 'files', 'project.projectManager'];
+    public const RELATIONS = ['customer.user', 'eventType', 'services.service', 'files', 'project.projectManager'];
 
-    public function index(): Response
+    /** Everything the request page reads, loaded up front so the query count stays fixed. */
+    private const SHOW_RELATIONS = [
+        'customer.user', 'eventType', 'services.service', 'files', 'project.projectManager',
+        'preliminaryLayout.theme', 'preliminaryLayout.items.asset',
+    ];
+
+    /** The Service Requests table: one light row per request, newest first (see ProjectManagerLists). */
+    public function index(ProjectManagerLists $lists): Response
     {
-        $requests = ServiceRequest::query()
-            ->with(self::RELATIONS)
-            ->orderBy('created_at')
-            ->orderBy('service_request_id')
-            ->get()
-            ->map(fn (ServiceRequest $r) => self::toArray($r))
-            ->values();
-
-        return Inertia::render('project-manager/service-requests', ['requests' => $requests]);
+        return Inertia::render('project-manager/service-requests', ['requests' => $lists->requests()]);
     }
 
+    /**
+     * One request, in the same shape as the customer's request page: what was
+     * submitted (requestData), the preliminary layout with the initial quotation
+     * (layoutOf), who sent it, and the decision once there is one.
+     */
     public function show(ServiceRequest $serviceRequest): Response
     {
-        $serviceRequest->load(self::RELATIONS);
-
-        return Inertia::render('project-manager/service-request-show', ['request' => self::toArray($serviceRequest)]);
+        return Inertia::render('project-manager/service-request-show', self::pageData($serviceRequest, '/project-manager/service-requests'));
     }
 
-        /** Acceptance criterion 1: the decision is saved and the request becomes a project. */
+    /**
+     * The request page's data. $base is where its files open: "{$base}/{request}/files/{file}"
+     * (the Project Manager's, or the Owner's read-only copy).
+     *
+     * @return array<string, mixed>
+     */
+    public static function pageData(ServiceRequest $serviceRequest, string $base): array
+    {
+        $r = $serviceRequest->load(self::SHOW_RELATIONS);
+        $customer = $r->customer;
+        $project = $r->project;
+
+        return [
+            'request' => CustomerRequestController::requestData(
+                $r,
+                fn (ServiceRequestFile $f) => "{$base}/{$r->service_request_id}/files/{$f->request_file_id}",
+            ),
+            'layout' => CustomerRequestController::layoutOf($r),
+            'customer' => [
+                'name' => $customer?->full_name ?? 'Customer',
+                'email' => $customer?->user?->email ?? '',
+                'phone' => $customer?->contact_number,
+            ],
+            'submittedAt' => ($r->created_at ?? $r->request_date)->toIso8601String(),
+            'decision' => $r->request_status === ServiceRequest::STATUS_PENDING ? null : [
+                'status' => $r->request_status,
+                'remarks' => $r->pm_remarks,
+                // Approvals are recorded on the project (its manager); rejections keep no name.
+                'decidedBy' => $project?->projectManager?->full_name,
+                'decidedAt' => ($r->reviewed_at ?? $r->updated_at)?->toIso8601String(),
+            ],
+            'project' => $project === null ? null : ['id' => $project->project_id, 'code' => (string) $project->project_code],
+        ];
+    }
+
+    /** Saves the approval and turns the request into a project (status "Consultation"). */
     public function approve(Request $request, ServiceRequest $serviceRequest): RedirectResponse
     {
         $data = $request->validate(['remarks' => ['nullable', 'string', 'max:1000']]);
@@ -79,25 +121,20 @@ class ServiceRequestController extends Controller
             ]);
 
             // The event date, kept as tentative until the reservation fee is verified (same as the seeders).
-            $project->schedules()->create($serviceRequest->isCustom()
-                ? [
-                    'schedule_type' => ProjectSchedule::TYPE_EVENT,
-                    'start_datetime' => $serviceRequest->start_date->copy()->startOfDay(),
-                    'end_datetime' => $serviceRequest->end_date->copy()->endOfDay(),
-                    'schedule_status' => ProjectSchedule::STATUS_TENTATIVE,
-                ]
-                : [
-                    'schedule_type' => ProjectSchedule::TYPE_EVENT,
-                    'start_datetime' => $serviceRequest->start_date->toDateString().' '.$serviceRequest->event_start_time,
-                    'end_datetime' => $serviceRequest->end_date->toDateString().' '.$serviceRequest->event_end_time,
-                    'schedule_status' => ProjectSchedule::STATUS_TENTATIVE,
-                ]);
+            // A standard event that runs past midnight ends on the next day (ServiceRequest::eventSpan).
+            $project->schedules()->create([
+                'schedule_type' => ProjectSchedule::TYPE_EVENT,
+                ...$serviceRequest->eventSpan(),
+                'schedule_status' => ProjectSchedule::STATUS_TENTATIVE,
+            ]);
         });
 
+        // The customer is emailed the decision.
+        self::notifyDecision($serviceRequest->fresh(), true);
         return back();
     }
 
-    /** Acceptance criterion 2: a rejection is never saved without remarks. */
+    /** Saves the rejection; remarks are required. */
     public function reject(Request $request, ServiceRequest $serviceRequest): RedirectResponse
     {
         $data = $request->validate(
@@ -113,7 +150,61 @@ class ServiceRequestController extends Controller
             'reviewed_at' => now(),
         ]);
 
+        // The customer is emailed the decision.
+        self::notifyDecision($serviceRequest->fresh(), false);
         return back();
+    }
+
+    /**
+     * Emails the customer the decision (RequestDecisionMail). Approved: the new project and
+     * a button to book the consultation. Rejected: our team's remarks and a button to send
+     * a new request.
+     */
+    private static function notifyDecision(ServiceRequest $serviceRequest, bool $approved): void
+    {
+        $serviceRequest->loadMissing(['customer.user', 'eventType', 'project']);
+        $custom = $serviceRequest->isCustom();
+        $project = $serviceRequest->project;
+
+        $rows = [];
+        if ($approved && $project?->project_code) {
+            $rows[] = ['Project', (string) $project->project_code];
+        }
+        $rows[] = ['Request', (string) $serviceRequest->request_code];
+        $rows[] = $custom
+            ? ['Project title', (string) $serviceRequest->project_title]
+            : ['Event', $serviceRequest->eventType?->event_type_name ?? 'Event'];
+
+        if ($custom) {
+            $end = $serviceRequest->end_date ?? $serviceRequest->start_date;
+            $rows[] = ['Target dates', $serviceRequest->start_date->isSameDay($end)
+                ? $serviceRequest->start_date->format('D, M j, Y')
+                : $serviceRequest->start_date->format('M j').' to '.$end->format('M j, Y')];
+        } else {
+            $time = fn (?string $t) => $t ? Carbon::createFromFormat('H:i', substr($t, 0, 5))->format('g:i A') : null;
+            $from = $time($serviceRequest->event_start_time);
+            $to = $time($serviceRequest->event_end_time);
+            $rows[] = ['Date and time', $serviceRequest->start_date->format('D, M j, Y').($from && $to ? " · {$from} to {$to}" : '')];
+        }
+
+        $rows[] = ['Venue', (string) $serviceRequest->venue];
+        if (! $custom && $serviceRequest->guest_count) {
+            $rows[] = ['Guests', number_format((int) $serviceRequest->guest_count)];
+        }
+
+        $first = trim((string) $serviceRequest->customer?->first_name);
+
+        ProjectNotices::send($serviceRequest->customer?->user?->email, new RequestDecisionMail(
+            approved: $approved,
+            firstName: $first !== '' ? $first : 'there',
+            requestCode: (string) $serviceRequest->request_code,
+            rows: $rows,
+            buttonText: $approved ? 'Book my consultation' : 'Send a new request',
+            buttonUrl: $approved && $project
+                ? route('customer.projects.show', $project)
+                : route('customer.new-request'),
+            remarks: $approved ? null : $serviceRequest->pm_remarks,
+        ));
     }
 
     /** Shows a reference file in the browser, or downloads it with ?download=1. */
@@ -127,7 +218,7 @@ class ServiceRequestController extends Controller
             : Storage::response($file->file_path, $file->file_name);
     }
 
-        /* ---------- helpers ---------- */
+    /* ---------- helpers ---------- */
 
     /** Only a pending request can be approved or rejected (e.g. two tabs, or a double click). */
     private static function ensurePending(ServiceRequest $serviceRequest): void
@@ -156,9 +247,13 @@ class ServiceRequestController extends Controller
         return $text === '' ? null : $text;
     }
 
-    /** "₱50,000 – ₱100,000", the label the customer picked. */
+    /** "₱50,000 – ₱100,000", the label the customer picked, or one amount for an exact budget. */
     private static function budgetLabel(ServiceRequest $r): string
     {
+        if ($r->hasExactBudget()) {
+            return '₱'.number_format((float) $r->budget_min);
+        }
+
         foreach (ServiceRequest::BUDGET_RANGES as $label => [$min, $max]) {
             $sameMax = $max === null ? $r->budget_max === null : ($r->budget_max !== null && (float) $r->budget_max === (float) $max);
             if ((float) $r->budget_min === (float) $min && $sameMax) {
@@ -169,7 +264,7 @@ class ServiceRequestController extends Controller
         return '₱'.number_format((float) $r->budget_min).($r->budget_max === null ? ' and above' : ' – ₱'.number_format((float) $r->budget_max));
     }
 
-        /**
+    /**
      * One request in the shape the Project Manager pages expect
      * (resources/js/data/project-manager/project-requests.ts, type ProjectRequest).
      *
@@ -182,7 +277,7 @@ class ServiceRequestController extends Controller
         return [
             'id' => $r->service_request_id,
             'code' => (string) $r->request_code,
-            'title' => $r->isCustom() ? (string) $r->project_title : ($r->eventType?->event_type_name ?? 'Event'), // leader: the event type only
+            'title' => $r->isCustom() ? (string) $r->project_title : ($r->eventType?->event_type_name ?? 'Event'), // the event type only
             'requestType' => $r->request_type,
             'customer' => [
                 'name' => $customer?->full_name ?? 'Customer',
@@ -196,9 +291,12 @@ class ServiceRequestController extends Controller
             'startTime' => $r->event_start_time ? substr($r->event_start_time, 0, 5) : '',
             'endTime' => $r->event_end_time ? substr($r->event_end_time, 0, 5) : '',
             'venue' => $r->venue,
+            'venueMap' => $r->venueMapUrl(),
             'venueSetting' => null, // not stored in the database
             'guests' => $r->guest_count,
             'budget' => self::budgetLabel($r),
+            'budgetMin' => (float) $r->budget_min,
+            'budgetMax' => $r->budget_max === null ? null : (float) $r->budget_max,
             'description' => (string) $r->project_description,
             'services' => $r->services->map(fn (ServiceRequestService $line) => [
                 'id' => $line->request_service_id,
@@ -226,7 +324,7 @@ class ServiceRequestController extends Controller
                 'decidedBy' => $r->project?->projectManager?->full_name ?? 'Project Manager',
                 'decidedAt' => ($r->reviewed_at ?? $r->updated_at)?->toIso8601String(),
             ],
-            'consultation' => null, // backlog #16
+            'consultation' => null, // filled in on the project page
         ];
     }
 }

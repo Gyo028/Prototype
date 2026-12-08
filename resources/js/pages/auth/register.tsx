@@ -3,10 +3,12 @@ import type { FormEvent, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { GoogleButton, OrDivider } from '@/components/auth/google-button';
 import { PrivacyDialog, TermsDialog } from '@/components/auth/legal-dialogs';
+import { MIN_PASSWORD, PasswordMatch, PasswordStrength } from '@/components/auth/password-strength';
+import PhMobileInput, { isPhMobile, toLocalMobile } from '@/components/auth/ph-mobile-input';
+import VenueInput from '@/components/customer/venue-input';
 import PasswordInput from '@/components/password-input';
 import TextLink from '@/components/text-link';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
@@ -16,6 +18,8 @@ import { store } from '@/routes/register';
 
 type Props = {
     passwordRules: string;
+    /** True when a Google key is set: the address field suggests places as they type. */
+    addressSearch?: boolean;
 };
 
 type RegisterForm = {
@@ -27,10 +31,9 @@ type RegisterForm = {
     address: string;
     password: string;
     password_confirmation: string;
-    terms: boolean;
 };
 
-type Field = Exclude<keyof RegisterForm, 'terms'>;
+type Field = keyof RegisterForm;
 
 /** Top to bottom, as on the page: the first field with an error gets the focus. */
 const FIELD_ORDER: Field[] = [
@@ -45,10 +48,6 @@ const FIELD_ORDER: Field[] = [
 ];
 
 const FILL_OUT = 'Please fill out this field.';
-const MOBILE = /^09\d{9}$/;
-
-/** "+63 917-123-4567" -> "09171234567", the same as the server (Customer::normalizeMobile). */
-const normalizeMobile = (value: string) => value.trim().replace(/[\s\-().]/g, '').replace(/^\+63/, '0');
 
 /**
  * One message per field, the most basic problem first: empty, then the format,
@@ -68,9 +67,11 @@ function validate(data: RegisterForm): Partial<Record<Field, string>> {
     if (!errors.first_name && data.first_name.trim().length > 50) errors.first_name = 'Keep it to 50 characters or fewer.';
     if (!errors.last_name && data.last_name.trim().length > 50) errors.last_name = 'Keep it to 50 characters or fewer.';
     if (!errors.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) errors.email = 'Enter a valid email address.';
-    if (!errors.contact_number && !MOBILE.test(normalizeMobile(data.contact_number))) {
-        errors.contact_number = 'Enter a valid mobile number (09XXXXXXXXX or +639XXXXXXXXX).';
+    // contact_number holds the 10 digits after +63 (PhMobileInput).
+    if (!errors.contact_number && !isPhMobile(data.contact_number)) {
+        errors.contact_number = 'Enter the 10 digits of a Philippine mobile number, starting with 9.';
     }
+    if (!errors.password && data.password.length < MIN_PASSWORD) errors.password = `Use at least ${MIN_PASSWORD} characters.`;
     if (data.company_name.trim().length > 100) errors.company_name = 'Keep the company name to 100 characters or fewer.';
     if (data.address.trim().length > 255) errors.address = 'Keep the address to 255 characters or fewer.';
     if (!errors.password_confirmation && data.password !== data.password_confirmation) {
@@ -100,11 +101,11 @@ function FieldMessage({ id, error, hint, className }: { id?: string; error?: str
     );
 }
 
-export default function Register({ passwordRules }: Props) {
+export default function Register({ passwordRules, addressSearch = false }: Props) {
     const [termsOpen, setTermsOpen] = useState(false);
     const [privacyOpen, setPrivacyOpen] = useState(false);
 
-    const { data, setData, post, processing, errors, setError, clearErrors, reset } = useForm<RegisterForm>({
+    const { data, setData, post, transform, processing, errors, setError, clearErrors, reset } = useForm<RegisterForm>({
         first_name: '',
         last_name: '',
         email: '',
@@ -113,7 +114,6 @@ export default function Register({ passwordRules }: Props) {
         address: '',
         password: '',
         password_confirmation: '',
-        terms: false,
     });
 
     useEffect(() => {
@@ -136,11 +136,6 @@ export default function Register({ passwordRules }: Props) {
         }
     };
 
-    const setTerms = (value: boolean) => {
-        setData('terms', value);
-        clearErrors('terms');
-    };
-
     const submit = (e: FormEvent) => {
         e.preventDefault();
 
@@ -154,6 +149,8 @@ export default function Register({ passwordRules }: Props) {
             return;
         }
 
+        // The server keeps 09XXXXXXXXX.
+        transform((d) => ({ ...d, contact_number: toLocalMobile(d.contact_number) }));
         post(store.url(), {
             onError: (serverErrors) => focusFirst(serverErrors),
             onFinish: () => reset('password', 'password_confirmation'),
@@ -162,7 +159,7 @@ export default function Register({ passwordRules }: Props) {
 
     /** One text field with its label and the line kept for its error. */
     const textField = (field: Field, label: string, opts: { required?: boolean; type?: string; autoComplete: string; placeholder: string; maxLength?: number; hint?: ReactNode; inputMode?: 'tel' | 'email' | 'text'; tabIndex: number; autoFocus?: boolean }) => (
-        <div className="grid gap-2">
+        <div className="grid content-start gap-2">
             <Label htmlFor={field} className="font-bold">
                 {label} {opts.required ? <Required /> : <span className="font-normal text-ink-soft">(optional)</span>}
             </Label>
@@ -187,7 +184,7 @@ export default function Register({ passwordRules }: Props) {
     );
 
     const passwordField = (field: 'password' | 'password_confirmation', label: string, placeholder: string, tabIndex: number) => (
-        <div className="grid gap-2">
+        <div className="grid content-start gap-2">
             <Label htmlFor={field} className="font-bold">
                 {label} <Required />
             </Label>
@@ -204,7 +201,15 @@ export default function Register({ passwordRules }: Props) {
                 aria-describedby={`${field}-message`}
                 className={cn(fieldClass, errors[field] && errorFieldClass)}
             />
-            <FieldMessage id={`${field}-message`} error={errors[field]} />
+            {/* One line, live while typing: the strength under Password, whether they match under Confirm
+                Password. A server error takes its place until the field is changed. */}
+            {errors[field] ? (
+                <FieldMessage id={`${field}-message`} error={errors[field]} />
+            ) : field === 'password' ? (
+                <PasswordStrength password={data.password} />
+            ) : (
+                <PasswordMatch password={data.password} confirmation={data.password_confirmation} />
+            )}
         </div>
     );
 
@@ -226,79 +231,72 @@ export default function Register({ passwordRules }: Props) {
                             hint: "We'll send a verification link to this email.",
                             tabIndex: 3,
                         })}
-                        {textField('contact_number', 'Contact Number', {
-                            required: true,
-                            type: 'tel',
-                            inputMode: 'tel',
-                            autoComplete: 'tel',
-                            placeholder: '09XXXXXXXXX',
-                            maxLength: 20,
-                            hint: '09XXXXXXXXX or +639XXXXXXXXX',
-                            tabIndex: 4,
-                        })}
+                        <div className="grid content-start gap-2">
+                            <Label htmlFor="contact_number" className="font-bold">
+                                Contact Number <Required />
+                            </Label>
+                            <PhMobileInput
+                                id="contact_number"
+                                value={data.contact_number}
+                                onChange={(digits) => change('contact_number', digits)}
+                                hasError={!!errors.contact_number}
+                                describedBy="contact_number-message"
+                                tabIndex={4}
+                            />
+                            <FieldMessage id="contact_number-message" error={errors.contact_number} hint="Philippine mobile only: the 10 digits after +63." />
+                        </div>
                         {textField('company_name', 'Company / Organization', { autoComplete: 'organization', placeholder: 'Enter company name', maxLength: 100, tabIndex: 5 })}
-                        {textField('address', 'Address', { autoComplete: 'street-address', placeholder: 'House no., street, city', maxLength: 255, tabIndex: 6 })}
+                        <div className="grid content-start gap-2">
+                            <Label htmlFor="address" className="font-bold">
+                                Address <span className="font-normal text-ink-soft">(optional)</span>
+                            </Label>
+                            <VenueInput
+                                id="address"
+                                endpoint="/places"
+                                enabled={addressSearch}
+                                hint={false}
+                                inputClassName={cn(fieldClass, 'w-full border px-3 text-sm outline-none focus-visible:ring-[3px]', errors.address && errorFieldClass)}
+                                placeholder="House no., street, city"
+                                value={data.address}
+                                location={null}
+                                onChange={(address) => change('address', address)}
+                                hasError={!!errors.address}
+                            />
+                            <FieldMessage id="address-message" error={errors.address} hint={addressSearch ? 'Start typing to pick from suggestions.' : undefined} />
+                        </div>
                         {passwordField('password', 'Password', 'Create a password', 7)}
                         {passwordField('password_confirmation', 'Confirm Password', 'Confirm your password', 8)}
-                    </div>
-
-                    <div className="grid gap-2">
-                        <div className="flex items-center justify-center gap-3">
-                            <Checkbox
-                                id="terms"
-                                name="terms"
-                                checked={data.terms}
-                                onCheckedChange={(checked) => setTerms(checked === true)}
-                                tabIndex={9}
-                                className="data-[state=checked]:border-[#C99A2E] data-[state=checked]:bg-[#C99A2E]"
-                            />
-                            <Label htmlFor="terms" className="text-sm font-normal">
-                                I agree to the{' '}
-                                <button
-                                    type="button"
-                                    onClick={() => setTermsOpen(true)}
-                                    className="font-bold text-[#C99A2E] underline hover:text-[#A67C1F]"
-                                >
-                                    Terms &amp; Conditions
-                                </button>{' '}
-                                and{' '}
-                                <button
-                                    type="button"
-                                    onClick={() => setPrivacyOpen(true)}
-                                    className="font-bold text-[#C99A2E] underline hover:text-[#A67C1F]"
-                                >
-                                    Privacy Policy
-                                </button>
-                            </Label>
-                        </div>
-                        <FieldMessage className="text-center" error={errors.terms} />
-                        <TermsDialog
-                            open={termsOpen}
-                            onOpenChange={setTermsOpen}
-                            onAgree={() => setTerms(true)}
-                        />
-                        <PrivacyDialog
-                            open={privacyOpen}
-                            onOpenChange={setPrivacyOpen}
-                            onAgree={() => setTerms(true)}
-                        />
                     </div>
 
                     <Button
                         type="submit"
                         className="mx-auto h-11 w-full rounded-full bg-[#C99A2E] font-bold tracking-wide text-[#1F2023] uppercase shadow-sm transition-[background-color,box-shadow] duration-300 hover:bg-[#D8AB3E] hover:shadow-[0_0_20px_rgba(201,154,46,0.55)] focus-visible:bg-[#D8AB3E] focus-visible:shadow-[0_0_20px_rgba(201,154,46,0.55)] focus-visible:outline-none sm:w-1/2"
                         tabIndex={10}
-                        disabled={processing || !data.terms}
+                        disabled={processing}
                         data-test="register-user-button"
                     >
                         {processing && <Spinner />}
                         Create Account
                     </Button>
+                    {/* Creating the account is agreeing: no checkbox. The links open the full text to read. */}
+                    <p className="text-center text-xs text-ink-soft">
+                        By creating an account, with your email or Google, you agree to our{' '}
+                        <button type="button" onClick={() => setTermsOpen(true)} className="font-bold text-[#C99A2E] underline hover:text-[#A67C1F]">
+                            Terms &amp; Conditions
+                        </button>{' '}
+                        and{' '}
+                        <button type="button" onClick={() => setPrivacyOpen(true)} className="font-bold text-[#C99A2E] underline hover:text-[#A67C1F]">
+                            Privacy Policy
+                        </button>
+                        .
+                    </p>
+                    <TermsDialog open={termsOpen} onOpenChange={setTermsOpen} />
+                    <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} />
                     <div className="mx-auto w-1/2">
                         <OrDivider label="or register with" />
                     </div>
                     <div className="mx-auto w-1/2">
-                        <GoogleButton className="rounded-full" />
+                        <GoogleButton className="rounded-full" terms={false} />
                     </div>
                 </div>
 

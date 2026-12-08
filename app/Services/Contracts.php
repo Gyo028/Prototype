@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Http\Controllers\Customer\ProjectController;
 use App\Models\Billing;
 use App\Models\Contract;
+use App\Models\Customer;
 use App\Models\DesignProposal;
 use App\Models\Payment;
 use App\Models\Project;
@@ -22,31 +23,28 @@ use Illuminate\Support\Facades\Storage;
 /**
  * The project contract (Plan Project step 5), in one place.
  *
- *  - Issued automatically when the customer approves the design: the PDF is
+ *  - Issued automatically when the customer approves the design. The PDF is
  *    made from resources/views/pdf/contract.blade.php and config/contract.php,
  *    and the values it was made from are saved with it (contract_data).
+ *  - Before it is signed it can be corrected: the customer reports what is wrong
+ *    (requestCorrection()), the Project Manager fixes the event details or the
+ *    customer fixes their name, contact number or address in My Profile, and
+ *    reissue() replaces the unsigned version with a corrected one.
  *  - The customer signs it electronically (drawn signature, with their name
- *    from the customers table and the date, stamped onto a new PDF) or uploads a physically signed copy
- *    (PDF, JPG or PNG, up to 10 MB).
+ *    from the customers table and the date, stamped onto a new PDF) or uploads a
+ *    physically signed copy (PDF, JPG or PNG, up to 10 MB). Signing issues the
+ *    final bill: the approved quotation minus the reservation fee, paid in full
+ *    any time until the project is completed, at the latest on the event day.
  *  - The Project Manager verifies it, or rejects it with remarks; a rejection
  *    issues the next version for the customer to sign again. Verifying makes
- *    the fully signed PDF, with the Owner's signature from config/contract.php.
- *  - Verifying creates the final billing in two parts: the down payment
- *    (50%, due 7 days later) and the balance (50%, due 14 days before the
- *    event). The amounts and days come from config/contract.php.
- *  - Once the contract and the down payment are both verified, the project
- *    moves to Fabricating.
- *
- * The customer side uses signElectronically(), upload() and the down payment.
- * The Project Manager side can use review() and, after verifying a down
- * payment, startFabricationIfReady().
+ *    the fully signed PDF, with the Owner's signature from config/contract.php,
+ *    and moves the project to Fabricating.
+ *  - The final bill is due by the event day. Completion is tracked separately:
+ *    a project can be completed with it unpaid, and the Projects table flags it.
  */
 class Contracts
 {
     public const REMARKS_MAX = 1000;
-
-    /** What the Project Manager confirms before approving (matches the PM contract review screen). */
-    public const CHECKLIST = ['signed', 'details', 'amount', 'complete'];
 
     /** The signature pad's size; the drawn points use these coordinates. */
     public const PAD_WIDTH = 600;
@@ -136,6 +134,77 @@ class Contracts
         return $contract;
     }
 
+    /* ------------------------------------------------------------------ */
+    /*  Corrections before signing                                         */
+    /* ------------------------------------------------------------------ */
+
+    /** The customer reports a wrong detail in the unsigned contract; the Project Manager sees the note. */
+    public function requestCorrection(Contract $contract, string $note): void
+    {
+        $contract->update([
+            'correction_note' => trim($note),
+            'correction_requested_at' => Carbon::now(ConsultationScheduler::TIMEZONE),
+        ]);
+    }
+
+    /**
+     * Replaces the unsigned version with a corrected one, made again from the project's
+     * current details and the same approved design. The price, items and dates don't
+     * change. Returns the new version.
+     */
+    public function reissue(Contract $current, string $reason): Contract
+    {
+        if ($current->status !== Contract::STATUS_ISSUED) {
+            throw new \LogicException('Only an unsigned contract can be corrected.');
+        }
+
+        return DB::transaction(function () use ($current, $reason) {
+            $project = $current->project()->firstOrFail();
+            $proposal = $current->designProposal
+                ?? $project->designProposals()->where('customer_decision', DesignProposal::APPROVED)->latest('version_number')->firstOrFail();
+
+            $current->update(['status' => Contract::STATUS_REPLACED, 'replaced_reason' => $reason]);
+
+            return $this->issue($project, $proposal);
+        });
+    }
+
+    /**
+     * After the customer saves My Profile: every unsigned contract that shows an old name,
+     * contact number or address is reissued with the new ones. Returns the new versions.
+     *
+     * @return Collection<int, Contract>
+     */
+    public function refreshForCustomer(Customer $customer): Collection
+    {
+        $projects = Project::query()
+            ->where('current_status_id', ProjectStatus::idFor(ProjectStatus::CONTRACT))
+            ->whereHas('serviceRequest', fn ($q) => $q->where('customer_id', $customer->customer_id))
+            ->with('contracts')
+            ->get();
+
+        $now = ['name' => $customer->full_name, 'contact' => $customer->contact_number, 'address' => $customer->address];
+        $reissued = collect();
+
+        foreach ($projects as $project) {
+            $current = $this->current($project);
+
+            if ($current === null || $current->status !== Contract::STATUS_ISSUED) {
+                continue;
+            }
+
+            $printed = Arr::only($current->contract_data['customer'] ?? [], array_keys($now));
+
+            if ($printed == $now) {
+                continue;
+            }
+
+            $reissued->push($this->reissue($current, 'Updated with the corrected details from My Profile.'));
+        }
+
+        return $reissued;
+    }
+
     /**
      * Rebuilds the PDF of every contract nobody has signed yet, from the current
      * template and config (for developers: `php artisan contracts:regenerate`).
@@ -176,15 +245,10 @@ class Contracts
 
         $quotation = round((float) $proposal->quotation_amount, 2);
         $feePaid = $this->reservationFeePaid($project);
-        [$total, $down, $balance] = $this->split($quotation - $feePaid);
+        $total = $this->finalAmount($quotation, $feePaid);
+        $dueBy = $this->finalDueDate($project);
 
-        $percent = $this->downPercent();
-        $replace = [
-            ':down_percent' => $this->number($percent),
-            ':balance_percent' => $this->number(100 - $percent),
-            ':down_due_days' => (string) $this->downDueDays(),
-            ':balance_due_days' => (string) $this->balanceDaysBeforeEvent(),
-        ];
+        $replace = [':due_by' => $dueBy->format('F j, Y')];
 
         $time = fn (?string $t) => $t ? Carbon::createFromFormat('H:i', substr($t, 0, 5))->format('g:i A') : null;
         $start = $request->start_date;
@@ -227,11 +291,8 @@ class Contracts
             'payment' => [
                 'reservationFeePaid' => $feePaid,
                 'finalBilling' => $total,
-                'downPercent' => $percent,
-                'downPayment' => $down,
-                'balance' => $balance,
-                'downDueDays' => $this->downDueDays(),
-                'balanceDaysBeforeEvent' => $this->balanceDaysBeforeEvent(),
+                // The final bill's latest date: the event day (the last day for multi-day projects).
+                'dueBy' => $dueBy->toDateString(),
             ],
             'terms' => collect(config('contract.terms', []))
                 ->map(fn (string $text, string $heading) => ['heading' => $heading, 'text' => strtr($text, $replace)])
@@ -369,11 +430,14 @@ class Contracts
             'signed_contract_path' => $path,
             'contract_data' => ['signature' => $signature] + $contract->contract_data,
         ]);
+
+        $this->issueFinalBill($contract->project, $contract, $signedAt);
     }
 
     /** Upload: a physically signed copy (PDF, JPG or PNG). */
     public function upload(Contract $contract, UploadedFile $file): void
     {
+        $signedAt = Carbon::now(ConsultationScheduler::TIMEZONE);
         $extension = strtolower($file->getClientOriginalExtension() ?: 'pdf');
         $stored = sprintf('%s_v%d_Signed-Contract.%s', $contract->code(), $contract->version_number, $extension);
         $path = $file->storeAs($this->folder($contract->project, $contract->version_number), $stored);
@@ -381,7 +445,7 @@ class Contracts
         try {
             $contract->update([
                 'status' => Contract::STATUS_SIGNED,
-                'signed_at' => Carbon::now(ConsultationScheduler::TIMEZONE),
+                'signed_at' => $signedAt,
                 'sign_method' => Contract::METHOD_UPLOAD,
                 'signer_name' => null,
                 'signed_file_name' => mb_substr($file->getClientOriginalName(), 0, 150),
@@ -392,6 +456,8 @@ class Contracts
 
             throw $e;
         }
+
+        $this->issueFinalBill($contract->project, $contract, $signedAt);
     }
 
     /**
@@ -432,10 +498,8 @@ class Contracts
      * For the Project Manager side: verify a signed contract, or reject it with
      * remarks (required). A rejection issues the next version to sign; the new
      * version is returned.
-     *
-     * @param  list<string>  $checklist  ticked items from self::CHECKLIST
      */
-    public function review(Contract $contract, bool $approve, User $reviewer, ?string $remarks = null, array $checklist = []): ?Contract
+    public function review(Contract $contract, bool $approve, User $reviewer, ?string $remarks = null): ?Contract
     {
         if ($contract->status !== Contract::STATUS_SIGNED) {
             throw new \LogicException('Only a signed contract can be reviewed.');
@@ -445,7 +509,7 @@ class Contracts
             throw new \InvalidArgumentException('Remarks are required when rejecting a contract.');
         }
 
-        return DB::transaction(function () use ($contract, $approve, $reviewer, $remarks, $checklist) {
+        return DB::transaction(function () use ($contract, $approve, $reviewer, $remarks) {
             $now = Carbon::now(ConsultationScheduler::TIMEZONE);
 
             $contract->update([
@@ -454,12 +518,12 @@ class Contracts
                 'reviewed_at' => $now,
                 'verified_at' => $approve ? $now : null,
                 'rejection_reason' => $approve ? null : trim((string) $remarks),
-                'checklist' => array_values(array_intersect(self::CHECKLIST, $checklist)),
             ]);
 
             if ($approve) {
                 $this->execute($contract, $now);
-                $this->issueFinalBills($contract->project, $contract, $now);
+                // Already issued at signing; this only covers a contract that has none.
+                $this->issueFinalBill($contract->project, $contract, $now);
                 $this->startFabricationIfReady($contract->project);
 
                 return null;
@@ -490,102 +554,69 @@ class Contracts
     /* ------------------------------------------------------------------ */
 
     /**
-     * The down payment and balance bills, from the verified contract's amounts.
-     *
-     * @return array{0: Billing, 1: Billing}
+     * The final bill, from the contract's amount: paid in full, any time until the
+     * project is completed, at the latest on the event day. Issued once per project.
      */
-    public function issueFinalBills(Project $project, Contract $contract, CarbonInterface $verifiedAt): array
+    public function issueFinalBill(Project $project, Contract $contract, CarbonInterface $issuedAt): Billing
     {
-        $existing = $project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->orderBy('billing_id')->get();
+        $existing = $project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->orderBy('billing_id')->first();
 
-        if ($existing->count() >= 2) {
-            return [$existing[0], $existing[1]];
+        if ($existing !== null) {
+            return $existing;
         }
 
         $payment = $contract->contract_data['payment'];
-        [$downDue, $balanceDue] = $this->dueDates($project, $verifiedAt);
-        $percent = $payment['downPercent'];
 
-        $down = $project->billings()->create([
-            'amount' => $payment['downPayment'],
+        $bill = $project->billings()->create([
+            'amount' => $payment['finalBilling'],
             'billing_type' => Billing::TYPE_FINAL_BILLING,
-            'issued_at' => $verifiedAt,
-            'due_date' => $downDue->toDateString(),
+            'issued_at' => $issuedAt,
+            'due_date' => $this->finalDueDate($project)->toDateString(),
             'status' => Billing::STATUS_ISSUED,
-            'description' => 'Down payment ('.$this->number($percent).'% of the final billing)',
+            'description' => 'Final bill (contract price minus the reservation fee)',
         ]);
 
-        $balance = $project->billings()->create([
-            'amount' => $payment['balance'],
-            'billing_type' => Billing::TYPE_FINAL_BILLING,
-            'issued_at' => $verifiedAt,
-            'due_date' => $balanceDue->toDateString(),
-            'status' => Billing::STATUS_ISSUED,
-            'description' => 'Remaining balance ('.$this->number(100 - $percent).'% of the final billing)',
-        ]);
+        $project->unsetRelation('finalBill');
 
-        $project->unsetRelation('downPayment');
-        $project->unsetRelation('balanceBill');
-
-        return [$down, $balance];
+        return $bill;
     }
 
-    /**
-     * Down payment: N days after verification. Balance: N days before the event,
-     * but never before the down payment's due date.
-     *
-     * @return array{0: Carbon, 1: Carbon}
-     */
-    public function dueDates(Project $project, CarbonInterface $verifiedAt): array
+    /** The final bill's latest date: the event day (the last day for multi-day projects). */
+    public function finalDueDate(Project $project): Carbon
     {
-        $down = Carbon::parse($verifiedAt->toDateString(), ConsultationScheduler::TIMEZONE)->addDays($this->downDueDays());
-        $event = Carbon::parse($project->serviceRequest->start_date->toDateString(), ConsultationScheduler::TIMEZONE);
-        $balance = $event->copy()->subDays($this->balanceDaysBeforeEvent());
+        $request = $project->serviceRequest;
 
-        return [$down, $balance->lt($down) ? $down->copy() : $balance];
+        return Carbon::parse(($request->end_date ?? $request->start_date)->toDateString(), ConsultationScheduler::TIMEZONE);
     }
 
-    /**
-     * The final billing (quotation minus the reservation fee) and its two parts.
-     * The down payment is rounded down to the centavo; the balance takes the rest.
-     *
-     * @return array{0: float, 1: float, 2: float}
-     */
-    public function split(float $finalBilling): array
+    /** The final billing: the quotation minus the reservation fee, never below zero. */
+    public function finalAmount(float $quotation, float $feePaid): float
     {
-        $totalCents = max((int) round($finalBilling * 100), 0);
-        $downCents = intdiv($totalCents * $this->downPercent(), 100);
-
-        return [(float) ($totalCents / 100), (float) ($downCents / 100), (float) (($totalCents - $downCents) / 100)];
+        return max(round($quotation - $feePaid, 2), 0.0);
     }
 
-    /** True once the down payment has a verified payment (or the bill is marked paid). */
-    public function downPaymentPaid(Project $project): bool
+    /** True once the final bill has a verified payment (or is marked paid). False when there is no final bill yet. */
+    public function finalBillPaid(Project $project): bool
     {
-        $bill = $project->downPayment()->with('payments')->first();
+        $bill = $project->finalBill()->with('payments')->first();
 
         return $bill !== null && ($bill->status === Billing::STATUS_PAID || $this->fees->verified($bill) !== null);
     }
 
     /**
-     * Moves the project to Fabricating once the contract and the down payment
-     * are both verified. The Project Manager side calls this after verifying
-     * the down payment. Returns true when the project moved.
+     * Moves the project to Fabricating once its contract is verified. Called when
+     * the Project Manager verifies the contract. Returns true when the project moved.
      */
     public function startFabricationIfReady(Project $project): bool
     {
         $project->refresh()->load('status');
 
         if ($project->status->status_name !== ProjectStatus::CONTRACT
-            || $project->contracts()->where('status', Contract::STATUS_VERIFIED)->doesntExist()
-            || ! $this->downPaymentPaid($project)) {
+            || $project->contracts()->where('status', Contract::STATUS_VERIFIED)->doesntExist()) {
             return false;
         }
 
-        DB::transaction(function () use ($project) {
-            $project->downPayment()->first()?->update(['status' => Billing::STATUS_PAID]);
-            $project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::FABRICATING)]);
-        });
+        $project->update(['current_status_id' => ProjectStatus::idFor(ProjectStatus::FABRICATING)]);
 
         return true;
     }
@@ -593,21 +624,6 @@ class Contracts
     /* ------------------------------------------------------------------ */
     /*  Helpers                                                            */
     /* ------------------------------------------------------------------ */
-
-    public function downPercent(): int
-    {
-        return (int) config('contract.payment.down_payment_percent', 50);
-    }
-
-    public function downDueDays(): int
-    {
-        return (int) config('contract.payment.down_payment_due_days', 7);
-    }
-
-    public function balanceDaysBeforeEvent(): int
-    {
-        return (int) config('contract.payment.balance_due_days_before_event', 14);
-    }
 
     /** The verified reservation fee amount, or 0. */
     public function reservationFeePaid(Project $project): float
@@ -624,10 +640,5 @@ class Contracts
         $customerId = $project->serviceRequest()->value('customer_id');
 
         return sprintf('customers/%d/projects/%d/contract/v%d', $customerId, $project->project_id, $version);
-    }
-
-    private function number(int|float $n): string
-    {
-        return $n == floor($n) ? (string) (int) $n : (string) $n;
     }
 }

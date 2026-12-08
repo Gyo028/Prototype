@@ -25,14 +25,12 @@ use Illuminate\Support\Facades\Storage;
  * is the project's progress update for that stage.
  *
  * Marking done moves the project on: fabrication → Installing, installation
- * → Completed.
+ * → Completed. Completion and the final bill are tracked separately: a project
+ * can be completed with the final bill unpaid, and the Projects table flags it.
  *
  * The completion photos and note are stored like the site assessment:
  * appointment_outcomes (note, recorded_by, recorded_at) and
  * appointment_outcome_files (file_type 'photo').
- *
- * The customer side only reads this. The PM screens (your groupmate) call
- * schedule(), reschedule() and markDone().
  */
 class ExecutionSchedules
 {

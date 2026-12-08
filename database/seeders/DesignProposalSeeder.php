@@ -45,6 +45,8 @@ class DesignProposalSeeder extends Seeder
         $projects = Project::query()
             ->with(['status', 'serviceRequest'])
             ->whereNotNull('design_specialist_id')
+            // The Design Specialist demo projects get their own versions (DesignSpecialistProposalSeeder).
+            ->whereNotIn('project_id', array_keys(DesignSpecialistSampleSeeder::$plans))
             ->get();
 
         DB::transaction(function () use ($projects) {

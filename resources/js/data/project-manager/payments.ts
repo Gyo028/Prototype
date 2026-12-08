@@ -1,20 +1,20 @@
 /*
- * Payments: types and helpers (backlog #27).
+ * Payments: types and helpers.
  *
- * The customer pays a billing and uploads proof of payment. The Project Manager verifies or
- * rejects it inside the project wizard ("Manage Payments" use case):
- *   - Step 2 · Reservation Fee: the reservation fee billed after the consultation
- *   - Step 7 · Payments:        the down payment, final payment and additional charges
+ * The customer pays a bill and uploads proof of payment; the Project Manager verifies or
+ * rejects it, or records a cash or cheque payment, on the bill's page in Billing & Payments.
+ * Bills: the reservation fee (after the consultation), the final bill (with the contract)
+ * and additional charges.
  *
  * A project keeps its own `payments` (what the customer submitted) and `billings`
  * (what the system issued after the contract). Both live on the Project type in projects.ts.
  */
 
-export type PaymentType = 'Reservation Fee' | 'Down Payment' | 'Final Payment' | 'Additional Charge';
+export type PaymentType = 'Reservation Fee' | 'Final Bill' | 'Additional Charge';
 export type BillingType = Exclude<PaymentType, 'Reservation Fee'>;
-export type PaymentMethod = 'GCash' | 'Maya' | 'Bank Transfer' | 'Cash' | 'Cheque';
+export type PaymentMethod = 'QR Ph' | 'GCash' | 'Maya' | 'Bank Transfer' | 'Cash' | 'Cheque';
 
-/** Paid in person: recorded by the Project Manager and saved as verified right away (backlog #28). */
+/** Paid in person: recorded by the Project Manager and saved as verified right away. */
 export const RECORDED_METHODS = ['Cash', 'Cheque'] as const;
 export type RecordedMethod = (typeof RECORDED_METHODS)[number];
 export type PaymentStatus = 'For Verification' | 'Verified' | 'Rejected';
@@ -36,7 +36,7 @@ export type Billing = {
     type: BillingType;
     amount: number; // pesos
     issuedAt: string; // ISO date-time
-    description?: string | null; // additional charges only: what the charge is for (backlog #29)
+    description?: string | null; // additional charges only: what the charge is for
     reason?: string | null; // additional charges only: why it is outside the approved quotation
     recordedBy?: string | null; // additional charges only: the Project Manager who recorded it
 };
@@ -44,7 +44,7 @@ export type Billing = {
 /** One payment the customer submitted. */
 export type Payment = {
     id: number;
-    code: string; // e.g. "PAY-0001"
+    code: string; // e.g. "PAY-S-26-0001"
     billingId: number | null; // null = reservation fee
     type: PaymentType;
     amount: number; // pesos
@@ -111,7 +111,7 @@ export const samplePayment = (p: PaymentInput): Payment => ({
 
 export const verified = (reviewedAt: string): Payment['review'] => ({ remarks: null, reviewedBy: 'Project Manager', reviewedAt });
 
-/* ---------- billing disputes (backlog #31) ---------- */
+/* ---------- billing disputes ---------- */
 
 /**
  * Submitted = the customer raised the dispute, not reviewed yet
@@ -120,7 +120,12 @@ export const verified = (reviewedAt: string): Payment['review'] => ({ remarks: n
  */
 export type DisputeStatus = 'Submitted' | 'Reviewed' | 'Resolved';
 
-/** Upheld and Rejected keep the bill as it is; Adjusted changes the billing amount. */
+/**
+ * Upheld   = the customer is right: the bill is corrected (new amount)
+ * Rejected = the bill stays as it is
+ * Adjusted = the bill is partly corrected (new amount)
+ * (decided with the user, Nov 26: follows the group's Billings::resolveDispute)
+ */
 export const DISPUTE_DECISIONS = ['Upheld', 'Rejected', 'Adjusted'] as const;
 export type DisputeDecision = (typeof DISPUTE_DECISIONS)[number];
 
@@ -128,16 +133,20 @@ export type BillingDispute = {
     id: number;
     code: string; // e.g. "DSP-0001"
     billingId: number; // the bill being disputed
+    billingType?: string; // backend only: "Reservation Fee", "Final Bill" or "Additional Charge"
+    currentAmount?: number; // backend only: the bill's amount now
     reason: string; // the customer's explanation
     submittedAt: string; // ISO date-time
     status: DisputeStatus;
-    reviewedAt: string | null; // when the Project Manager started the review
+    reviewedAt: string | null; // when the Project Manager started the review (not stored in the backend)
+    proof?: { name: string; url: string } | null; // the customer's proof file
     resolution: {
         decision: DisputeDecision;
         remarks: string | null;
-        previousAmount: number; // the bill before the resolution
-        newAmount: number; // equal to previousAmount unless Adjusted
-        resolvedBy: string;
+        previousAmount: number | null; // the bill before the resolution (not stored in the backend)
+        newAmount: number; // the bill after the resolution
+        resolvedBy: string | null; // not stored in the backend
         resolvedAt: string; // ISO date-time = the resolved date
+        dueDate?: string; // the bill's new due date (YYYY-MM-DD)
     } | null;
 };

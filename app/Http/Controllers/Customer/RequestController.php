@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Customer;
 
 use App\Http\Controllers\Controller;
-use App\Models\Customer;
+use App\Models\AppointmentOutcome;
 use App\Models\PreliminaryLayoutItem;
+use App\Models\ProjectSchedule;
 use App\Models\ServiceRequest;
 use App\Models\ServiceRequestFile;
 use App\Models\ServiceRequestService;
+use App\Services\ProjectRecord;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
@@ -22,18 +24,80 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * theme and assets, the description and the reference files. Before approval
  * the page is "Request Details"; once approved it is "Project Details" and
  * links to the project's progress page.
+ *
+ * The page is view-only: each row shows its key facts, and "Details" opens
+ * the full information in a pop-up. Once approved, the project record
+ * (ProjectRecord) lists the steps and bills under the request.
  */
 class RequestController extends Controller
 {
     private const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
-    public function show(Request $request, ServiceRequest $serviceRequest): Response
+    public function show(Request $request, ServiceRequest $serviceRequest, ProjectRecord $record): Response
     {
         self::ensureOwned($request, $serviceRequest);
 
-        $serviceRequest->load(['eventType', 'services.service', 'files', 'project.status', 'preliminaryLayout.theme', 'preliminaryLayout.items.asset']);
         $r = $serviceRequest;
+        $r->loadMissing('project');
         $project = $r->project;
+        // The project's request is this one: no need to load it again.
+        $project?->setRelation('serviceRequest', $r);
+
+        // Each value is a function, so it runs only when its prop is sent and loads
+        // only what it needs. The project record is deferred: it reads every step
+        // and bill, so the request details show first and the record follows right
+        // after, with a skeleton until then.
+        return Inertia::render('customer/request-show', [
+            'request' => fn () => self::requestData($r),
+            'layout' => function () use ($r) {
+                $r->loadMissing(['preliminaryLayout.theme', 'preliminaryLayout.items.asset']);
+
+                return self::layoutOf($r);
+            },
+            'project' => $project ? function () use ($project) {
+                $project->loadMissing('status');
+
+                return [
+                    'id' => $project->project_id,
+                    'code' => ProjectController::projectCode($project),
+                    'status' => ProjectController::statusOf($project),
+                ];
+            } : null,
+            // The project record: finished, approved and in-progress steps and bills (view-only).
+            'record' => $project ? Inertia::defer(fn () => $record->for($project), 'record') : null,
+        ]);
+    }
+
+    /**
+     * The full request on its own page ("View full request" on Project Details):
+     * everything that was submitted, read-only, with a print button.
+     */
+    public function summary(Request $request, ServiceRequest $serviceRequest): Response
+    {
+        self::ensureOwned($request, $serviceRequest);
+
+        $r = $serviceRequest;
+        $r->loadMissing(['preliminaryLayout.theme', 'preliminaryLayout.items.asset']);
+
+        return Inertia::render('customer/request-summary', [
+            'request' => self::requestData($r),
+            'layout' => self::layoutOf($r),
+            'isProject' => $r->project()->exists(),
+        ]);
+    }
+
+    /**
+     * What the customer submitted: the event, venue, budget, services and files.
+     * Also used by the Design Specialist's brief, with its own file links ($fileUrl).
+     *
+     * @param  (callable(ServiceRequestFile): string)|null  $fileUrl
+     * @return array<string, mixed>
+     */
+    public static function requestData(ServiceRequest $r, ?callable $fileUrl = null): array
+    {
+        $fileUrl ??= fn (ServiceRequestFile $f) => "/customer/requests/{$r->service_request_id}/files/{$f->request_file_id}";
+
+        $r->loadMissing(['eventType', 'services.service', 'files', 'preliminaryLayout']);
 
         $services = $r->services->map(fn (ServiceRequestService $line) => [
             'name' => $line->service?->service_name ?? 'Service',
@@ -44,45 +108,66 @@ class RequestController extends Controller
             'subtotal' => (float) $line->subtotal,
         ])->values();
 
-        return Inertia::render('customer/request-show', [
-            'request' => [
-                'id' => $r->service_request_id,
-                'code' => ProjectController::requestCode($r),
-                'title' => ProjectController::titleOf($r),
-                'requestType' => $r->request_type,
-                'requestDate' => $r->request_date->toDateString(),
-                'requestStatus' => $r->request_status,
-                'pmRemarks' => $r->request_status === ServiceRequest::STATUS_REJECTED ? $r->pm_remarks : null,
-                'eventType' => $r->eventType?->event_type_name,
-                'projectTitle' => $r->project_title,
-                'startDate' => $r->start_date->toDateString(),
-                'endDate' => $r->end_date->toDateString(),
-                'startTime' => $r->event_start_time ? substr($r->event_start_time, 0, 5) : null,
-                'endTime' => $r->event_end_time ? substr($r->event_end_time, 0, 5) : null,
-                'venue' => $r->venue,
-                'guests' => $r->guest_count,
-                'budgetMin' => (float) $r->budget_min,
-                'budgetMax' => $r->budget_max === null ? null : (float) $r->budget_max,
-                'reservationFee' => $r->reservationFee(),
-                'reservationFeeBasis' => $r->reservationFeeBasis(),
-                'exactBudget' => $r->hasExactBudget(),
-                'description' => $r->project_description,
-                'services' => $services,
-                'servicesTotal' => round($services->sum('subtotal'), 2),
-                'files' => $r->files->map(fn (ServiceRequestFile $f) => [
-                    'id' => $f->request_file_id,
-                    'name' => $f->file_name,
-                    'isImage' => in_array(strtolower(pathinfo($f->file_name, PATHINFO_EXTENSION)), self::IMAGE_EXTENSIONS, true),
-                    'url' => "/customer/requests/{$r->service_request_id}/files/{$f->request_file_id}",
-                ])->values(),
-            ],
-            'layout' => $this->layoutOf($r),
-            'project' => $project ? [
-                'id' => $project->project_id,
-                'code' => ProjectController::projectCode($project),
-                'status' => ProjectController::statusOf($project),
-            ] : null,
-        ]);
+        return [
+            'id' => $r->service_request_id,
+            'code' => ProjectController::requestCode($r),
+            'title' => ProjectController::titleOf($r),
+            'requestType' => $r->request_type,
+            'requestDate' => $r->request_date->toDateString(),
+            'requestStatus' => $r->request_status,
+            'pmRemarks' => $r->request_status === ServiceRequest::STATUS_REJECTED ? $r->pm_remarks : null,
+            'eventType' => $r->eventType?->event_type_name,
+            'projectTitle' => $r->project_title,
+            'startDate' => $r->start_date->toDateString(),
+            'endDate' => $r->end_date->toDateString(),
+            'startTime' => $r->event_start_time ? substr($r->event_start_time, 0, 5) : null,
+            'endTime' => $r->event_end_time ? substr($r->event_end_time, 0, 5) : null,
+            'venue' => $r->venue,
+            'venueMap' => $r->venueMapUrl(),
+            'guests' => $r->guest_count,
+            'budgetMin' => (float) $r->budget_min,
+            'budgetMax' => $r->budget_max === null ? null : (float) $r->budget_max,
+            'reservationFee' => $r->reservationFee(),
+            'reservationFeeBasis' => $r->reservationFeeBasis(),
+            'exactBudget' => $r->hasExactBudget(),
+            'description' => $r->project_description,
+            'services' => $services,
+            'servicesTotal' => round($services->sum('subtotal'), 2),
+            'files' => $r->files->map(fn (ServiceRequestFile $f) => [
+                'id' => $f->request_file_id,
+                'name' => $f->file_name,
+                'isImage' => in_array(strtolower(pathinfo($f->file_name, PATHINFO_EXTENSION)), self::IMAGE_EXTENSIONS, true),
+                'url' => $fileUrl($f),
+            ])->values(),
+            // Event details changed at the consultation: requested → agreed (null when none changed).
+            'changes' => self::changesAtConsultation($r),
+        ];
+    }
+
+    /**
+     * The event details the Project Manager changed when recording the consultation,
+     * as {"guests": {"from": "80", "to": "90"}, …}. One query, and only for approved requests.
+     *
+     * @return array<string, array{from: string, to: string}>|null
+     */
+    public static function changesAtConsultation(ServiceRequest $r): ?array
+    {
+        if ($r->request_status !== ServiceRequest::STATUS_APPROVED) {
+            return null;
+        }
+
+        $json = AppointmentOutcome::query()
+            ->join('project_schedules', 'project_schedules.schedule_id', '=', 'appointment_outcomes.schedule_id')
+            ->join('projects', 'projects.project_id', '=', 'project_schedules.project_id')
+            ->where('projects.service_request_id', $r->service_request_id)
+            ->where('project_schedules.schedule_type', ProjectSchedule::TYPE_CONSULTATION)
+            ->where('project_schedules.schedule_status', ProjectSchedule::STATUS_COMPLETED)
+            ->whereNotNull('appointment_outcomes.request_changes')
+            ->value('appointment_outcomes.request_changes');
+
+        $changes = is_string($json) ? json_decode($json, true) : $json;
+
+        return is_array($changes) && $changes !== [] ? $changes : null;
     }
 
     /**
@@ -92,7 +177,7 @@ class RequestController extends Controller
      *
      * @return array<string, mixed>|null
      */
-    private function layoutOf(ServiceRequest $r): ?array
+    public static function layoutOf(ServiceRequest $r): ?array
     {
         $layout = $r->preliminaryLayout;
 
@@ -147,7 +232,8 @@ class RequestController extends Controller
     /** Requests belong to the customer who sent them; anyone else gets a 404. */
     public static function ensureOwned(Request $request, ServiceRequest $serviceRequest): void
     {
-        $ownerUserId = Customer::query()->whereKey($serviceRequest->customer_id)->value('user_id');
+        // Loads the customer onto the request (the page title uses their first name).
+        $ownerUserId = $serviceRequest->loadMissing('customer')->customer?->user_id;
 
         abort_unless($ownerUserId !== null && (int) $ownerUserId === (int) $request->user()->id, 404);
     }

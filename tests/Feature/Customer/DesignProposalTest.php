@@ -121,7 +121,7 @@ function dpProposal(Project $project, int $version = 1, array $overrides = []): 
 
 function dpPage($test, Project $project)
 {
-    return $test->actingAs($test->user)->get("/customer/projects/{$project->project_id}");
+    return customerProjectPage($test->actingAs($test->user), $project);
 }
 
 function dpUrl(Project $project, DesignProposal $proposal, string $action): string
@@ -163,10 +163,10 @@ test('an approved version is shown with its files and quotation, and reviewing i
 test('My Projects flags the proposal waiting for the customer', function () {
     dpProposal($this->project);
 
-    $this->actingAs($this->user)->get('/customer/projects')
+    inertiaPage($this->actingAs($this->user), '/customer/projects')
         ->assertInertia(fn (Assert $page) => $page
-            ->where('items.0.nextAction.title', 'Review your design proposal')
-            ->where('items.0.nextAction.actionNeeded', true));
+            ->where("nextActions.{$this->project->service_request_id}.title", 'Review your design proposal')
+            ->where("nextActions.{$this->project->service_request_id}.actionNeeded", true));
 });
 
 /* ---------------- Approving ---------------- */
@@ -235,7 +235,9 @@ test('a revision request is saved, and the step shows the revision in progress',
     $proposal->refresh();
     expect($proposal->customer_decision)->toBe(DesignProposal::REVISION_REQUESTED)
         ->and($proposal->customer_remarks)->toBe('Please change the backdrop to sage green.')
-        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::DESIGNING);
+        ->and($this->project->refresh()->status->status_name)->toBe(ProjectStatus::DESIGNING)
+        // The Design Specialist's next version is due in 3 working days, set automatically.
+        ->and($this->project->design_deadline?->toDateString())->toBe(App\Services\DesignDeadlines::automatic($this->project)?->toDateString());
 
     dpPage($this, $this->project)->assertInertia(fn (Assert $page) => $page
         ->where('nextAction.title', 'Revision in progress')

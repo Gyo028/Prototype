@@ -6,7 +6,7 @@ import CustomerLayout from '@/layouts/customer-layout';
 export default function ProjectRequest(props: RequestCatalog) {
     return (
         <CustomerLayout>
-            <Head title="Request New Project" />
+            <Head title="Request New Service" />
             <ProjectRequestForm catalog={props} />
         </CustomerLayout>
     );

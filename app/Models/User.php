@@ -44,14 +44,11 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     public const STATUS_DISABLED = 'disabled';
 
-    /** Always load the role, since every request checks it. */
-    protected $with = ['userRole'];
-
     protected static function booted(): void
     {
         // New accounts (e.g. from the registration page) are customers unless a role is given.
         static::creating(function (User $user) {
-            $user->role_id ??= UserRole::where('name', Role::Customer->value)->value('id');
+            $user->role_id ??= UserRole::idFor(Role::Customer->value);
         });
     }
 
@@ -79,17 +76,24 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      * $user->role returns the Role enum (read from the roles table), and
      * $user->role = Role::Owner sets role_id, so the rest of the code
      * (route middleware, dashboard redirect) works with the enum as before.
+     *
+     * Both read the role names from the cache (UserRole::nameFor(), idFor()), so
+     * checking the role costs no query: it runs on every request.
+     *
+     * withoutObjectCaching(): otherwise Laravel keeps the enum and re-runs the
+     * setter whenever it reads the raw attributes, e.g. each time the logged-in
+     * user is sent to a page.
      */
     protected function role(): Attribute
     {
         return Attribute::make(
-            get: fn () => $this->userRole ? Role::tryFrom($this->userRole->name) : null,
+            get: fn () => ($name = UserRole::nameFor($this->role_id === null ? null : (int) $this->role_id)) !== null ? Role::tryFrom($name) : null,
             set: function (Role|string $role) {
                 $this->unsetRelation('userRole');
 
-                return ['role_id' => UserRole::where('name', $role instanceof Role ? $role->value : $role)->value('id')];
+                return ['role_id' => UserRole::idFor($role instanceof Role ? $role->value : $role)];
             },
-        );
+        )->withoutObjectCaching();
     }
 
     public function isActive(): bool

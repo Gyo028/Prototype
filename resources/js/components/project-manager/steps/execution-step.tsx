@@ -1,407 +1,948 @@
 import { router } from '@inertiajs/react';
-import { CalendarDays, CalendarClock, Plus, Send, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { AlertTriangle, CalendarClock, Check, Download, ExternalLink, FileText, FileUp, Loader2, Lock, Mail, Plus, RefreshCw, Send, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { toast } from 'sonner';
-import { Field, GoldButton, OutlineButton, cx, inputClass, selectClass, textareaClass } from '@/components/dashboard/ui';
-import { Section, formatDate, formatDateTime } from '@/components/project-manager/request-details';
-import { CompletedNotice, PROJECTS_URL, StepIntro, WaitingNotice } from '@/components/project-manager/steps/step-ui';
-import WorkOrderPanel from '@/components/project-manager/work-order';
-import { PhaseCompletion } from '@/components/project-manager/project-status';
+import DatePicker from '@/components/customer/date-picker';
+import PhotoViewer from '@/components/customer/photo-viewer';
+import { addDaysISO, formatDate, fromISO, toISO } from '@/components/customer/project-types';
+import { Pill, cx, selectClass, textareaClass } from '@/components/dashboard/ui';
+import type { PillTone } from '@/components/dashboard/ui';
+import { formatDateTime } from '@/components/project-manager/request-details';
+import { PhotoTile } from '@/components/project-manager/site-assessment-form';
+import { PROJECTS_URL } from '@/components/project-manager/steps/step-ui';
 import type { StepProps } from '@/components/project-manager/steps/step-ui';
-import { EXECUTION_PHASES, hasScheduleErrors, validateSchedule } from '@/data/project-manager/execution';
-import type { ExecutionSchedule, PhaseKey, PhaseSchedule, ScheduleErrors, SetUpHead } from '@/data/project-manager/execution';
-import { executionStatus } from '@/data/project-manager/projects';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { INSTRUCTIONS_MAX_MB, INSTRUCTION_TYPES } from '@/data/project-manager/execution';
+import type { HeadCalendar, PhaseKey, SetUpHead, Stage } from '@/data/project-manager/execution';
+import { PHOTO_EXTENSIONS, PHOTO_MAX_MB, executionStatus } from '@/data/project-manager/projects';
+import type { Project } from '@/data/project-manager/projects';
 
 /*
- * Step 5 · Fabrication and Step 6 · Installation (backlogs #32, #33, #35).
- * Revision (leader, Nov 19): Execution is split into two steps.
- *   - Fabrication opens once the contract is approved and the down payment is paid.
- *     Its first visit saves the whole schedule: both Heads, every activity and date (#32).
- *   - Installation opens once fabrication is marked as completed.
- *   - Each step shows its own schedule, work order (#33) and completion (#35).
- *   - Rescheduling a phase after it was saved needs a reason, and its work order must be re-sent.
- * #32 acceptance criteria: the schedule is saved with every required detail (1);
- * a missing Head, activity or date blocks saving (2).
+ * Project Manager > Projects > Fabrication and Installation, laid out like the customer's
+ * stage card. The activity is the project's title, so there's no field for it.
+ *  - Fabrication: the Head, the instructions file, and a due date. The Head plans the work
+ *    with the team; it starts the day the work order is sent.
+ *  - Installation: open once fabrication has a due date. The Head, the instructions file,
+ *    and the set-up days picked by hand, from the day after fabrication is due to the
+ *    event's last day.
+ *  - The date picker marks the Head's other work, this project's other stage and the
+ *    event; an overlap is a warning, not a block.
+ *  - Saving a stage emails its Head the work order. Then one card per stage: where it
+ *    stands, the Head, the work order and its files (or Resend if the email failed), the
+ *    latest move of the dates, and once done the photos and note. Reschedule (with a
+ *    reason) and Mark as done (1–10 photos) open as pop-ups.
  */
-
-type Draft = Pick<ExecutionSchedule, PhaseKey>;
-
-const newId = () => `act-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-const emptyPhase = (): PhaseSchedule => ({ headId: null, headName: null, activities: [{ id: newId(), activity: '', scheduledDate: '', targetDate: '' }] });
-const noErrors = (): ScheduleErrors => ({ fabrication: { activities: {} }, installation: { activities: {} } });
 
 type Props = StepProps & { setUpHeads: SetUpHead[]; phaseKey: PhaseKey };
 
-export default function ExecutionStep({ project, usingSample, managerName, onSaved, setUpHeads, phaseKey }: Props) {
-    const saved = project.execution;
-    const info = EXECUTION_PHASES.find((x) => x.key === phaseKey)!;
-    const phase = saved?.[phaseKey];
+const TITLE = { fabrication: 'Fabrication', installation: 'Installation' } as const;
+const HEAD = { fabrication: 'Fabrication Head', installation: 'Installation Head' } as const;
 
-    // null = viewing; 'new' = first schedule (both phases); 'reschedule' = changing this phase only
-    const [mode, setMode] = useState<'new' | 'reschedule' | null>(saved === null && phaseKey === 'fabrication' ? 'new' : null);
-    const [draft, setDraft] = useState<Draft>(() => saved ?? { fabrication: emptyPhase(), installation: emptyPhase() });
-    const [reason, setReason] = useState('');
-    const [reasonError, setReasonError] = useState('');
-        const [errors, setErrors] = useState<ScheduleErrors>(noErrors);
-    const [saving, setSaving] = useState(false);
+const today = () => toISO(new Date());
+const days = (a: string, b: string) => Math.round((fromISO(b).getTime() - fromISO(a).getTime()) / 86_400_000);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const longDay = (iso: string) => fromISO(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+const range = (start: string, end: string) => (start === end ? longDay(start) : `${longDay(start)} – ${longDay(end)}`);
+const withDownload = (url: string) => `${url}${url.includes('?') ? '&' : '?'}download=1`;
+/** "Due by Sat, Mar 20, 2027" for fabrication, the set-up days for installation. */
+const stageDates = (phase: PhaseKey, stage: Pick<Stage, 'startDate' | 'targetDate'>) =>
+    phase === 'fabrication' ? `Due by ${longDay(stage.targetDate)}` : range(stage.startDate, stage.targetDate);
 
-    const tried = hasScheduleErrors(errors);
+const isOpen = (project: Project) => executionStatus(project) === null && !['Completed', 'Cancelled'].includes(project.statusName ?? '');
 
-    // A phase can no longer be rescheduled once its work is done or the project is completed / cancelled.
-    const canReschedule = Boolean(phase) && !phase?.completion && executionStatus(project) === null;
+export default function ExecutionStep({ project, usingSample, setUpHeads, phaseKey }: Props) {
+    const fabrication = project.execution?.fabrication ?? null;
+    const installation = project.execution?.installation ?? null;
+    const stage = phaseKey === 'fabrication' ? fabrication : installation;
+    const other = phaseKey === 'fabrication' ? installation : fabrication;
 
-    // Re-check as the Project Manager types, but only after a failed save.
-    const change = (next: Draft) => {
-        setDraft(next);
-        if (tried) setErrors(validateSchedule(next));
-    };
+    if (stage) return <StageCard project={project} stage={stage} phaseKey={phaseKey} other={other} usingSample={usingSample} heads={setUpHeads} />;
 
-    const updatePhase = (key: PhaseKey, changes: Partial<PhaseSchedule>) => change({ ...draft, [key]: { ...draft[key], ...changes } });
+    if (phaseKey === 'installation' && !fabrication) {
+        return (
+            <p className="flex items-start gap-2 rounded-xl border border-black/10 bg-white p-4 text-sm text-ink-soft">
+                <Lock className="mt-0.5 size-4 shrink-0" /> Schedule fabrication first. Installation can be planned as soon as fabrication has a due date.
+            </p>
+        );
+    }
 
-    const startReschedule = () => {
-        if (saved) setDraft(saved);
-        setReason('');
-        setReasonError('');
-        setErrors(noErrors());
-        setMode('reschedule');
-    };
+    if (!isOpen(project)) {
+        return <p className="rounded-xl border border-black/10 bg-white p-4 text-sm text-ink-soft">{TITLE[phaseKey]} was not scheduled.</p>;
+    }
 
-    const cancelEdit = () => {
-        if (saved) setDraft(saved);
-        setErrors(noErrors());
-        setReasonError('');
-        setMode(null);
-    };
+    return <ScheduleForm project={project} phaseKey={phaseKey} other={other} usingSample={usingSample} heads={setUpHeads} />;
+}
 
-        const save = () => {
-        // #32 acceptance criterion 2: incomplete scheduling information is never saved.
-        const e = validateSchedule(draft);
-        setErrors(e);
-        const text = reason.trim();
-        const missingReason = mode === 'reschedule' && !text;
-        setReasonError(missingReason ? 'Give the reason for rescheduling.' : '');
-        if (hasScheduleErrors(e) || missingReason) return;
+/* ---------------- Stage status ---------------- */
 
-        const now = new Date().toISOString();
-        const next: ExecutionSchedule =
-            mode === 'new' || !saved
-                ? {
-                      fabrication: { ...draft.fabrication, workOrder: null },
-                      installation: { ...draft.installation, workOrder: null },
-                      savedBy: managerName,
-                      savedAt: now,
-                  }
-                : {
-                      ...saved,
-                      // A changed phase needs a new work order (#33), so its sent one is cleared.
-                      [phaseKey]: {
-                          ...draft[phaseKey],
-                          workOrder: null,
-                          changes: [...(saved[phaseKey].changes ?? []), { reason: text, changedBy: managerName, changedAt: now }],
-                      },
-                  };
+function stageStatus(phase: PhaseKey, stage: Stage): { label: string; tone: PillTone } {
+    if (stage.completion) {
+        const late = days(stage.targetDate, toISO(new Date(stage.completion.at)));
+        if (late > 0) return { label: `Done ${plural(late, 'day')} late`, tone: 'yellow' };
+        return { label: late < 0 ? 'Done early' : 'Done on time', tone: 'green' };
+    }
+    const now = today();
+    if (now > stage.targetDate) return { label: `Overdue by ${plural(days(stage.targetDate, now), 'day')}`, tone: 'red' };
+    if (now < stage.startDate) return { label: `Starts in ${plural(days(now, stage.startDate), 'day')}`, tone: 'blue' };
+    const day = `Day ${days(stage.startDate, now) + 1} of ${days(stage.startDate, stage.targetDate) + 1}`;
+    const left = days(now, stage.targetDate);
+    return { label: phase === 'fabrication' && left > 0 ? `${day} · due in ${plural(left, 'day')}` : day, tone: 'blue' };
+}
 
-        const finish = () => {
-            toast.success(
-                mode === 'reschedule'
-                    ? `${info.title} rescheduled. Send the updated work order to ${draft[phaseKey].headName} below.`
-                    : `Schedule saved. Send the work order to ${draft.fabrication.headName} below.`,
-            );
-            setMode(null);
-        };
+/* ---------------- One stage ---------------- */
 
-        // #32 acceptance criterion 1: the schedule is saved with every required detail.
+type StageCardProps = { project: Project; stage: Stage; phaseKey: PhaseKey; other: Stage | null; usingSample: boolean; heads: SetUpHead[] };
+
+function StageCard({ project, stage, phaseKey, other, usingSample, heads }: StageCardProps) {
+    const [dialog, setDialog] = useState<'reschedule' | 'done' | null>(null);
+    const [showChanges, setShowChanges] = useState(false);
+    const [photo, setPhoto] = useState<number | null>(null);
+    const [resending, setResending] = useState(false);
+
+    const status = stageStatus(phaseKey, stage);
+    const editable = isOpen(project) && !stage.completion;
+    // Installation can be marked done once fabrication is.
+    const canFinish = editable && (phaseKey === 'fabrication' || Boolean(other?.completion));
+    const [latest, ...older] = stage.changes;
+    const wo = stage.workOrder;
+
+    const resend = () => {
         if (usingSample) {
-            onSaved({ ...project, execution: next });
-            finish();
+            toast.info('Sending works with the real data.');
             return;
         }
-
-        const url =
-            mode === 'reschedule'
-                ? `${PROJECTS_URL}/${project.id}/execution-schedule/${phaseKey}/reschedule`
-                : `${PROJECTS_URL}/${project.id}/execution-schedule`;
-        router.put(url, mode === 'reschedule' ? { ...draft[phaseKey], reason: text } : draft, {
+        router.post(`${PROJECTS_URL}/${project.id}/work-orders/${phaseKey}`, {}, {
             preserveScroll: true,
-            onStart: () => setSaving(true),
-            onFinish: () => setSaving(false),
-            onSuccess: finish,
+            onStart: () => setResending(true),
+            onFinish: () => setResending(false),
+            onSuccess: () => toast.success(`Work order ${wo.code} was emailed to ${stage.headName}.`),
+            onError: (e) => toast.error(e.workOrder ?? 'The work order could not be sent.'),
         });
     };
 
-    // Which phases the editor shows: both for the first schedule, only this one when rescheduling.
-    const editing = mode === 'new' ? EXECUTION_PHASES : mode === 'reschedule' ? [info] : [];
+    return (
+        <section className="overflow-clip rounded-xl border border-black/10 bg-white">
+            <div className="px-4 py-3 sm:px-5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <h3 className="text-base font-bold text-ink sm:text-lg">{TITLE[phaseKey]}</h3>
+                    <Pill tone={status.tone}>{status.label}</Pill>
+                    {stage.needsReschedule && !stage.completion && <Pill tone="red">Reschedule needed</Pill>}
+                    <span className="text-sm text-ink-soft sm:ml-auto">{stageDates(phaseKey, stage)}</span>
+                </div>
+                <p className="text-sm text-ink-soft">{stage.headName ?? `No ${HEAD[phaseKey]}`}</p>
+            </div>
 
-        return (
-        <>
-            <StepIntro title={info.title}>
-                {phaseKey === 'fabrication'
-                    ? 'Schedule fabrication and installation, assign the Heads, and send the Fabrication Head the work order.'
-                    : 'Send the Installation Head the work order and record when installation is done.'}
-            </StepIntro>
+            {stage.needsReschedule && !stage.completion && (
+                <div role="alert" className="flex items-start gap-2 border-t border-black/10 bg-red-50 px-4 py-2.5 text-sm text-ink sm:px-5">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-700" />
+                    <span>
+                        The event moved to {project.eventMove?.to ?? 'a new date'}. Reschedule the set-up days so the Head gets the updated work order.
+                    </span>
+                </div>
+            )}
 
-            <div className="grid gap-4">
-                {!saved && phaseKey === 'installation' && (
-                    <WaitingNotice>The schedule has not been saved yet. Save it in the Fabrication step first.</WaitingNotice>
-                )}
-
-                {saved && phase && mode === null && (
-                    <>
-                        <CompletedNotice>
-                            <b>The {info.title.toLowerCase()} schedule is saved.</b> Saved by {saved.savedBy} on {formatDateTime(saved.savedAt)}.
-                            {!phase.completion && ` Send ${phase.headName} the work order below.`}
-                        </CompletedNotice>
-                        <PhaseSummary title={info.title} headLabel={info.head} phase={phase} />
-                        {canReschedule && (
-                            <div className="flex justify-end">
-                                <OutlineButton onClick={startReschedule}>
-                                    <CalendarClock className="size-4" /> Reschedule {info.title}
-                                </OutlineButton>
-                            </div>
+            <div className="grid gap-3 border-t border-black/10 px-4 py-3 sm:px-5">
+                {wo.sentAt ? (
+                    <p className="flex items-start gap-2 text-sm text-ink">
+                        <Mail className="mt-0.5 size-4 shrink-0 text-ink-soft" />
+                        <span>
+                            Work order <b>{wo.code}</b> emailed {formatDateTime(wo.sentAt)}
+                            {stage.headEmail ? ` to ${stage.headEmail}` : ''}
+                        </span>
+                    </p>
+                ) : (
+                    <div role="alert" className="flex flex-col gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm sm:flex-row sm:items-center">
+                        <span className="flex flex-1 items-start gap-2 text-ink">
+                            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" />
+                            Work order {wo.code} was not sent{stage.headEmail ? '' : `: ${stage.headName ?? 'the Head'} has no email on record`}.
+                        </span>
+                        {editable && (
+                            <button type="button" onClick={resend} disabled={resending} className={linkButton}>
+                                {resending ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Resend
+                            </button>
                         )}
-                        <WorkOrderPanel
-                            project={project}
-                            usingSample={usingSample}
-                            managerName={managerName}
-                            onSaved={onSaved}
-                            phaseKey={phaseKey}
-                            title={info.title}
-                            setUpHeads={setUpHeads}
-                        />
-                        <PhaseCompletion
-                            project={project}
-                            usingSample={usingSample}
-                            managerName={managerName}
-                            onSaved={onSaved}
-                            phaseKey={phaseKey}
-                            title={info.title}
-                        />
-                    </>
+                    </div>
                 )}
-
-                {editing.map(({ key, title, head }) => (
-                    <PhaseEditor
-                        key={key}
-                        phaseKey={key}
-                        title={title}
-                        headLabel={head}
-                        phase={draft[key]}
-                        errors={errors[key]}
-                        heads={setUpHeads.filter((h) => h.phase === key)}
-                        onChange={(changes) => updatePhase(key, changes)}
-                    />
-                ))}
-
-                                {mode === 'reschedule' && (
-                    <Field label="Reason for rescheduling" htmlFor="reschedule-reason" required error={reasonError}>
-                        <textarea
-                            id="reschedule-reason"
-                            value={reason}
-                            onChange={(e) => {
-                                setReason(e.target.value);
-                                if (reasonError) setReasonError('');
-                            }}
-                            placeholder="e.g. The venue moved the set-up day to Feb 13."
-                            className={cx(textareaClass, reasonError && 'border-red-500')}
-                        />
-                    </Field>
-                )}
-
-                {mode !== null && (tried || reasonError) && (
-                    <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-semibold text-red-700">
-                        The schedule was not saved.{' '}
-                        {mode === 'new'
-                            ? 'Assign both Heads and fill in every activity, scheduled date and target completion date.'
-                            : 'Fill in every activity and date, and give the reason for rescheduling.'}
+                <div className="grid gap-2 sm:grid-cols-2">
+                    <FileTile kind="Work order · PDF" name={`${wo.code}.pdf`} url={wo.pdfUrl} />
+                    <FileTile kind="Instructions" name={wo.instructions?.name ?? 'Not uploaded'} url={wo.instructions?.url ?? null} />
+                </div>
+                {phaseKey === 'fabrication' && !stage.completion && (
+                    <p className="text-sm text-ink-soft">
+                        Installation: {other ? `${range(other.startDate, other.targetDate)}${other.headName ? ` · ${other.headName}` : ''}` : 'not scheduled yet. Schedule it in the Installation step.'}
                     </p>
                 )}
-
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                    {mode !== null ? (
-                        <>
-                            {saved && (
-                                <OutlineButton onClick={cancelEdit} disabled={saving}>
-                                    Cancel
-                                </OutlineButton>
-                            )}
-                            <GoldButton onClick={save} disabled={saving}>
-                                <Send className="size-4" /> {saving ? 'Saving...' : mode === 'reschedule' ? 'Save New Schedule' : 'Save Schedule'}
-                            </GoldButton>
-                        </>
-                        ) : null}
-                </div>
             </div>
-        </>
+
+            {latest && (
+                <div className="border-t border-black/10 bg-neutral-50 px-4 py-2 text-sm sm:px-5">
+                    <p className="flex items-start gap-2 text-ink">
+                        <CalendarClock className="mt-0.5 size-4 shrink-0 text-ink-soft" />
+                        <span>
+                            Moved from {stageDates(phaseKey, latest).replace(/^Due by /, '')}: {latest.reason}
+                            {older.length > 0 && (
+                                <button type="button" onClick={() => setShowChanges((v) => !v)} className="ml-1 font-bold text-gold-dark hover:underline">
+                                    {showChanges ? 'Hide' : plural(older.length, 'earlier change')}
+                                </button>
+                            )}
+                        </span>
+                    </p>
+                    {showChanges && (
+                        <ul className="mt-1 grid gap-1 pl-6 text-ink-soft">
+                            {older.map((c, i) => (
+                                <li key={i}>
+                                    {stageDates(phaseKey, c).replace(/^Due by /, '')}: {c.reason}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
+            )}
+
+            {stage.completion && (
+                <div className="grid gap-2 border-t border-black/10 px-4 py-3 sm:px-5">
+                    <p className="text-sm text-ink-soft">
+                        Marked done by {stage.completion.by} · {formatDateTime(stage.completion.at)}
+                    </p>
+                    {stage.completion.photos.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                            {stage.completion.photos.map((p, i) => (
+                                <button key={p.id} type="button" onClick={() => setPhoto(i)} className="size-16 overflow-hidden rounded-lg border border-black/10 sm:size-20">
+                                    <img src={p.url} alt={p.name} className="size-full object-cover" loading="lazy" />
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    {stage.completion.note && <p className="text-sm whitespace-pre-line text-ink">“{stage.completion.note}”</p>}
+                    <PhotoViewer photos={stage.completion.photos} index={photo} onIndex={setPhoto} caption={`${TITLE[phaseKey]} · finished work`} />
+                </div>
+            )}
+
+            {editable && (
+                <div className="grid grid-cols-2 gap-2 border-t border-black/10 px-4 py-3 sm:flex sm:justify-end sm:px-5">
+                    <button type="button" onClick={() => setDialog('reschedule')} className={linkButton}>
+                        <CalendarClock className="size-4" /> Reschedule
+                    </button>
+                    {canFinish && (
+                        <button type="button" onClick={() => setDialog('done')} className={goldButton}>
+                            <Check className="size-4" /> Mark as done
+                        </button>
+                    )}
+                </div>
+            )}
+
+            {editable && (
+                <RescheduleDialog
+                    open={dialog === 'reschedule'}
+                    onClose={() => setDialog(null)}
+                    project={project}
+                    stage={stage}
+                    phaseKey={phaseKey}
+                    other={other}
+                    heads={heads}
+                    usingSample={usingSample}
+                />
+            )}
+            {canFinish && <DoneDialog open={dialog === 'done'} onClose={() => setDialog(null)} project={project} phaseKey={phaseKey} usingSample={usingSample} />}
+        </section>
     );
 }
-/* ---------- one phase (Fabrication or Installation) ---------- */
 
-type EditorProps = {
-    phaseKey: PhaseKey;
-    title: string;
-    headLabel: string;
-    phase: PhaseSchedule;
-    errors: ScheduleErrors[PhaseKey];
-    heads: SetUpHead[];
-    onChange: (changes: Partial<PhaseSchedule>) => void;
-};
+/* ---------------- Date limits ---------------- */
 
-function PhaseEditor({ phaseKey, title, headLabel, phase, errors, heads, onChange }: EditorProps) {
-    const updateActivity = (id: string, changes: Partial<PhaseSchedule['activities'][number]>) =>
-        onChange({ activities: phase.activities.map((a) => (a.id === id ? { ...a, ...changes } : a)) });
+/**
+ * The days a stage can be picked on.
+ *  - Fabrication: from today (or its start when rescheduled) to the day before installation
+ *    starts (when scheduled), at the latest the event's last day.
+ *  - Installation: from the day after fabrication is due to the event's last day.
+ */
+function limits(project: Project, phase: PhaseKey, other: Stage | null, current?: Stage) {
+    const eventEnd = project.endDate || project.eventDate;
+    if (phase === 'fabrication') {
+        const installStart = other && !other.completion ? addDaysISO(other.startDate, -1) : null;
+        const max = installStart && installStart < eventEnd ? installStart : eventEnd;
+        const min = current && current.startDate > today() ? current.startDate : today();
+        return { min, max, workFrom: current?.startDate ?? today() };
+    }
+    return { min: other ? addDaysISO(other.targetDate, 1) : today(), max: eventEnd, workFrom: '' };
+}
+
+/* ---------------- Schedule one stage ---------------- */
+
+type Draft = { headId: number | null; startDate: string; targetDate: string; file: File | null };
+type Errors = Record<string, string>;
+
+function checkDraft(phase: PhaseKey, d: Draft, fileRequired: boolean): Errors {
+    const e: Errors = {};
+    if (!d.headId) e.headId = `Assign the ${HEAD[phase]}.`;
+    if (phase === 'fabrication') {
+        if (!d.targetDate) e.targetDate = 'Choose the due date.';
+    } else if (!d.startDate) e.startDate = 'Choose the set-up days.';
+    else if (!d.targetDate) e.targetDate = 'Choose the last set-up day.';
+    if (fileRequired && !d.file) e.instructions = `Upload the instructions for the ${HEAD[phase]} (PDF or DOCX).`;
+    return e;
+}
+
+const payload = (phase: PhaseKey, d: Draft) => ({
+    headId: d.headId,
+    ...(phase === 'installation' ? { startDate: d.startDate } : {}),
+    targetDate: d.targetDate,
+    ...(d.file ? { instructions: d.file } : {}),
+});
+
+type FormProps = { project: Project; phaseKey: PhaseKey; other: Stage | null; usingSample: boolean; heads: SetUpHead[] };
+
+function ScheduleForm({ project, phaseKey, other, usingSample, heads }: FormProps) {
+    const [draft, setDraft] = useState<Draft>({ headId: null, startDate: '', targetDate: '', file: null });
+    const [errors, setErrors] = useState<Errors>({});
+    const [saving, setSaving] = useState(false);
+    const calendars = useHeadCalendars([draft.headId]);
+    const lim = limits(project, phaseKey, other);
+
+    const change = (c: Partial<Draft>) => {
+        setDraft((d) => ({ ...d, ...c }));
+        setErrors({});
+    };
+
+    const submit = () => {
+        const e = checkDraft(phaseKey, draft, true);
+        setErrors(e);
+        if (Object.keys(e).length) return;
+        if (usingSample) {
+            toast.info('Saving works with the real data.');
+            return;
+        }
+        router.post(
+            `${PROJECTS_URL}/${project.id}/execution-schedule/${phaseKey}`,
+            { _method: 'put', ...payload(phaseKey, draft) },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onStart: () => setSaving(true),
+                onFinish: () => setSaving(false),
+                onSuccess: () => toast.success(`${TITLE[phaseKey]} scheduled. The work order was emailed to the ${HEAD[phaseKey]}.`),
+                onError: (err) => {
+                    setErrors(err as Errors);
+                    if (err.schedule) toast.error(err.schedule);
+                },
+            },
+        );
+    };
 
     return (
-        <Section title={`${title} Schedule`}>
-            <div className="grid gap-4">
-                <Field label={headLabel} htmlFor={`${phaseKey}-head`} required error={errors.head}>
+        <section className="overflow-clip rounded-xl border border-black/10 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
+                <h3 className="text-base font-bold text-ink sm:text-lg">Schedule {TITLE[phaseKey].toLowerCase()}</h3>
+                <span className="text-sm text-ink-soft">
+                    {phaseKey === 'installation' && other ? `Fabrication due ${formatDate(other.targetDate)} · ` : ''}Event {formatDate(project.eventDate)}
+                </span>
+            </div>
+            <div className="border-t border-black/10 px-4 py-4 sm:px-5">
+                <StageFields
+                    idPrefix={`plan-${phaseKey}`}
+                    phaseKey={phaseKey}
+                    draft={draft}
+                    onChange={change}
+                    errors={errors}
+                    heads={heads.filter((h) => h.phase === phaseKey)}
+                    calendar={draft.headId ? calendars.get(draft.headId) : undefined}
+                    calendarLoading={calendars.loading}
+                    project={project}
+                    limits={lim}
+                    other={other}
+                    fileRequired
+                />
+            </div>
+            {Object.values(errors).some(Boolean) && (
+                <p role="alert" className="border-t border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 sm:px-5">
+                    Nothing was saved. Fill in the Head, the {phaseKey === 'fabrication' ? 'due date' : 'set-up days'} and the instructions file.
+                </p>
+            )}
+            <div className="flex justify-end border-t border-black/10 px-4 py-3 sm:px-5">
+                <button type="button" onClick={submit} disabled={saving} className={cx(goldButton, 'w-full sm:w-auto')}>
+                    {saving ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} {saving ? 'Saving…' : 'Save and send work order'}
+                </button>
+            </div>
+        </section>
+    );
+}
+
+/* ---------------- One stage's fields ---------------- */
+
+type FieldsProps = {
+    idPrefix: string;
+    phaseKey: PhaseKey;
+    draft: Draft;
+    onChange: (changes: Partial<Draft>) => void;
+    errors: Errors;
+    heads: SetUpHead[];
+    calendar: HeadCalendar | undefined;
+    calendarLoading: boolean;
+    project: Project;
+    limits: { min: string; max: string; workFrom: string };
+    other: Stage | null;
+    fileRequired: boolean;
+    keptFile?: string | null;
+};
+
+function StageFields({ idPrefix, phaseKey, draft, onChange, errors, heads, calendar, calendarLoading, project, limits: lim, other, fileRequired, keptFile }: FieldsProps) {
+    const head = heads.find((h) => h.id === draft.headId);
+    const first = head?.name.split(' ')[0];
+    const fabrication = phaseKey === 'fabrication';
+
+    // The Head's other work as dots, and this project's other stage as a note on its days.
+    const markers = useMemo(() => {
+        const out: Record<string, string> = {};
+        Object.entries(calendar?.busy ?? {}).forEach(([d, list]) => (out[d] = `${first ?? 'The Head'}: ${list.join(', ')}`));
+        const note = (d: string, text: string) => (out[d] = [out[d], text].filter(Boolean).join(' · '));
+        if (other && fabrication) for (let d = other.startDate; d <= other.targetDate; d = addDaysISO(d, 1)) note(d, 'Installation (this project)');
+        if (other && !fabrication) note(other.targetDate, 'Fabrication due (this project)');
+        return out;
+    }, [calendar, first, other, fabrication]);
+
+    // A warning, not a block: the Head has other work in the days this stage covers.
+    const span = fabrication ? { from: lim.workFrom, to: draft.targetDate } : { from: draft.startDate, to: draft.targetDate };
+    const overlap = useMemo(() => {
+        if (!calendar || !span.from || !span.to) return [];
+        return calendar.work.filter((w) => (w.stage === 'fabrication' ? w.end >= span.from && w.end <= span.to : w.start <= span.to && w.end >= span.from));
+    }, [calendar, span.from, span.to]);
+
+    const err = (f: string) => errors[f];
+
+    return (
+        <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid content-start gap-4">
+                <Labeled id={`${idPrefix}-head`} label={HEAD[phaseKey]} error={err('headId')}>
                     <select
-                        id={`${phaseKey}-head`}
-                        value={phase.headId ?? ''}
-                        onChange={(e) => {
-                            const h = heads.find((x) => x.id === Number(e.target.value));
-                            onChange({ headId: h?.id ?? null, headName: h?.name ?? null });
-                        }}
-                        className={cx(selectClass, 'sm:max-w-sm', errors.head && 'border-red-500')}
+                        id={`${idPrefix}-head`}
+                        value={draft.headId ?? ''}
+                        onChange={(e) => onChange({ headId: e.target.value ? Number(e.target.value) : null })}
+                        className={cx(selectClass, err('headId') && 'border-red-500')}
                     >
-                        <option value="">Select the {headLabel.toLowerCase()}...</option>
+                        <option value="">Choose the {HEAD[phaseKey].toLowerCase()}…</option>
                         {heads.map((h) => (
                             <option key={h.id} value={h.id}>
-                                {h.name} ({h.activeAssignments} active {h.activeAssignments === 1 ? 'project' : 'projects'})
+                                {h.name}
+                                {h.email ? '' : ' (no email on record)'}
                             </option>
                         ))}
                     </select>
-                </Field>
+                    {heads.length === 0 && <p className="mt-1 text-xs text-ink-soft">No active {HEAD[phaseKey]} in the employee records.</p>}
+                </Labeled>
 
-                <div className="overflow-x-auto">
-                    <table className="w-full min-w-[640px] text-left text-sm">
-                        <thead className="text-xs text-ink-soft uppercase">
-                            <tr>
-                                <th className="pb-2 font-medium">
-                                    Activity<span className="text-red-600"> *</span>
-                                </th>
-                                <th className="w-44 pb-2 font-medium">
-                                    Scheduled date<span className="text-red-600"> *</span>
-                                </th>
-                                <th className="w-44 pb-2 font-medium">
-                                    Target completion<span className="text-red-600"> *</span>
-                                </th>
-                                <th className="w-10 pb-2" />
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {phase.activities.map((a) => {
-                                const e = errors.activities[a.id] ?? {};
-                                return (
-                                    <tr key={a.id} className="align-top">
-                                        <td className="py-1.5 pr-2">
-                                            <input
-                                                aria-label={`${title} activity`}
-                                                value={a.activity}
-                                                onChange={(ev) => updateActivity(a.id, { activity: ev.target.value })}
-                                                placeholder={phaseKey === 'fabrication' ? 'e.g. Build the floral entrance arch' : 'e.g. Venue set-up and styling'}
-                                                className={cx(inputClass, e.activity && 'border-red-500')}
-                                            />
-                                            {e.activity && <p className="mt-1 text-xs text-red-600">{e.activity}</p>}
-                                        </td>
-                                        <td className="py-1.5 pr-2">
-                                            <input
-                                                aria-label={`${title} scheduled date`}
-                                                type="date"
-                                                value={a.scheduledDate}
-                                                onChange={(ev) => updateActivity(a.id, { scheduledDate: ev.target.value })}
-                                                className={cx(inputClass, e.scheduledDate && 'border-red-500')}
-                                            />
-                                            {e.scheduledDate && <p className="mt-1 text-xs text-red-600">{e.scheduledDate}</p>}
-                                        </td>
-                                        <td className="py-1.5 pr-2">
-                                            <input
-                                                aria-label={`${title} target completion date`}
-                                                type="date"
-                                                min={a.scheduledDate || undefined}
-                                                value={a.targetDate}
-                                                onChange={(ev) => updateActivity(a.id, { targetDate: ev.target.value })}
-                                                className={cx(inputClass, e.targetDate && 'border-red-500')}
-                                            />
-                                            {e.targetDate && <p className="mt-1 text-xs text-red-600">{e.targetDate}</p>}
-                                        </td>
-                                        <td className="py-1.5 pt-3 text-right">
-                                            <button
-                                                type="button"
-                                                onClick={() => onChange({ activities: phase.activities.filter((x) => x.id !== a.id) })}
-                                                aria-label={`Remove ${a.activity || 'this activity'}`}
-                                                className="rounded p-1 text-ink-soft hover:bg-black/5 hover:text-red-600"
-                                            >
-                                                <Trash2 className="size-4" />
-                                            </button>
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-
-                {errors.general && <p className="text-sm text-red-600">{errors.general}</p>}
-
-                <div>
-                    <OutlineButton
-                        onClick={() =>
-                            onChange({ activities: [...phase.activities, { id: newId(), activity: '', scheduledDate: '', targetDate: '' }] })
-                        }
-                    >
-                        <Plus className="size-4" /> Add Activity
-                    </OutlineButton>
-                </div>
+                <Labeled id={`${idPrefix}-file`} label={fileRequired ? 'Instructions for the Head' : 'New instructions (optional)'} error={err('instructions')}>
+                    <FilePick id={`${idPrefix}-file`} file={draft.file} onChange={(file) => onChange({ file })} hasError={Boolean(err('instructions'))} />
+                    {!draft.file && keptFile && <p className="mt-1 text-xs text-ink-soft">Keeping {keptFile}.</p>}
+                    <p className="mt-1 text-xs text-ink-soft">The Head also gets the work order PDF and a link to the approved design.</p>
+                </Labeled>
             </div>
-        </Section>
+
+            <div className="grid content-start gap-1.5">
+                <span className="text-sm font-semibold text-ink">
+                    {fabrication ? 'Due by' : 'Set-up days'} <span className="text-red-600">*</span>
+                </span>
+                {draft.headId && calendarLoading && !calendar ? (
+                    <div className="flex min-h-64 items-center justify-center gap-2 rounded-xl border border-black/15 text-sm text-ink-soft">
+                        <Loader2 className="size-4 animate-spin" /> Loading {first ?? 'the Head'}&apos;s schedule…
+                    </div>
+                ) : fabrication ? (
+                    <DatePicker
+                        id={`${idPrefix}-dates`}
+                        value={draft.targetDate}
+                        onChange={(d) => onChange({ targetDate: d })}
+                        minDate={lim.min}
+                        maxDate={lim.max}
+                        afterMaxText={other && !other.completion ? 'Fabrication must be due before installation starts.' : `Fabrication must be done by the event (${formatDate(lim.max)}).`}
+                        tooSoonText="The due date cannot be in the past."
+                        disabledDates={[]}
+                        markers={markers}
+                        markerLabel={first ? `${first}'s other work` : 'Other work'}
+                        eventDate={project.eventDate}
+                        hint="Pick the day fabrication must be done. The Head plans the work with the team."
+                        hasError={Boolean(err('targetDate'))}
+                    />
+                ) : (
+                    <DatePicker
+                        id={`${idPrefix}-dates`}
+                        mode="range"
+                        value={draft.startDate}
+                        endValue={draft.targetDate}
+                        onChange={() => {}}
+                        onRangeChange={(start, end) => onChange({ startDate: start, targetDate: end })}
+                        minDays={1}
+                        minDate={lim.min}
+                        maxDate={lim.max}
+                        afterMaxText={`Installation must be done by the event (${formatDate(lim.max)}).`}
+                        tooSoonText="Installation starts after fabrication is due."
+                        disabledDates={[]}
+                        markers={markers}
+                        markerLabel={first ? `${first}'s other work` : 'Other work'}
+                        eventDate={project.eventDate}
+                        hint="Pick the first set-up day, then the last. Pick one day for the event day only."
+                        hasError={Boolean(err('startDate') || err('targetDate'))}
+                    />
+                )}
+                {(err('startDate') || err('targetDate')) && <p className="text-xs text-red-600">{err('startDate') ?? err('targetDate')}</p>}
+                {fabrication && draft.targetDate && (
+                    <p className="text-xs text-ink-soft">
+                        Starts when the work order is sent · {plural(days(lim.workFrom, draft.targetDate) + 1, 'day')} to work
+                    </p>
+                )}
+                {!fabrication && draft.startDate && draft.targetDate && (
+                    <p className="text-xs text-ink-soft">
+                        {range(draft.startDate, draft.targetDate)} · {plural(days(draft.startDate, draft.targetDate) + 1, 'day')}
+                    </p>
+                )}
+                {overlap.length > 0 && (
+                    <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                        <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                        <span>
+                            {first} also has{' '}
+                            {overlap
+                                .map((w) => (w.stage === 'fabrication' ? `fabrication for ${w.code} due ${formatDate(w.end)}` : `installation for ${w.code} on ${range(w.start, w.end)}`))
+                                .join('; ')}
+                            . You can still save.
+                        </span>
+                    </p>
+                )}
+                <a href="/project-manager/calendar" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-bold text-gold-dark hover:underline">
+                    Open the full calendar <ExternalLink className="size-3.5" />
+                </a>
+            </div>
+        </div>
     );
 }
 
-/** Read-only view of a saved phase. */
-function PhaseSummary({ title, headLabel, phase }: { title: string; headLabel: string; phase: PhaseSchedule }) {
+/* ---------------- Reschedule ---------------- */
+
+type RescheduleProps = { open: boolean; onClose: () => void; project: Project; stage: Stage; phaseKey: PhaseKey; other: Stage | null; heads: SetUpHead[]; usingSample: boolean };
+
+function RescheduleDialog({ open, onClose, project, stage, phaseKey, other, heads, usingSample }: RescheduleProps) {
+    const initial = (): Draft => ({ headId: stage.headId, startDate: stage.startDate, targetDate: stage.targetDate, file: null });
+    const [draft, setDraft] = useState<Draft>(initial);
+    const [reason, setReason] = useState('');
+    const [errors, setErrors] = useState<Errors>({});
+    const [saving, setSaving] = useState(false);
+    const calendars = useHeadCalendars(open ? [draft.headId] : []);
+
+    useEffect(() => {
+        if (open) {
+            setDraft(initial());
+            setReason('');
+            setErrors({});
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open]);
+
+    const change = (c: Partial<Draft>) => {
+        setDraft((d) => ({ ...d, ...c }));
+        setErrors({});
+    };
+
+    const submit = () => {
+        const e = checkDraft(phaseKey, draft, false);
+        if (!reason.trim()) e.reason = 'Give the reason for rescheduling.';
+        setErrors(e);
+        if (Object.keys(e).length) return;
+        if (usingSample) {
+            toast.info('Rescheduling works with the real data.');
+            return;
+        }
+        router.post(
+            `${PROJECTS_URL}/${project.id}/execution-schedule/${phaseKey}/reschedule`,
+            { _method: 'put', ...payload(phaseKey, draft), reason: reason.trim() },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onStart: () => setSaving(true),
+                onFinish: () => setSaving(false),
+                onSuccess: () => {
+                    onClose();
+                    toast.success(`${TITLE[phaseKey]} rescheduled. The customer was emailed the new dates and the Head the updated work order.`);
+                },
+                onError: (err) => {
+                    setErrors(err as Errors);
+                    if (err.schedule) toast.error(err.schedule);
+                },
+            },
+        );
+    };
+
     return (
-        <Section title={`${title} Schedule`}>
-            <p className="mb-3 text-sm text-ink">
-                {headLabel}: <b>{phase.headName}</b>
-            </p>
-            <div className="overflow-x-auto">
-                <table className="w-full min-w-[520px] text-left text-sm">
-                    <thead className="text-xs text-ink-soft uppercase">
-                        <tr>
-                            <th className="pb-2 font-medium">Activity</th>
-                            <th className="pb-2 font-medium">Scheduled date</th>
-                            <th className="pb-2 font-medium">Target completion</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-black/10">
-                        {phase.activities.map((a) => (
-                            <tr key={a.id}>
-                                <td className="py-2 pr-4 text-ink">{a.activity}</td>
-                                <td className="py-2 pr-4 text-ink">
-                                    <CalendarDays className="mr-1 inline size-3.5 text-ink-soft" />
-                                    {formatDate(a.scheduledDate)}
-                                </td>
-                                <td className="py-2 text-ink">{formatDate(a.targetDate)}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-                        {phase.changes && phase.changes.length > 0 && (
-                <div className="mt-4">
-                    <p className="mb-2 text-xs font-bold tracking-wide text-ink-soft uppercase">Rescheduled</p>
-                    <ul className="grid gap-2">
-                        {[...phase.changes].reverse().map((c) => (
-                            <li key={c.changedAt} className="rounded-lg border border-black/10 p-3 text-sm">
-                                <p className="text-ink">Reason: {c.reason}</p>
-                                <p className="text-xs text-ink-soft">
-                                    by {c.changedBy} on {formatDateTime(c.changedAt)}
-                                </p>
-                            </li>
-                        ))}
-                    </ul>
+        <Dialog open={open} onOpenChange={(o) => !saving && !o && onClose()}>
+            <DialogContent className="max-h-[94vh] gap-0 overflow-y-auto p-0 sm:max-w-3xl">
+                <DialogHeader className="border-b border-black/10 px-5 py-4 pr-12 text-left">
+                    <DialogTitle>Reschedule {TITLE[phaseKey].toLowerCase()}</DialogTitle>
+                    <DialogDescription>Now {stageDates(phaseKey, stage)}. The Head gets the updated work order and the customer the new dates.</DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-4 px-5 py-4">
+                    <StageFields
+                        idPrefix={`move-${phaseKey}`}
+                        phaseKey={phaseKey}
+                        draft={draft}
+                        onChange={change}
+                        errors={errors}
+                        heads={heads.filter((h) => h.phase === phaseKey)}
+                        calendar={draft.headId ? calendars.get(draft.headId) : undefined}
+                        calendarLoading={calendars.loading}
+                        project={project}
+                        limits={limits(project, phaseKey, other, stage)}
+                        other={other}
+                        fileRequired={false}
+                        keptFile={stage.workOrder.instructions?.name}
+                    />
+                    <Labeled id={`move-${phaseKey}-reason`} label="Reason for rescheduling" error={errors.reason}>
+                        <textarea
+                            id={`move-${phaseKey}-reason`}
+                            maxLength={255}
+                            value={reason}
+                            onChange={(e) => {
+                                setReason(e.target.value);
+                                if (errors.reason) setErrors((x) => ({ ...x, reason: '' }));
+                            }}
+                            placeholder={phaseKey === 'fabrication' ? 'The supplier delivered the fabric late.' : 'The venue moved the ingress to Mar 26.'}
+                            className={cx(textareaClass, 'min-h-20', errors.reason && 'border-red-500')}
+                        />
+                    </Labeled>
                 </div>
+                <DialogFooter className="gap-2 border-t border-black/10 px-5 py-3 sm:gap-2">
+                    <button type="button" onClick={onClose} disabled={saving} className={linkButton}>
+                        Cancel
+                    </button>
+                    <button type="button" onClick={submit} disabled={saving} className={goldButton}>
+                        {saving ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} {saving ? 'Saving…' : 'Save and send work order'}
+                    </button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/* ---------------- Mark as done ---------------- */
+
+const MAX_DONE_PHOTOS = 10;
+type NewPhoto = { key: string; file: File; preview: string };
+
+function DoneDialog({ open, onClose, project, phaseKey, usingSample }: { open: boolean; onClose: () => void; project: Project; phaseKey: PhaseKey; usingSample: boolean }) {
+    const [photos, setPhotos] = useState<NewPhoto[]>([]);
+    const [note, setNote] = useState('');
+    const [error, setError] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [dragging, setDragging] = useState(false);
+    const input = useRef<HTMLInputElement>(null);
+    const photosRef = useRef<NewPhoto[]>([]);
+    photosRef.current = photos;
+
+    // Free the previews when the pop-up closes or the page leaves.
+    const clear = () => {
+        photosRef.current.forEach((p) => URL.revokeObjectURL(p.preview));
+        setPhotos([]);
+        setNote('');
+        setError('');
+    };
+    useEffect(() => () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.preview)), []);
+
+    const close = () => {
+        if (saving) return;
+        clear();
+        onClose();
+    };
+
+    const pick = (files: FileList | null) => {
+        if (!files) return;
+        const accepted: NewPhoto[] = [];
+        const skipped: string[] = [];
+        let room = MAX_DONE_PHOTOS - photos.length;
+
+        Array.from(files).forEach((file) => {
+            const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+            const ok = (PHOTO_EXTENSIONS as readonly string[]).includes(ext) && file.size <= PHOTO_MAX_MB * 1024 * 1024;
+            if (!ok || room <= 0) {
+                skipped.push(file.name);
+                return;
+            }
+            room -= 1;
+            accepted.push({ key: `${file.name}-${file.lastModified}-${Math.random()}`, file, preview: URL.createObjectURL(file) });
+        });
+
+        setPhotos((list) => [...list, ...accepted]);
+        setError(skipped.length ? `Skipped ${skipped.join(', ')}. Up to ${MAX_DONE_PHOTOS} photos, JPG, PNG or WEBP, ${PHOTO_MAX_MB} MB or smaller each.` : '');
+        if (input.current) input.current.value = '';
+    };
+
+    const remove = (key: string) =>
+        setPhotos((list) => {
+            const photo = list.find((p) => p.key === key);
+            if (photo) URL.revokeObjectURL(photo.preview);
+            return list.filter((p) => p.key !== key);
+        });
+
+    const submit = () => {
+        if (photos.length < 1) {
+            setError('Add at least one photo of the finished work.');
+            return;
+        }
+        if (usingSample) {
+            toast.info('Marking done works with the real data.');
+            return;
+        }
+        router.post(
+            `${PROJECTS_URL}/${project.id}/assignments/${phaseKey}/complete`,
+            { photos: photos.map((p) => p.file), note: note.trim() || null },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onStart: () => setSaving(true),
+                onFinish: () => setSaving(false),
+                onSuccess: () => {
+                    clear();
+                    onClose();
+                    toast.success(
+                        phaseKey === 'fabrication'
+                            ? 'Fabrication marked as done. Installation is next, and the customer was notified.'
+                            : 'Installation marked as done. The project is completed, and the customer was notified.',
+                    );
+                },
+                onError: (err) => setError(String(Object.values(err)[0] ?? 'It was not marked as done.')),
+            },
+        );
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={(o) => !o && close()}>
+            <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-md">
+                <DialogHeader className="border-b border-black/10 px-5 py-4 pr-12 text-left">
+                    <DialogTitle>Mark {TITLE[phaseKey].toLowerCase()} as done</DialogTitle>
+                    <DialogDescription>
+                        {phaseKey === 'installation'
+                            ? 'This completes the project. The customer sees these photos; an unpaid final bill stays flagged on the Projects table.'
+                            : 'Installation is next. The customer sees these photos.'}
+                    </DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-4 px-5 py-4">
+                    <div
+                        onDragOver={(e) => {
+                            e.preventDefault();
+                            setDragging(true);
+                        }}
+                        onDragLeave={() => setDragging(false)}
+                        onDrop={(e) => {
+                            e.preventDefault();
+                            setDragging(false);
+                            pick(e.dataTransfer.files);
+                        }}
+                        className={cx('rounded-lg', dragging && 'ring-2 ring-gold ring-offset-2')}
+                    >
+                        <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                            <span className="text-sm font-semibold text-ink">
+                                Photos of the finished work <span className="text-red-600">*</span>
+                            </span>
+                            <span className="text-xs text-ink-soft">
+                                {photos.length} of {MAX_DONE_PHOTOS}
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                            {photos.map((p) => (
+                                <PhotoTile key={p.key} name={p.file.name} src={p.preview} onRemove={() => remove(p.key)} />
+                            ))}
+                            {photos.length < MAX_DONE_PHOTOS && (
+                                <button
+                                    type="button"
+                                    onClick={() => input.current?.click()}
+                                    aria-label="Add photos"
+                                    className={cx(
+                                        'flex aspect-square flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-xs font-semibold text-gold-dark hover:border-gold hover:bg-gold/5',
+                                        error && !photos.length ? 'border-red-500' : 'border-black/20',
+                                    )}
+                                >
+                                    <Plus className="size-5" /> Add
+                                </button>
+                            )}
+                        </div>
+                        <input
+                            ref={input}
+                            type="file"
+                            multiple
+                            accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                            className="sr-only"
+                            onChange={(e) => pick(e.target.files)}
+                        />
+                        <p className={cx('mt-1.5 text-xs', error ? 'text-red-600' : 'text-ink-soft')}>
+                            {error || `JPG, PNG or WEBP, up to ${PHOTO_MAX_MB} MB each. Drop photos here or tap Add.`}
+                        </p>
+                    </div>
+                    <div>
+                        <label htmlFor={`${phaseKey}-note`} className="mb-1 block text-sm font-semibold text-ink">
+                            Note (optional)
+                        </label>
+                        <textarea
+                            id={`${phaseKey}-note`}
+                            maxLength={1000}
+                            value={note}
+                            onChange={(e) => setNote(e.target.value)}
+                            placeholder={phaseKey === 'fabrication' ? 'All pieces built and checked.' : 'Set-up finished and checked with the venue coordinator.'}
+                            className={cx(textareaClass, 'min-h-20')}
+                        />
+                    </div>
+                </div>
+                <DialogFooter className="gap-2 border-t border-black/10 px-5 py-3 sm:gap-2">
+                    <button type="button" onClick={close} disabled={saving} className={linkButton}>
+                        Cancel
+                    </button>
+                    <button type="button" onClick={submit} disabled={saving} className={goldButton}>
+                        {saving ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} {saving ? 'Uploading…' : 'Mark as done'}
+                    </button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/* ---------------- Head calendars ---------------- */
+
+/**
+ * Loads each chosen Head's other work (the optional prop headCalendar), one Head at a time,
+ * and keeps what was loaded so switching back doesn't load it again.
+ */
+function useHeadCalendars(ids: (number | null)[]) {
+    const [loaded, setLoaded] = useState<Record<number, HeadCalendar>>({});
+    const [loading, setLoading] = useState(false);
+    const busy = useRef(false);
+    const missing = ids.find((id): id is number => id !== null && !loaded[id]);
+
+    useEffect(() => {
+        if (missing === undefined || busy.current) return;
+        busy.current = true;
+        router.reload({
+            only: ['headCalendar'],
+            data: { head: missing },
+            onStart: () => setLoading(true),
+            onSuccess: (page) => {
+                const calendar = (page.props as { headCalendar?: HeadCalendar }).headCalendar;
+                if (calendar) setLoaded((l) => ({ ...l, [calendar.headId]: calendar }));
+            },
+            onFinish: () => {
+                busy.current = false;
+                setLoading(false);
+            },
+        });
+    }, [missing]);
+
+    return { get: (id: number) => loaded[id], loading };
+}
+
+/* ---------------- Pieces ---------------- */
+
+const linkButton =
+    'inline-flex items-center justify-center gap-1.5 rounded-lg border border-black/15 bg-white px-3 py-2 text-sm font-bold text-ink hover:border-gold disabled:opacity-60';
+const goldButton = 'inline-flex items-center justify-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-sm font-bold text-white hover:bg-gold-dark disabled:opacity-70';
+
+function Labeled({ id, label, error, children }: { id: string; label: string; error?: string; children: ReactNode }) {
+    return (
+        <div>
+            <label htmlFor={id} className="mb-1 block text-sm font-semibold text-ink">
+                {label}
+            </label>
+            {children}
+            {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+        </div>
+    );
+}
+
+/** Pick the instructions file: PDF or DOCX, up to 10 MB. */
+function FilePick({ id, file, onChange, hasError }: { id: string; file: File | null; onChange: (file: File | null) => void; hasError: boolean }) {
+    const input = useRef<HTMLInputElement>(null);
+    const [problem, setProblem] = useState('');
+
+    const pick = (f: File | undefined) => {
+        if (!f) return;
+        const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
+        if (!INSTRUCTION_TYPES.includes(ext)) return setProblem('The instructions must be a PDF or DOCX file.');
+        if (f.size > INSTRUCTIONS_MAX_MB * 1024 * 1024) return setProblem(`The file can be up to ${INSTRUCTIONS_MAX_MB} MB.`);
+        setProblem('');
+        onChange(f);
+    };
+
+    return (
+        <>
+            <input
+                ref={input}
+                id={id}
+                type="file"
+                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                className="sr-only"
+                onChange={(e) => {
+                    pick(e.target.files?.[0]);
+                    e.target.value = '';
+                }}
+            />
+            {file ? (
+                <div className="flex items-center gap-3 rounded-lg border border-black/10 p-2.5">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gold/10 text-gold-dark">
+                        <FileText className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-ink" title={file.name}>
+                            {file.name}
+                        </p>
+                        <p className="text-xs text-ink-soft">{(file.size / 1024 / 1024).toFixed(1)} MB</p>
+                    </div>
+                    <button type="button" onClick={() => onChange(null)} aria-label="Remove the file" className="rounded p-1 text-ink-soft hover:text-ink">
+                        <X className="size-4" />
+                    </button>
+                </div>
+            ) : (
+                <button
+                    type="button"
+                    onClick={() => input.current?.click()}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                        e.preventDefault();
+                        pick(e.dataTransfer.files?.[0]);
+                    }}
+                    className={cx(
+                        'flex w-full flex-col items-center gap-1 rounded-lg border border-dashed px-3 py-4 text-sm text-ink-soft hover:border-gold',
+                        hasError || problem ? 'border-red-500' : 'border-black/20',
+                    )}
+                >
+                    <FileUp className="size-5" />
+                    <span>
+                        <b className="text-gold-dark">Choose a file</b> or drop it here
+                    </span>
+                    <span className="text-xs">PDF or DOCX, up to {INSTRUCTIONS_MAX_MB} MB</span>
+                </button>
             )}
-        </Section>
+            {problem && <p className="mt-1 text-xs text-red-600">{problem}</p>}
+        </>
+    );
+}
+
+/** A file with View (new tab) and Download. */
+function FileTile({ kind, name, url }: { kind: string; name: string; url: string | null }) {
+    return (
+        <div className="flex min-w-0 items-center gap-3 rounded-lg border border-black/10 p-2.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gold/10 text-gold-dark">
+                <FileText className="size-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+                <p className="text-[11px] text-ink-soft">{kind}</p>
+                <p className="truncate text-sm font-semibold text-ink" title={name}>
+                    {name}
+                </p>
+                {url ? (
+                    <div className="flex flex-wrap gap-x-3 text-xs font-bold text-gold-dark">
+                        <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">
+                            <ExternalLink className="size-3.5" /> View
+                        </a>
+                        <a href={withDownload(url)} className="inline-flex items-center gap-1 hover:underline">
+                            <Download className="size-3.5" /> Download
+                        </a>
+                    </div>
+                ) : (
+                    <p className="text-xs text-ink-soft">Not available</p>
+                )}
+            </div>
+        </div>
     );
 }

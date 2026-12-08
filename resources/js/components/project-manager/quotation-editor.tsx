@@ -5,8 +5,9 @@ import { quotationSubtotal, quotationTotal } from '@/data/project-manager/projec
 import type { Project, Quotation, QuotationItem } from '@/data/project-manager/projects';
 
 /*
- * Backlog #24: the quotation the Project Manager finalizes for the design proposal.
- * Every line needs a description, a quantity and a price before the proposal can be approved.
+ * The quotation the Project Manager finalizes for the design proposal. Every line needs a
+ * description, a quantity and a price before the proposal can be approved. Laptops show a
+ * table; phones show each line as a stacked card.
  */
 
 /** Problems found in one quotation line, by field. */
@@ -45,7 +46,7 @@ export function initialQuotation(project: Project): Quotation {
     return { items: [...services, ...assets], discount: 0 };
 }
 
-/** Acceptance criterion 3: finds missing or invalid pricing information. Empty result = complete. */
+/** Finds missing or invalid pricing information. Empty result = complete. */
 export function validateQuotation(q: Quotation): QuotationErrors {
     const errors: QuotationErrors = { items: {} };
 
@@ -74,10 +75,12 @@ type Props = {
     quotation: Quotation;
     errors: QuotationErrors;
     onChange: (quotation: Quotation) => void;
+    /** Real data: there is no discount (no column, decided with the user). */
+    noDiscount?: boolean;
 };
 
 /** Editable quotation table. */
-export default function QuotationEditor({ quotation, errors, onChange }: Props) {
+export default function QuotationEditor({ quotation, errors, onChange, noDiscount = false }: Props) {
     const updateItem = (id: string, changes: Partial<QuotationItem>) =>
         onChange({ ...quotation, items: quotation.items.map((item) => (item.id === id ? { ...item, ...changes } : item)) });
 
@@ -90,80 +93,81 @@ export default function QuotationEditor({ quotation, errors, onChange }: Props) 
 
     return (
         <div className="grid gap-3">
-            <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-left text-sm">
-                    <thead className="text-xs text-ink-soft uppercase">
-                        <tr>
-                            <th className="pb-2 font-medium">Description</th>
-                            <th className="w-24 pb-2 font-medium">Qty</th>
-                            <th className="w-36 pb-2 font-medium">Unit price (₱)</th>
-                            <th className="w-32 pb-2 text-right font-medium">Amount</th>
-                            <th className="w-10 pb-2" />
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {quotation.items.map((item) => {
-                            const e = errors.items[item.id] ?? {};
-                            return (
-                                <tr key={item.id} className="align-top">
-                                    <td className="py-1.5 pr-2">
-                                        <input
-                                            aria-label="Description"
-                                            value={item.description}
-                                            onChange={(ev) => updateItem(item.id, { description: ev.target.value })}
-                                            placeholder="e.g. Fresh flower arch"
-                                            className={cx(inputClass, e.description && 'border-red-500')}
-                                        />
-                                        {e.description && <p className="mt-1 text-xs text-red-600">{e.description}</p>}
-                                    </td>
-                                    <td className="py-1.5 pr-2">
-                                        <input
-                                            aria-label="Quantity"
-                                            type="number"
-                                            min={1}
-                                            step={1}
-                                            value={item.quantity || ''}
-                                            onChange={(ev) => updateItem(item.id, { quantity: toNumber(ev.target.value) })}
-                                            className={cx(inputClass, e.quantity && 'border-red-500')}
-                                        />
-                                        {e.quantity && <p className="mt-1 text-xs text-red-600">{e.quantity}</p>}
-                                    </td>
-                                    <td className="py-1.5 pr-2">
-                                        <input
-                                            aria-label="Unit price"
-                                            type="number"
-                                            min={0}
-                                            step="0.01"
-                                            value={item.unitPrice || ''}
-                                            placeholder="0"
-                                            onChange={(ev) => updateItem(item.id, { unitPrice: toNumber(ev.target.value) })}
-                                            className={cx(inputClass, e.unitPrice && 'border-red-500')}
-                                        />
-                                        {e.unitPrice && <p className="mt-1 text-xs text-red-600">{e.unitPrice}</p>}
-                                    </td>
-                                    <td className="py-1.5 pt-4 text-right font-semibold text-ink">{peso(item.quantity * item.unitPrice)}</td>
-                                    <td className="py-1.5 pt-3 text-right">
-                                        <button
-                                            type="button"
-                                            onClick={() => removeItem(item.id)}
-                                            aria-label={`Remove ${item.description || 'this line'}`}
-                                            className="rounded p-1 text-ink-soft hover:bg-black/5 hover:text-red-600"
-                                        >
-                                            <Trash2 className="size-4" />
-                                        </button>
-                                    </td>
-                                </tr>
-                            );
-                        })}
-                    </tbody>
-                </table>
+            {/* Column labels, laptops and tablets only */}
+            <div className="hidden grid-cols-[minmax(0,1fr)_6rem_9rem_8rem_2.5rem] gap-2 text-xs font-medium text-ink-soft uppercase sm:grid">
+                <span>Description</span>
+                <span>Qty</span>
+                <span>Unit price (₱)</span>
+                <span className="text-right">Amount</span>
+                <span />
             </div>
+            <ul className="grid gap-2 sm:gap-1.5">
+                {quotation.items.map((item) => {
+                    const e = errors.items[item.id] ?? {};
+                    return (
+                        <li
+                            key={item.id}
+                            className="grid grid-cols-2 gap-2 rounded-xl border border-black/10 p-3 sm:grid-cols-[minmax(0,1fr)_6rem_9rem_8rem_2.5rem] sm:items-start sm:rounded-none sm:border-0 sm:p-0"
+                        >
+                            <div className="col-span-2 sm:col-span-1">
+                                <input
+                                    aria-label="Description"
+                                    value={item.description}
+                                    onChange={(ev) => updateItem(item.id, { description: ev.target.value })}
+                                    placeholder="Fresh flower arch"
+                                    className={cx(inputClass, e.description && 'border-red-500')}
+                                />
+                                {e.description && <p className="mt-1 text-xs text-red-600">{e.description}</p>}
+                            </div>
+                            <div>
+                                <span className="mb-0.5 block text-[11px] text-ink-soft sm:hidden">Qty</span>
+                                <input
+                                    aria-label="Quantity"
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={1}
+                                    step={1}
+                                    value={item.quantity || ''}
+                                    onChange={(ev) => updateItem(item.id, { quantity: toNumber(ev.target.value) })}
+                                    className={cx(inputClass, e.quantity && 'border-red-500')}
+                                />
+                                {e.quantity && <p className="mt-1 text-xs text-red-600">{e.quantity}</p>}
+                            </div>
+                            <div>
+                                <span className="mb-0.5 block text-[11px] text-ink-soft sm:hidden">Unit price (₱)</span>
+                                <input
+                                    aria-label="Unit price"
+                                    type="number"
+                                    inputMode="decimal"
+                                    min={0}
+                                    step="0.01"
+                                    value={item.unitPrice || ''}
+                                    placeholder="0"
+                                    onChange={(ev) => updateItem(item.id, { unitPrice: toNumber(ev.target.value) })}
+                                    className={cx(inputClass, e.unitPrice && 'border-red-500')}
+                                />
+                                {e.unitPrice && <p className="mt-1 text-xs text-red-600">{e.unitPrice}</p>}
+                            </div>
+                            <span className="self-center text-sm font-semibold text-ink sm:pt-2 sm:text-right">{peso(item.quantity * item.unitPrice)}</span>
+                            <button
+                                type="button"
+                                onClick={() => removeItem(item.id)}
+                                aria-label={`Remove ${item.description || 'this line'}`}
+                                className="inline-flex items-center justify-end gap-1 justify-self-end rounded p-1 text-xs text-ink-soft hover:bg-black/5 hover:text-red-600 sm:mt-1"
+                            >
+                                <Trash2 className="size-4" />
+                                <span className="sm:hidden">Remove</span>
+                            </button>
+                        </li>
+                    );
+                })}
+            </ul>
 
             {errors.general && <p className="text-sm text-red-600">{errors.general}</p>}
 
             <div>
                 <OutlineButton onClick={addItem}>
-                    <Plus className="size-4" /> Add Line
+                    <Plus className="size-4" /> Add line
                 </OutlineButton>
             </div>
 
@@ -173,6 +177,7 @@ export default function QuotationEditor({ quotation, errors, onChange }: Props) 
                     <span>Subtotal</span>
                     <span>{peso(subtotal)}</span>
                 </div>
+                {!noDiscount && (
                 <div className="flex items-center justify-between gap-3 text-ink">
                     <label htmlFor="q-discount">Discount (₱)</label>
                     <input
@@ -186,6 +191,7 @@ export default function QuotationEditor({ quotation, errors, onChange }: Props) 
                         className={cx(inputClass, 'w-36 text-right', errors.discount && 'border-red-500')}
                     />
                 </div>
+                )}
                 {errors.discount && <p className="text-right text-xs text-red-600">{errors.discount}</p>}
                 <div className="flex justify-between border-t border-black/10 pt-2 text-base font-bold text-ink">
                     <span>Total</span>

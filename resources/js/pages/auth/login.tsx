@@ -20,9 +20,11 @@ type Props = {
     canResetPassword: boolean;
     /** "Verify your email": after registering, or logging in before verifying. */
     verification?: Verification | null;
+    /** Why "Continue with Google" didn't sign in. */
+    googleError?: string | null;
 };
 
-export default function Login({ status, canResetPassword, verification }: Props) {
+export default function Login({ status, canResetPassword, verification, googleError }: Props) {
     useEffect(() => {
         // Already logged in (e.g. pressed Back)? The server redirects to the dashboard.
         router.reload({ replace: true });
@@ -36,6 +38,12 @@ export default function Login({ status, canResetPassword, verification }: Props)
             {status && (
                 <div className="mb-4 text-center text-sm font-medium text-green-600">
                     {status}
+                </div>
+            )}
+
+            {googleError && (
+                <div role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-center text-sm text-red-700">
+                    {googleError}
                 </div>
             )}
 

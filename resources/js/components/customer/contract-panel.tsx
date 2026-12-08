@@ -1,185 +1,249 @@
-import { router } from '@inertiajs/react';
-import { CheckCircle2, Clock, Download, Eraser, ExternalLink, FileSignature, FileText, FileUp, History, Maximize2, PenLine, Receipt, Upload, X } from 'lucide-react';
+import { Link, router } from '@inertiajs/react';
+import {
+    ChevronDown,
+    CircleAlert,
+    Download,
+    Eraser,
+    ExternalLink,
+    FileSignature,
+    FileText,
+    FileUp,
+    History,
+    Maximize2,
+    MessageSquareWarning,
+    PenLine,
+    Upload,
+    X,
+    UserRound,
+    XCircle,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { toast } from 'sonner';
-import { Block, BlockHeader, Notice } from '@/components/customer/appointment-parts';
-import BillCard from '@/components/customer/bill-card';
-import { formatDate, formatLongDate, peso } from '@/components/customer/project-types';
-import type { ContractInfo, ContractVersion, StepState } from '@/components/customer/project-types';
-import { Field, GoldButton, OutlineButton, Pill, cx } from '@/components/dashboard/ui';
+import { Notice } from '@/components/customer/appointment-parts';
+import { BillStatePill } from '@/components/customer/bill-card';
+import { formatDate, fromISO, peso } from '@/components/customer/project-types';
+import type { BillCard, ContractInfo, ContractVersion } from '@/components/customer/project-types';
+import { Field, GoldButton, OutlineButton, Pill, cx, textareaClass } from '@/components/dashboard/ui';
 
 /*
- * Review and sign the project contract — Plan Project step 5.
+ * The Contract step, as one card:
  *
- *  1. The contract PDF is issued when the customer approves the design.
- *  2. The customer signs it here (drawn signature + "I agree"; their name comes
- *     from their account),
- *     or uploads a physically signed copy (PDF, JPG or PNG, up to 10 MB).
- *  3. The Project Manager verifies it, or rejects it with remarks; a rejection
- *     comes back as the next version to sign.
- *  4. Once verified, the down payment and balance show as bills with "Pay now"
- *     (paid on Billing & Payments). Work starts when the down payment is verified too.
+ *  - top: the contract code and version, its status and dates, and the contract price
+ *  - a signed copy that wasn't accepted, or a version that was corrected: why, above the card body
+ *  - while it waits for the signature: the 3 steps (read, sign, we verify and start work)
+ *  - left: the contract (the fully signed one once verified) and your signed copy,
+ *    Report a problem before signing, then the payments: contract price, reservation
+ *    fee paid, and the final bill with its status
+ *  - right: signing (draw, or upload a copy signed on paper); then what happens next
+ *  - earlier versions, folded
+ *
+ * The final bill (contract price minus the reservation fee) is issued when the
+ * customer signs, and paid in full at the latest on the event day.
+ *
+ * A wrong detail is reported before signing: the customer's own name, contact number
+ * and address are fixed in My Profile (the contract is reissued when they save); any
+ * other detail is sent to the Project Manager, who issues a corrected version.
  */
 
 type Props = {
     projectId: number;
     contract: ContractInfo;
-    stepState: StepState;
 };
 
-const STATUS: Record<ContractVersion['status'], { label: string; tone: 'yellow' | 'blue' | 'green' | 'red' }> = {
+const STATUS: Record<ContractVersion['status'], { label: string; tone: 'yellow' | 'blue' | 'green' | 'red' | 'gray' }> = {
     issued: { label: 'Waiting for your signature', tone: 'yellow' },
     signed: { label: 'Waiting for verification', tone: 'blue' },
     verified: { label: 'Verified', tone: 'green' },
     rejected: { label: 'Not accepted', tone: 'red' },
+    replaced: { label: 'Corrected', tone: 'gray' },
 };
 
-export default function ContractPanel({ projectId, contract, stepState }: Props) {
+/** "Jan 16, 2027" */
+const day = (iso: string) => fromISO(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+export default function ContractPanel({ projectId, contract }: Props) {
     const { current, history, summary } = contract;
     const [serverError, setServerError] = useState<string | null>(null);
 
     if (!current) {
-        return <Notice>Your contract is being prepared. It will appear here once your design is approved.</Notice>;
+        return <Notice>Your contract is being prepared. It will appear here once your proposal is approved.</Notice>;
     }
 
+    const previous = history[0] ?? null;
+    const toSign = current.status === 'issued';
+    const status = STATUS[current.status];
+
     return (
-        <div className="grid gap-4">
-            {serverError && <Notice tone="error">{serverError}</Notice>}
-
-            <Block>
-                <BlockHeader
-                    title={`Project contract · ${current.code}`}
-                    description={`Version ${current.version} · Issued ${formatDate(current.issuedAt)}`}
-                    icon={<FileSignature className="size-5" />}
-                    action={<Pill tone={STATUS[current.status].tone}>{STATUS[current.status].label}</Pill>}
-                />
-
-                {current.executedFile ? (
-                    <Section title="Fully signed contract" icon={<CheckCircle2 className="size-4" />}>
-                        <FileRow name={current.executedFile.name} extension="pdf" url={current.executedFile.url} viewable />
-                        <p className="mt-2 text-xs text-ink-soft">Signed by you and by our Owner. Keep this copy for your records.</p>
-                    </Section>
-                ) : (
-                    <Section title="Contract" icon={<FileText className="size-4" />}>
-                        <FileRow name={current.fileName} extension="pdf" url={current.url} viewable />
-                    </Section>
-                )}
-
+        <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
+            {/* Code, version, status and dates; the contract price. */}
+            <div className="flex flex-col gap-3 border-b border-black/10 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 text-base font-bold text-ink">
+                        {current.code} · Version {current.version} <Pill tone={status.tone}>{status.label}</Pill>
+                    </p>
+                    <p className="text-xs text-ink-soft">{dateLine(current)}</p>
+                </div>
                 {summary && (
-                    <Section title="Payment summary" icon={<Receipt className="size-4" />}>
-                        <PaymentSummary summary={summary} />
-                    </Section>
+                    <div className="sm:text-right">
+                        <p className="text-[11px] text-ink-soft">Contract price</p>
+                        <p className="text-lg leading-tight font-bold text-ink">{peso(summary.quotationTotal)}</p>
+                    </div>
                 )}
+            </div>
 
-                {current.signedFile && (
-                    <Section title="Your signed copy" icon={<PenLine className="size-4" />}>
-                        <FileRow
-                            name={current.signedFile.name}
-                            extension={current.signedFile.extension ?? 'pdf'}
-                            url={current.signedFile.url}
-                            viewable
-                        />
-                        <p className="mt-2 text-xs text-ink-soft">
-                            {current.signMethod === 'electronic' ? `Signed electronically by ${current.signerName}` : 'Uploaded'}
-                            {current.signedAt && ` on ${formatLongDate(current.signedAt)}`}.
-                        </p>
-                    </Section>
-                )}
-            </Block>
-
-            {/* Where things are */}
-            {current.status === 'signed' && (
-                <StatusCard tone="gold" icon={<Clock className="size-5 text-gold-dark" />} title="Waiting for verification">
-                    Our Project Manager is checking your signed contract. You will be able to pay the down payment once it is verified.
-                </StatusCard>
-            )}
-            {current.status === 'verified' && (
-                <StatusCard tone="green" icon={<CheckCircle2 className="size-5 text-green-700" />} title="Contract verified">
-                    {current.verifiedAt ? `Verified on ${formatLongDate(current.verifiedAt)}. ` : ''}
-                    {stepState === 'done' ? 'Thank you! Work on your project has started.' : 'Next, pay your down payment on Billing & Payments.'}
-                </StatusCard>
+            {serverError && (
+                <div className="border-b border-black/10 px-4 py-3 sm:px-5">
+                    <Notice tone="error">{serverError}</Notice>
+                </div>
             )}
 
-            {/* Sign */}
-            {current.status === 'issued' && contract.canSign && (
-                <SignBlock projectId={projectId} contract={contract} previous={history[0] ?? null} onServerError={setServerError} />
+            {toSign && previous?.status === 'rejected' && (
+                <div role="alert" className="flex items-start gap-3 border-b border-black/10 bg-red-50 px-4 py-3 text-sm sm:px-5">
+                    <XCircle className="mt-0.5 size-5 shrink-0 text-red-700" />
+                    <div>
+                        <p className="font-bold text-ink">Your signed copy of version {previous.version} was not accepted</p>
+                        {previous.rejectionReason && <p className="text-ink">Reason: {previous.rejectionReason}</p>}
+                        <p className="text-ink-soft">Please sign this version again.</p>
+                    </div>
+                </div>
             )}
-            {current.status === 'issued' && !contract.canSign && contract.signBlockedReason && <Notice>{contract.signBlockedReason}</Notice>}
 
-            {/* Down payment and balance, once verified: paid on Billing & Payments. */}
-            {current.status === 'verified' && contract.downPayment && (
-                <BillCard
-                    bill={contract.downPayment}
-                    note={contract.downPayment.state === 'paid' ? undefined : 'Work on your project starts once your down payment is verified.'}
+            {toSign && previous?.status === 'replaced' && !current.correction && (
+                <div className="flex items-start gap-3 border-b border-black/10 bg-sky-50 px-4 py-3 text-sm sm:px-5">
+                    <CircleAlert className="mt-0.5 size-5 shrink-0 text-sky-700" />
+                    <div>
+                        <p className="font-bold text-ink">This is a corrected contract</p>
+                        <p className="text-ink-soft">{previous.replacedReason ?? `It replaces version ${previous.version}.`} Please review it, then sign.</p>
+                    </div>
+                </div>
+            )}
+
+            {toSign && current.correction && (
+                <div role="status" className="flex items-start gap-3 border-b border-black/10 bg-amber-50 px-4 py-3 text-sm sm:px-5">
+                    <MessageSquareWarning className="mt-0.5 size-5 shrink-0 text-amber-700" />
+                    <div className="min-w-0">
+                        <p className="font-bold text-ink">You reported a problem · {day(current.correction.requestedAt)}</p>
+                        <p className="break-words whitespace-pre-line text-ink">“{current.correction.note}”</p>
+                        <p className="text-ink-soft">Our team will send a corrected contract. If the contract turns out to be right, you can still sign it.</p>
+                    </div>
+                </div>
+            )}
+
+            {toSign && contract.canSign && (
+                <Guide
+                    steps={[
+                        { title: 'Read the contract', hint: 'Open the PDF and check the terms' },
+                        { title: 'Sign it', hint: 'Draw your signature, or upload a copy signed on paper' },
+                        { title: 'We verify and start work', hint: 'Your final bill is issued when you sign' },
+                    ]}
                 />
             )}
-            {current.status === 'verified' && contract.balance && <BillCard bill={contract.balance} />}
 
-            {history.length > 0 && (
-                <Block>
-                    <BlockHeader title="Earlier versions" icon={<History className="size-5" />} />
-                    <ul className="grid gap-3">
-                        {history.map((c) => (
-                            <EarlierVersion key={c.id} contract={c} />
-                        ))}
-                    </ul>
-                </Block>
-            )}
-        </div>
+            <div className="grid grid-cols-1 divide-y divide-black/10 md:grid-cols-2 md:divide-x md:divide-y-0">
+                {/* Left: the files and the payments. */}
+                <div className="flex flex-col gap-4 p-4 sm:p-5">
+                    <div className="grid gap-3">
+                        {current.executedFile ? (
+                            <FileTile kind="Fully signed contract · PDF" name={current.executedFile.name} url={current.executedFile.url} />
+                        ) : (
+                            <FileTile kind="Contract · PDF" name={current.fileName} url={current.url} />
+                        )}
+                        {current.signedFile && !current.executedFile && (
+                            <FileTile
+                                kind="Your signed copy"
+                                name={
+                                    current.signMethod === 'electronic'
+                                        ? `Signed electronically${current.signedAt ? ` · ${formatDate(current.signedAt)}` : ''}`
+                                        : current.signedFile.name
+                                }
+                                url={current.signedFile.url}
+                                icon={<PenLine className="size-5" />}
+                            />
+                        )}
+                    </div>
+                    {toSign && contract.canSign && !current.correction && <ReportProblem projectId={projectId} max={contract.noteMax} />}
+                    {/* Once verified the payments move to the right, where the signing was. */}
+                    {summary && current.status !== 'verified' && <Payments summary={summary} bill={contract.finalBill} />}
+                </div>
+
+                {/* Right: what to do now, or what happens next. */}
+                <div className="p-4 sm:p-5">
+                    {toSign && contract.canSign && <SignPanel projectId={projectId} contract={contract} onServerError={setServerError} />}
+                    {toSign && !contract.canSign && contract.signBlockedReason && <Notice>{contract.signBlockedReason}</Notice>}
+
+                    {current.status === 'signed' && (
+                        <div className="grid gap-3 text-sm">
+                            <h3 className="font-bold text-ink">Next</h3>
+                            <p className="text-ink-soft">
+                                Our team checks your signed copy. Once it is verified, work on your project starts. Your final bill is
+                                ready on Billing &amp; Payments; pay it by the event day.
+                            </p>
+                        </div>
+                    )}
+
+                    {current.status === 'verified' && summary && <Payments summary={summary} bill={contract.finalBill} />}
+                </div>
+            </div>
+
+            {history.length > 0 && <EarlierVersions versions={history} />}
+        </section>
     );
+}
+
+/** "Issued Nov 30, 2026 · signed Nov 30 · verified Dec 1" */
+function dateLine(c: ContractVersion): string {
+    return [
+        `Issued ${formatDate(c.issuedAt)}`,
+        c.signedAt && (c.status === 'signed' || c.status === 'verified') ? `you signed it ${formatDate(c.signedAt)}` : null,
+        c.verifiedAt ? `verified ${formatDate(c.verifiedAt)}` : null,
+    ]
+        .filter(Boolean)
+        .join(' · ');
 }
 
 /* ---------------- Signing ---------------- */
 
 type Strokes = [number, number][][];
 
-function SignBlock({
+/** Sign: draw a signature here, or upload a copy signed on paper. */
+function SignPanel({
     projectId,
     contract,
-    previous,
     onServerError,
 }: {
     projectId: number;
     contract: ContractInfo;
-    previous: ContractVersion | null;
     onServerError: (message: string | null) => void;
 }) {
     const [mode, setMode] = useState<'electronic' | 'upload'>('electronic');
 
     return (
-        <Block>
-            <BlockHeader title="Sign your contract" description="Read the contract first. Sign it here, or upload a copy you signed on paper." icon={<PenLine className="size-5" />} />
-
-            {previous?.status === 'rejected' && (
-                <Notice tone="error" className="mb-4">
-                    <span className="font-bold">Your signed copy of version {previous.version} was not accepted.</span>
-                    {previous.rejectionReason && <span className="block">Reason: {previous.rejectionReason}</span>}
-                    <span className="block">Please sign this version again.</span>
-                </Notice>
-            )}
-
-            <div role="tablist" className="mb-4 flex rounded-lg border border-black/10 p-1 sm:inline-flex">
-                {(
-                    [
-                        ['electronic', 'Sign electronically', <PenLine key="i" className="size-4" />],
-                        ['upload', 'Upload signed copy', <Upload key="i" className="size-4" />],
-                    ] as const
-                ).map(([value, label, icon]) => (
-                    <button
-                        key={value}
-                        type="button"
-                        role="tab"
-                        aria-selected={mode === value}
-                        onClick={() => setMode(value)}
-                        className={cx(
-                            'inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-bold transition sm:flex-none',
-                            mode === value ? 'bg-gold/20 text-ink' : 'text-ink-soft hover:text-ink',
-                        )}
-                    >
-                        {icon} {label}
-                    </button>
-                ))}
+        <div>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-ink">Sign your contract</h3>
+                <div role="tablist" className="flex rounded-lg border border-black/10 p-0.5">
+                    {(
+                        [
+                            ['electronic', 'Draw', <PenLine key="i" className="size-4" />],
+                            ['upload', 'Upload signed copy', <Upload key="i" className="size-4" />],
+                        ] as const
+                    ).map(([value, label, icon]) => (
+                        <button
+                            key={value}
+                            type="button"
+                            role="tab"
+                            aria-selected={mode === value}
+                            onClick={() => setMode(value)}
+                            className={cx(
+                                'inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-bold transition',
+                                mode === value ? 'bg-gold/20 text-ink' : 'text-ink-soft hover:text-ink',
+                            )}
+                        >
+                            {icon} {label}
+                        </button>
+                    ))}
+                </div>
             </div>
 
             {mode === 'electronic' ? (
@@ -187,7 +251,7 @@ function SignBlock({
             ) : (
                 <UploadForm projectId={projectId} contract={contract} onServerError={onServerError} />
             )}
-        </Block>
+        </div>
     );
 }
 
@@ -219,7 +283,7 @@ function ESignForm({ projectId, contract, onServerError }: { projectId: number; 
             { signature: JSON.stringify(strokes), agree: true },
             {
                 preserveScroll: true,
-                onSuccess: () => toast.success('Contract signed. We will let you know once it is verified.'),
+                onSuccess: () => toast.success('Contract signed. Your final bill is ready on Billing & Payments. We will let you know once the contract is verified.'),
                 onError: (server) => {
                     setErrors(server as typeof errors);
                     if (server.contract) onServerError(server.contract);
@@ -260,7 +324,13 @@ function ESignForm({ projectId, contract, onServerError }: { projectId: number; 
                     <div className="flex flex-1 flex-col justify-center">
                         {/* As wide as the screen allows while the whole pad stays visible. */}
                         <div className="mx-auto w-full" style={{ maxWidth: `calc((100svh - 9rem) * ${contract.pad.width / contract.pad.height})` }}>
-                            <SignaturePad width={contract.pad.width} height={contract.pad.height} strokes={strokes} onChange={changeStrokes} invalid={false} />
+                            <SignaturePad
+                                width={contract.pad.width}
+                                height={contract.pad.height}
+                                strokes={strokes}
+                                onChange={changeStrokes}
+                                invalid={false}
+                            />
                         </div>
                         <p className="mt-2 text-center text-xs text-ink-soft">Turn your phone sideways for more room.</p>
                     </div>
@@ -268,7 +338,8 @@ function ESignForm({ projectId, contract, onServerError }: { projectId: number; 
             )}
 
             <p className="-mt-2 text-sm text-ink-soft">
-                Signing as <span className="font-semibold text-ink">{contract.signerName}</span>. Your name and today's date are printed under your signature.
+                Signing as <span className="font-semibold text-ink">{contract.signerName}</span>. Your name and today's date are printed under your
+                signature.
             </p>
 
             <div>
@@ -357,7 +428,9 @@ function SignaturePad({
 
     return (
         <div>
-            <div className={cx('relative overflow-hidden rounded-lg border-2 border-dashed bg-white', invalid ? 'border-red-400' : 'border-black/20')}>
+            <div
+                className={cx('relative overflow-hidden rounded-lg border-2 border-dashed bg-white', invalid ? 'border-red-400' : 'border-black/20')}
+            >
                 <canvas
                     ref={canvasRef}
                     aria-label="Signature pad: draw your signature"
@@ -399,7 +472,15 @@ function SignaturePad({
     );
 }
 
-function UploadForm({ projectId, contract, onServerError }: { projectId: number; contract: ContractInfo; onServerError: (m: string | null) => void }) {
+function UploadForm({
+    projectId,
+    contract,
+    onServerError,
+}: {
+    projectId: number;
+    contract: ContractInfo;
+    onServerError: (m: string | null) => void;
+}) {
     const [file, setFile] = useState<File | null>(null);
     const [error, setError] = useState<string | undefined>();
     const [saving, setSaving] = useState(false);
@@ -432,7 +513,7 @@ function UploadForm({ projectId, contract, onServerError }: { projectId: number;
                 forceFormData: true,
                 preserveScroll: true,
                 onSuccess: () => {
-                    toast.success('Signed contract uploaded. We will let you know once it is verified.');
+                    toast.success('Signed contract uploaded. Your final bill is ready on Billing & Payments. We will let you know once the contract is verified.');
                     clear();
                 },
                 onError: (server) => {
@@ -494,118 +575,276 @@ function UploadForm({ projectId, contract, onServerError }: { projectId: number;
     );
 }
 
+/* ---------------- Report a problem ---------------- */
+
+/**
+ * Before signing: what is wrong? The customer's own details are fixed in My Profile
+ * (the contract is reissued when they save); anything else goes to the Project Manager.
+ */
+function ReportProblem({ projectId, max }: { projectId: number; max: number }) {
+    const [open, setOpen] = useState(false);
+    const [kind, setKind] = useState<'mine' | 'event' | null>(null);
+    const [note, setNote] = useState('');
+    const [error, setError] = useState('');
+    const [saving, setSaving] = useState(false);
+
+    const close = () => {
+        setOpen(false);
+        setKind(null);
+        setNote('');
+        setError('');
+    };
+
+    const send = () => {
+        if (!note.trim()) {
+            setError('Tell us what is wrong in the contract.');
+            return;
+        }
+        router.post(
+            `/customer/projects/${projectId}/contract/report`,
+            { note: note.trim() },
+            {
+                preserveScroll: true,
+                onStart: () => setSaving(true),
+                onFinish: () => setSaving(false),
+                onSuccess: () => {
+                    close();
+                    toast.success('Sent to our team. We will email you the corrected contract.');
+                },
+                onError: (e) => setError(e.note ?? 'Your report could not be sent. Please try again.'),
+            },
+        );
+    };
+
+    if (!open) {
+        return (
+            <p className="text-sm text-ink-soft">
+                Something wrong in the contract?{' '}
+                <button type="button" onClick={() => setOpen(true)} className="font-bold text-gold-dark hover:underline">
+                    Report a problem
+                </button>
+            </p>
+        );
+    }
+
+    const choice = (value: 'mine' | 'event', label: string) => (
+        <label
+            className={cx(
+                'flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-sm transition',
+                kind === value ? 'border-gold bg-gold/10 text-ink' : 'border-black/10 text-ink hover:bg-black/[0.02]',
+            )}
+        >
+            <input type="radio" name="contract-problem" checked={kind === value} onChange={() => setKind(value)} className="mt-0.5 accent-[#C9A013]" />
+            {label}
+        </label>
+    );
+
+    return (
+        <div className="grid gap-3 rounded-xl bg-neutral-50 p-3">
+            <p className="text-sm font-bold text-ink">What is wrong in the contract?</p>
+            <div className="grid gap-2">
+                {choice('mine', 'My name, contact number or address')}
+                {choice('event', 'The event details or something else')}
+            </div>
+
+            {kind === 'mine' && (
+                <div className="grid gap-2 text-sm">
+                    <p className="text-ink-soft">These come from My Profile. Fix them there, and your contract is updated as soon as you save.</p>
+                    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <OutlineButton onClick={close}>Cancel</OutlineButton>
+                        <Link
+                            href="/customer/profile"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gold px-4 py-2 text-sm font-bold text-white hover:bg-gold-dark"
+                        >
+                            <UserRound className="size-4" /> Go to My Profile
+                        </Link>
+                    </div>
+                </div>
+            )}
+
+            {kind === 'event' && (
+                <div className="grid gap-2">
+                    <Field label="Tell us what should change" htmlFor="contract-problem-note" required error={error}>
+                        <textarea
+                            id="contract-problem-note"
+                            maxLength={max}
+                            value={note}
+                            onChange={(e) => {
+                                setNote(e.target.value);
+                                if (error) setError('');
+                            }}
+                            placeholder="The venue should be the Grand Ballroom, not Function Room B."
+                            className={cx(textareaClass, 'min-h-20', error && 'border-red-500')}
+                        />
+                    </Field>
+                    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <OutlineButton onClick={close} disabled={saving}>
+                            Cancel
+                        </OutlineButton>
+                        <GoldButton onClick={send} disabled={saving}>
+                            {saving ? 'Sending...' : 'Send to our team'}
+                        </GoldButton>
+                    </div>
+                </div>
+            )}
+
+            {kind === null && (
+                <div className="flex justify-end">
+                    <OutlineButton onClick={close}>Cancel</OutlineButton>
+                </div>
+            )}
+        </div>
+    );
+}
+
 /* ---------------- Pieces ---------------- */
 
-function PaymentSummary({ summary: s }: { summary: NonNullable<ContractInfo['summary']> }) {
-    const row = (label: ReactNode, value: string, strong = false, hint?: string) => (
-        <tr className="border-t border-black/5 first:border-t-0">
-            <td className="px-3 py-2">
-                <span className={cx(strong ? 'font-bold text-ink' : 'text-ink')}>{label}</span>
-                {hint && <span className="block text-xs text-ink-soft">{hint}</span>}
-            </td>
-            <td className={cx('px-3 py-2 text-right whitespace-nowrap', strong ? 'font-bold text-ink' : 'text-ink')}>{value}</td>
-        </tr>
-    );
-
+/** The 3 signing steps across the card. */
+function Guide({ steps }: { steps: { title: string; hint: string }[] }) {
     return (
-        <div className="overflow-hidden rounded-lg border border-black/10">
-            <table className="w-full text-sm">
-                <tbody>
-                    {row('Total contract price', peso(s.quotationTotal))}
-                    {row('Reservation fee paid', `− ${peso(s.reservationFeePaid)}`)}
-                    {row('Final billing', peso(s.finalBilling), true)}
-                    {row(`Down payment (${s.downPercent}%)`, peso(s.downPayment), false, `Due ${s.downDueDays} days after your contract is verified`)}
-                    {row(`Remaining balance (${100 - s.downPercent}%)`, peso(s.balance), false, `Due ${s.balanceDaysBeforeEvent} days before your event`)}
-                </tbody>
-            </table>
-        </div>
-    );
-}
-
-function StatusCard({ tone, icon, title, children }: { tone: 'green' | 'gold'; icon: ReactNode; title: string; children: ReactNode }) {
-    return (
-        <section className={cx('rounded-xl border p-4', tone === 'green' ? 'border-green-200 bg-green-50/60' : 'border-gold/50 bg-gold/10')}>
-            <h3 className="mb-1 flex items-center gap-2 font-bold text-ink">
-                {icon} {title}
-            </h3>
-            <p className="text-sm text-ink">{children}</p>
-        </section>
-    );
-}
-
-function EarlierVersion({ contract: c }: { contract: ContractVersion }) {
-    const s = STATUS[c.status];
-
-    return (
-        <li className="rounded-xl border border-black/10 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-ink">
-                    Version {c.version}
-                    <span className="font-normal text-ink-soft">
-                        {c.signedAt ? ` · signed ${formatDate(c.signedAt)}` : ` · issued ${formatDate(c.issuedAt)}`}
+        // gap-px over a grey background draws the dividers between steps on every layout.
+        <ol className="grid grid-cols-1 gap-px border-b border-black/10 bg-black/10 sm:grid-cols-3" aria-label="How to sign your contract">
+            {steps.map((s, i) => (
+                <li key={s.title} aria-current={i === 0 ? 'step' : undefined} className="flex items-start gap-3 bg-neutral-50 px-4 py-3 sm:px-5">
+                    <span
+                        className={cx(
+                            'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold',
+                            i === 0 ? 'bg-gold text-white' : 'bg-black/10 text-ink-soft',
+                        )}
+                    >
+                        {i + 1}
                     </span>
-                </span>
-                <Pill tone={s.tone}>{s.label}</Pill>
-            </div>
-            {c.rejectionReason && (
-                <div className="mt-2 rounded-lg border border-black/10 bg-black/[0.02] p-3 text-sm">
-                    <p className="text-xs font-semibold text-ink-soft">Project Manager's remarks{c.reviewedAt && ` · ${formatDate(c.reviewedAt)}`}</p>
-                    <p className="mt-1 whitespace-pre-line text-ink">{c.rejectionReason}</p>
-                </div>
-            )}
-            {c.signedFile && (
-                <div className="mt-2 flex gap-3 text-xs font-bold text-gold-dark">
-                    <a href={c.signedFile.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">
-                        <ExternalLink className="size-3.5" /> View signed copy
-                    </a>
-                    <a href={`${c.signedFile.url}&download=1`} className="inline-flex items-center gap-1 hover:underline">
-                        <Download className="size-3.5" /> Download
-                    </a>
-                </div>
-            )}
-        </li>
+                    <span className="min-w-0">
+                        <span className={cx('block text-sm font-bold', i === 0 ? 'text-ink' : 'text-ink-soft')}>{s.title}</span>
+                        <span className="block text-xs text-ink-soft">{s.hint}</span>
+                    </span>
+                </li>
+            ))}
+        </ol>
     );
 }
 
-function Section({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
+/**
+ * Contract price, reservation fee paid, and the final bill with when to pay it. Once the
+ * bill exists, its status shows beside it (it is paid from the bar under the page header).
+ */
+function Payments({ summary: s, bill }: { summary: NonNullable<ContractInfo['summary']>; bill?: BillCard | null }) {
     return (
-        <div className="mt-4 first:mt-0">
-            <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-ink-soft uppercase">
-                {icon} {title}
-            </h4>
-            {children}
+        <div className="text-sm">
+            <h3 className="mb-1 font-bold text-ink">Payments</h3>
+            <dl className="divide-y divide-black/5">
+                <div className="flex justify-between gap-3 py-1.5">
+                    <dt className="text-ink-soft">Contract price</dt>
+                    <dd className="text-ink">{peso(s.quotationTotal)}</dd>
+                </div>
+                <div className="flex justify-between gap-3 py-1.5">
+                    <dt className="text-ink-soft">Reservation fee paid</dt>
+                    <dd className="text-ink">− {peso(s.reservationFeePaid)}</dd>
+                </div>
+                <div className="flex justify-between gap-3 py-1.5">
+                    <dt>
+                        <span className="flex flex-wrap items-center gap-2 font-semibold text-ink">
+                            Final bill {bill && <BillStatePill bill={bill} />}
+                        </span>
+                        <span className="block text-xs text-ink-soft">
+                            {bill?.state === 'paid'
+                                ? `Paid${bill.paidOn ? ` ${formatDate(bill.paidOn)}` : ''}`
+                                : `Pay by ${day(s.dueBy)}`}
+                        </span>
+                    </dt>
+                    <dd className="font-bold text-ink">{peso(s.finalBilling)}</dd>
+                </div>
+            </dl>
         </div>
     );
 }
 
-function FileRow({ name, extension, url, viewable }: { name: string; extension: string; url: string; viewable: boolean }) {
+/** Earlier versions, folded at the bottom of the card: status, the Project Manager's remarks, the signed copy. */
+function EarlierVersions({ versions }: { versions: ContractVersion[] }) {
+    const [open, setOpen] = useState(false);
+
+    return (
+        <div className="border-t border-black/10 bg-neutral-50">
+            <button
+                type="button"
+                onClick={() => setOpen((v) => !v)}
+                aria-expanded={open}
+                className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm font-semibold text-ink-soft hover:text-ink sm:px-5"
+            >
+                <History className="size-4" /> Earlier versions ({versions.length})
+                <ChevronDown className={cx('ml-auto size-4 transition', open && 'rotate-180')} />
+            </button>
+            {open && (
+                <ul className="grid gap-2 px-4 pb-4 sm:px-5">
+                    {versions.map((c) => {
+                        const s = STATUS[c.status];
+                        return (
+                            <li key={c.id} className="rounded-lg border border-black/10 bg-white p-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-sm">
+                                        <span className="font-bold text-ink">Version {c.version}</span>
+                                        <span className="text-ink-soft">
+                                            {c.signedAt ? ` · signed ${formatDate(c.signedAt)}` : ` · issued ${formatDate(c.issuedAt)}`}
+                                        </span>
+                                    </span>
+                                    <Pill tone={s.tone}>{s.label}</Pill>
+                                </div>
+                                {c.replacedReason && <p className="mt-2 text-sm text-ink-soft">{c.replacedReason}</p>}
+                                {c.rejectionReason && (
+                                    <p className="mt-2 text-sm">
+                                        <span className="block text-xs font-semibold text-ink-soft">
+                                            Our team&apos;s remarks{c.reviewedAt && ` · ${formatDate(c.reviewedAt)}`}
+                                        </span>
+                                        <span className="whitespace-pre-line text-ink">{c.rejectionReason}</span>
+                                    </p>
+                                )}
+                                {c.signedFile && (
+                                    <div className="mt-2 flex gap-3 text-xs font-bold text-gold-dark">
+                                        <a
+                                            href={c.signedFile.url}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex items-center gap-1 hover:underline"
+                                        >
+                                            <ExternalLink className="size-3.5" /> View signed copy
+                                        </a>
+                                        <a href={`${c.signedFile.url}&download=1`} className="inline-flex items-center gap-1 hover:underline">
+                                            <Download className="size-3.5" /> Download
+                                        </a>
+                                    </div>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </div>
+    );
+}
+
+/** A file as a tile: what it is, its name, View and Download. */
+function FileTile({ kind, name, url, icon }: { kind: string; name: string; url: string; icon?: ReactNode }) {
     const join = url.includes('?') ? '&' : '?';
 
     return (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 p-3">
-            <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-ink">
-                <FileText className="size-5 shrink-0 text-gold-dark" />
-                <span className="truncate">{name}</span>
-                <span className="text-xs font-normal text-ink-soft uppercase">{extension}</span>
+        <div className="flex items-center gap-3 rounded-lg border border-black/10 p-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-gold/10 text-gold-dark">
+                {icon ?? <FileSignature className="size-5" />}
             </span>
-            <span className="flex gap-2">
-                {viewable && (
-                    <a
-                        href={url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-black/15 px-3 py-1.5 text-sm font-bold text-ink hover:border-gold"
-                    >
-                        <ExternalLink className="size-4" /> View
+            <div className="min-w-0 flex-1">
+                <p className="text-[11px] text-ink-soft">{kind}</p>
+                <p className="truncate text-sm font-semibold text-ink" title={name}>
+                    {name}
+                </p>
+                <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs font-bold text-gold-dark">
+                    <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:underline">
+                        <ExternalLink className="size-3.5" /> View
                     </a>
-                )}
-                <a
-                    href={`${url}${join}download=1`}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-gold bg-white px-3 py-1.5 text-sm font-bold text-ink hover:bg-gold/10"
-                >
-                    <Download className="size-4" /> Download
-                </a>
-            </span>
+                    <a href={`${url}${join}download=1`} className="inline-flex items-center gap-1 hover:underline">
+                        <Download className="size-3.5" /> Download
+                    </a>
+                </div>
+            </div>
         </div>
     );
 }

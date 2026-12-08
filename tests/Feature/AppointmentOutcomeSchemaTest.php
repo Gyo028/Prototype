@@ -9,14 +9,14 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
 /*
- * Plan Project, Slice 3: appointment_outcomes and appointment_outcome_files,
- * site_access_documents, and the sample data seeded until the Project Manager
- * side records and reviews them.
+ * appointment_outcomes and appointment_outcome_files, site_access_documents,
+ * and the sample data seeded for them.
  */
 
 test('the outcome tables have the agreed columns', function () {
     expect(Schema::getColumnListing('appointment_outcomes'))->toEqualCanonicalizing([
-        'outcome_id', 'schedule_id', 'notes', 'recorded_by', 'recorded_at', 'created_at', 'updated_at',
+        // request_changes: the event details changed at a consultation (requested → agreed).
+        'outcome_id', 'schedule_id', 'notes', 'request_changes', 'recorded_by', 'recorded_at', 'created_at', 'updated_at',
     ]);
     expect(Schema::getColumnListing('appointment_outcome_files'))->toEqualCanonicalizing([
         'outcome_file_id', 'outcome_id', 'file_type', 'file_name', 'file_path', 'uploaded_at',
@@ -85,6 +85,7 @@ test('the design proposal tables have the agreed columns', function () {
         'design_proposal_id', 'project_id', 'design_specialist_id', 'version_number', 'quotation_amount', 'status',
         'submitted_at', 'external_link', 'pm_review_decision', 'pm_remarks', 'pm_reviewed_at', 'owner_review_decision',
         'owner_remarks', 'owner_reviewed_at', 'customer_decision', 'customer_remarks', 'decision_date', 'created_at', 'updated_at',
+        'designer_notes', // added for the Design Specialist's note to the PM (Dec 4)
     ]);
     expect(Schema::getColumnListing('design_proposal_files'))->toEqualCanonicalizing([
         'proposal_file_id', 'design_proposal_id', 'file_category', 'file_name', 'file_path', 'uploaded_at', 'is_current',
@@ -117,7 +118,7 @@ test('the contracts table has the agreed columns', function () {
     expect(Schema::getColumnListing('contracts'))->toEqualCanonicalizing([
         'contract_id', 'project_id', 'design_proposal_id', 'version_number', 'status', 'issued_at', 'contract_file_path', 'contract_data',
         'signed_at', 'sign_method', 'signer_name', 'signed_file_name', 'signed_contract_path', 'executed_contract_path',
-        'reviewed_by', 'reviewed_at', 'verified_at', 'rejection_reason', 'checklist', 'created_at', 'updated_at',
+        'reviewed_by', 'reviewed_at', 'verified_at', 'rejection_reason', 'checklist', 'replaced_reason', 'correction_note', 'correction_requested_at', 'created_at', 'updated_at',
     ]);
 });
 
@@ -131,14 +132,14 @@ test('sample contracts: one to sign, and signed, verified and paid ones after', 
     $toSign = \App\Models\Contract::where('project_id', $inStatus(\App\Models\ProjectStatus::CONTRACT)->project_id)->get();
     expect($toSign->pluck('status')->all())->toBe(['issued']);
 
-    foreach ([\App\Models\ProjectStatus::FABRICATING => false, \App\Models\ProjectStatus::INSTALLING => true, \App\Models\ProjectStatus::COMPLETED => true] as $status => $balancePaid) {
+    foreach ([\App\Models\ProjectStatus::FABRICATING => false, \App\Models\ProjectStatus::INSTALLING => true, \App\Models\ProjectStatus::COMPLETED => true] as $status => $finalPaid) {
         $project = $inStatus($status);
         $contract = \App\Models\Contract::where('project_id', $project->project_id)->sole();
 
         expect($contract->status)->toBe('verified')
             ->and($contract->sign_method)->toBe('electronic')
-            ->and($project->downPayment->status)->toBe('paid')
-            ->and($project->balanceBill->status)->toBe($balancePaid ? 'paid' : 'issued');
+            ->and($project->finalBill->status)->toBe($finalPaid ? 'paid' : 'issued')
+            ->and($project->billings()->where('billing_type', 'final_billing')->count())->toBe(1);
 
         Storage::assertExists($contract->contract_file_path);
         Storage::assertExists($contract->signed_contract_path);

@@ -6,6 +6,7 @@ import CustomerLayout from '@/layouts/customer-layout';
 
 type Profile = {
     firstName: string;
+    middleName: string;
     lastName: string;
     email: string;
     contactNumber: string;
@@ -22,10 +23,13 @@ type Props = {
 /**
  * Customer > My Profile. Registration asks only for the name, email and
  * password; the contact number is added here before the first service request.
+ * The name here (with the optional middle name or initial) is the one printed
+ * on the contract, so a wrong name in an unsigned contract is fixed here.
  */
 export default function CustomerProfile({ profile, complete }: Props) {
     const { data, setData, patch, processing, errors } = useForm({
         first_name: profile.firstName,
+        middle_name: profile.middleName,
         last_name: profile.lastName,
         contact_number: profile.contactNumber,
         company_name: profile.companyName,
@@ -55,7 +59,7 @@ export default function CustomerProfile({ profile, complete }: Props) {
                     <Panel className="space-y-5 p-5 md:p-7">
                         <h2 className="text-base font-bold text-ink">Account</h2>
 
-                        <div className="grid gap-5 sm:grid-cols-2">
+                        <div className="grid gap-5 sm:grid-cols-3">
                             <Field label="First Name" htmlFor="first_name" required error={errors.first_name}>
                                 <input
                                     id="first_name"
@@ -64,6 +68,17 @@ export default function CustomerProfile({ profile, complete }: Props) {
                                     onChange={(e) => setData('first_name', e.target.value)}
                                     maxLength={50}
                                     autoComplete="given-name"
+                                />
+                            </Field>
+                            <Field label="Middle Name or Initial (optional)" htmlFor="middle_name" error={errors.middle_name}>
+                                <input
+                                    id="middle_name"
+                                    className={inputClass}
+                                    value={data.middle_name}
+                                    onChange={(e) => setData('middle_name', e.target.value)}
+                                    maxLength={50}
+                                    placeholder="M."
+                                    autoComplete="additional-name"
                                 />
                             </Field>
                             <Field label="Last Name" htmlFor="last_name" required error={errors.last_name}>

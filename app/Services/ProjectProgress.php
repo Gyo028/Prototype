@@ -11,6 +11,7 @@ use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Models\SiteAccessDocument;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -38,9 +39,10 @@ use Illuminate\Support\Collection;
 class ProjectProgress
 {
     public const STEPS = [
-        'consultation' => ['Consultation', 'planning', 'Meet our Project Manager to talk through your event and requirements.'],
+        'consultation' => ['Consultation', 'planning', 'Meet our team to talk through your request.'],
         'ocular_visit' => ['Ocular Visit', 'planning', 'Our team visits your venue to take measurements and check the site.'],
-        'design' => ['Design', 'planning', 'Our Design Specialist prepares your design proposal and final quotation for your approval.'],
+        // The step is "Proposal" for the customer; the project status during it stays "Designing".
+        'design' => ['Proposal', 'planning', 'Our team prepares your design proposal and final quotation for your approval.'],
         'contract' => ['Contract', 'planning', 'Review and sign your project contract.'],
         'fabrication' => ['Fabrication', 'execution', 'We build and prepare the pieces for your event.'],
         'installation' => ['Installation', 'execution', 'We set up at your venue, ready for your event.'],
@@ -58,19 +60,44 @@ class ProjectProgress
     public const CANCELLED = 'cancelled';
 
     /**
+     * Loads what for() reads, for many projects at once: one query per relation for
+     * the whole list, not per project. The reservation fee and final bill are picked
+     * out of the project's bills (same rule as Project::reservationFee() and
+     * finalBill()) instead of being queried again.
+     *
+     * @param  EloquentCollection<int, Project>  $projects
+     */
+    public function preload(EloquentCollection $projects): void
+    {
+        $projects->loadMissing(['status', 'serviceRequest', 'schedules.outcome', 'billings.payments', 'siteAccessDocuments', 'designProposals', 'contracts']);
+
+        foreach ($projects as $project) {
+            $bills = $project->billings->sortBy('billing_id');
+            $project->setRelation('reservationFee', $bills->where('billing_type', Billing::TYPE_RESERVATION_FEE)->last());
+            $project->setRelation('finalBill', $bills->where('billing_type', Billing::TYPE_FINAL_BILLING)->first());
+        }
+    }
+
+    /**
      * @return array{
      *     steps: list<array{key: string, label: string, phase: string, description: string, state: string, note: string|null, summary: string|null, details: list<array{label: string, value: string}>}>,
      *     currentStep: string,
-     *     nextAction: array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null}
+     *     nextAction: array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null},
+     *     stepAction: array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null}
      * }
      *
      * nextAction.button: the label of the button that does the action ("Pay now",
      * "Review design"…) when the customer has something to do; billId: the bill,
-     * for a payment. The dashboard's "Action needed" list uses both.
+     * for a payment. The dashboard's "Needs action" list uses both.
+     *
+     * stepAction: the same, minus the final bill (its own bar in the project page
+     * header): what the project page's band says. On every other step it equals
+     * nextAction; on Fabrication and Installation it says what the work is at, while
+     * nextAction asks to pay the final bill until it is paid.
      */
     public function for(Project $project): array
     {
-        $project->loadMissing(['status', 'serviceRequest', 'schedules.outcome', 'reservationFee.payments', 'siteAccessDocuments', 'designProposals', 'contracts', 'downPayment.payments']);
+        $project->loadMissing(['status', 'serviceRequest', 'schedules.outcome', 'reservationFee.payments', 'siteAccessDocuments', 'designProposals', 'contracts', 'finalBill.payments']);
         $schedules = $project->schedules;
         $keys = array_keys(self::STEPS);
 
@@ -115,6 +142,7 @@ class ProjectProgress
             'steps' => $steps,
             'currentStep' => $keys[$current],
             'nextAction' => $this->nextAction($keys[$current], $project, $schedules),
+            'stepAction' => $this->nextAction($keys[$current], $project, $schedules, finalBill: false),
         ];
     }
 
@@ -226,7 +254,7 @@ class ProjectProgress
         return $project->contracts->sortBy('version_number')->last();
     }
 
-    /** Timeline note for the contract: ready to sign, sent, verified, down payment. */
+    /** Timeline note for the contract: ready to sign, sent, verified. */
     private function contractNote(Project $project, bool $done): ?string
     {
         $contract = $this->latestContract($project);
@@ -242,15 +270,7 @@ class ProjectProgress
         }
 
         if ($contract->status === Contract::STATUS_VERIFIED) {
-            $bill = $project->downPayment;
-
-            return match (true) {
-                $bill === null => 'Verified',
-                $bill->payments->contains('status', Payment::STATUS_VERIFIED) => 'Down payment paid',
-                $bill->hasOpenDispute() => 'Down payment disputed',
-                $bill->payments->contains('status', Payment::STATUS_SUBMITTED) => 'Down payment sent',
-                default => 'Down payment due '.$this->day($bill->due_date),
-            };
+            return 'Verified';
         }
 
         return match ($contract->status) {
@@ -351,14 +371,14 @@ class ProjectProgress
                     return $done ? [$row('Status', 'Contract signed and verified')] : [];
                 }
 
-                $down = $project->downPayment;
-                $paid = $down?->payments->firstWhere('status', Payment::STATUS_VERIFIED);
+                $final = $project->finalBill;
+                $paid = $final?->payments->firstWhere('status', Payment::STATUS_VERIFIED);
 
                 return array_values(array_filter([
                     $row('Contract', $contract->code().' · version '.$contract->version_number),
                     $contract->signed_at ? $row('Signed on', $this->day($contract->signed_at, true).($contract->sign_method === Contract::METHOD_ELECTRONIC ? ' · e-signed' : ' · signed copy uploaded')) : null,
                     $contract->verified_at ? $row('Verified on', $this->day($contract->verified_at, true)) : null,
-                    $down ? $row('Down payment', $this->peso((float) $down->amount).($paid ? ' · paid '.$this->day($paid->payment_date, true) : ' · due '.$this->day($down->due_date, true))) : null,
+                    $final ? $row('Final bill', $this->peso((float) $final->amount).($paid ? ' · paid '.$this->day($paid->payment_date, true) : ' · pay by '.$this->day($final->due_date, true))) : null,
                 ]));
 
             case 'fabrication':
@@ -399,38 +419,56 @@ class ProjectProgress
     }
 
     /** @return array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null} */
-    private function nextAction(string $step, Project $project, Collection $schedules): array
+    private function nextAction(string $step, Project $project, Collection $schedules, bool $finalBill = true): array
     {
         $action = fn (string $title, string $detail, bool $needed = false, ?string $button = null, ?int $billId = null) => ['title' => $title, 'detail' => $detail, 'actionNeeded' => $needed, 'button' => $button, 'billId' => $billId];
 
         if ($project->status->status_name === ProjectStatus::CANCELLED) {
             $bill = $project->reservationFee;
+            // Why the consultation step stopped it (ConsultationDeadlines), kept on the event's schedule.
+            $remark = $schedules->firstWhere('schedule_type', ProjectSchedule::TYPE_EVENT)?->remarks;
 
             return $action(
                 'This project was cancelled',
-                $bill?->status === Billing::STATUS_OVERDUE
-                    ? 'The reservation fee was not paid by '.$this->day($bill->due_date, true).'. Contact us if you would like to start a new request.'
-                    : 'Contact us if you would like to start a new request.',
+                match (true) {
+                    $bill?->status === Billing::STATUS_OVERDUE => 'The reservation fee was not paid by '.$this->day($bill->due_date, true).'. Contact us if you would like to start a new request.',
+                    $remark === ConsultationDeadlines::UNBOOKED_REMARK => 'No consultation was booked within a week of approval. Send a new request if you would still like us to style your event.',
+                    $remark === ConsultationDeadlines::NO_SHOW_REMARK => 'You were not able to attend your consultation. Send a new request if you would still like us to style your event.',
+                    $remark === OcularVisitDeadlines::UNBOOKED_REMARK => 'No ocular visit was booked within 2 weeks of your reservation fee. As stated in our agreement, the fee is not refundable.',
+                    $remark === OcularVisitDeadlines::NO_SHOW_REMARK => 'No one was at the venue for your ocular visit. As stated in our agreement, the reservation fee is not refundable.',
+                    default => 'Contact us if you would like to start a new request.',
+                },
             );
         }
 
         if ($project->isOnHold()) {
-            return $action('Your project is on hold', 'Let our Project Manager know when you are ready to continue.');
+            return $action('Your project is on hold', 'Let our team know when you are ready to continue.');
         }
 
         switch ($step) {
             case 'consultation':
                 if ($s = $this->active($schedules, ProjectSchedule::TYPE_CONSULTATION)) {
-                    $mode = $s->meeting_mode === ProjectSchedule::MODE_ONLINE ? 'online' : 'face to face';
+                    $mode = match (true) {
+                        $s->meeting_mode === ProjectSchedule::MODE_ONLINE => 'online',
+                        $s->meeting_place !== null => "face to face at {$s->meeting_place}",
+                        default => 'face to face',
+                    };
 
                     return $action('Attend your consultation', $this->day($s->start_datetime, true).' at '.$s->start_datetime->format('g:i A').", {$mode}.");
                 }
 
                 if ($this->latest($schedules, ProjectSchedule::TYPE_CONSULTATION, ProjectSchedule::STATUS_COMPLETED)) {
-                    return $action('Waiting for your consultation outcome', 'Our Project Manager is recording the results of your consultation.');
+                    return $action('Waiting for your consultation outcome', 'Our team is recording the results of your consultation.');
                 }
 
-                return $action('Book your consultation', 'Pick a date and time to meet our Project Manager.', true, 'Book now');
+                $bookBy = app(ConsultationScheduler::class)->latestDate($project);
+
+                return $action(
+                    'Book your consultation',
+                    'Pick a date and time to meet our team by '.$bookBy->format('D, M j').', or this project will be cancelled.',
+                    true,
+                    'Book now',
+                );
 
             case 'ocular_visit':
                 if ($this->feeOutstanding($project)) {
@@ -438,11 +476,12 @@ class ProjectProgress
                 }
 
                 if ($project->ocular_visit_required !== true) {
-                    return $action('Waiting for the Project Manager', 'We are confirming whether a site visit is needed for your venue.');
+                    return $action('Waiting for our team', 'We are confirming whether a site visit is needed for your venue.');
                 }
 
                 if ($s = $this->active($schedules, ProjectSchedule::TYPE_OCULAR_VISIT)) {
-                    if ($s->schedule_status === ProjectSchedule::STATUS_PENDING) {
+                    // A document our team asked for, or the visit still waiting for our team to confirm it.
+                    if ($s->schedule_status === ProjectSchedule::STATUS_PENDING || app(SiteAccessDocuments::class)->awaitsCustomer($project)) {
                         return $this->documentsAction($project, $s);
                     }
 
@@ -454,15 +493,22 @@ class ProjectProgress
 
                 if ($held = $this->latest($schedules, ProjectSchedule::TYPE_OCULAR_VISIT, ProjectSchedule::STATUS_COMPLETED)) {
                     return $held->outcome
-                        ? $action('Your site assessment is ready', 'See the report and venue photos below. A Design Specialist will be assigned next.')
+                        ? $action('Your site assessment is ready', 'See the report and venue photos below. Our team starts on your design next.')
                         : $action('Waiting for the site assessment', 'Our team is writing up what they found at your venue.');
                 }
 
-                return $action('Book your ocular visit', 'Pick a date and time for our team to visit your venue.', true, 'Book now');
+                $bookBy = app(OcularVisitScheduler::class)->latestDate($project);
+
+                return $action(
+                    'Book your ocular visit',
+                    'Pick a date and time for our team to visit your venue by '.$bookBy->format('D, M j').', or this project will be cancelled.',
+                    true,
+                    'Book now',
+                );
 
             case 'design':
                 if ($this->feeOutstanding($project)) {
-                    return $this->feeAction($project, 'A Design Specialist is assigned to your project once it is verified.');
+                    return $this->feeAction($project, 'Our team starts on your design once it is verified.');
                 }
 
                 $latest = $project->designProposals->filter->isVisibleToCustomer()->sortBy('version_number')->last();
@@ -477,31 +523,39 @@ class ProjectProgress
                 }
 
                 if ($latest?->customer_decision === DesignProposal::REVISION_REQUESTED) {
-                    return $action('Revision in progress', 'Our Design Specialist is updating your design based on your comments.');
+                    return $action('Revision in progress', 'Our team is updating your design based on your comments.');
                 }
 
                 return $action(
                     'Waiting for your design proposal',
-                    $project->design_specialist_id ? 'Our Design Specialist is working on it.' : 'A Design Specialist will be assigned to your project.',
+                    $project->design_specialist_id ? 'Our team is working on it.' : 'Our team will start on your design soon.',
                 );
 
             case 'contract':
-                return $this->contractAction($project);
+                return $this->contractAction($project, $finalBill);
 
             case 'fabrication':
                 $work = $this->work($schedules, ProjectSchedule::TYPE_FABRICATION);
 
+                if ($finalBill && ($pay = $this->finalBillAction($project))) {
+                    return $pay;
+                }
+
                 return $work
                     ? $action('Nothing needed from you', "We're making the pieces for your event: ".$this->range($work, true).'. You will see photos here once it is done.')
-                    : $action('Nothing needed from you', 'Our Project Manager will set the fabrication dates soon.');
+                    : $action('Nothing needed from you', 'Our team will set the fabrication dates soon.');
 
             case 'installation':
                 $work = $this->work($schedules, ProjectSchedule::TYPE_INSTALLATION);
                 $event = $this->latest($schedules, ProjectSchedule::TYPE_EVENT);
 
+                if ($finalBill && ($pay = $this->finalBillAction($project))) {
+                    return $pay;
+                }
+
                 return $work
                     ? $action('Nothing needed from you', "We're setting up at your venue: ".$this->range($work, true).'.'.($event ? ' Your event: '.$this->day($event->start_datetime, true).'.' : ''))
-                    : $action('Nothing needed from you', 'Our Project Manager will set the installation dates soon.');
+                    : $action('Nothing needed from you', 'Our team will set the installation dates soon.');
 
             default:
                 return $action('Your project is complete', 'Thank you! Ratings and reviews will open here soon.');
@@ -530,7 +584,7 @@ class ProjectProgress
         $due = $this->day($bill->due_date, true);
 
         return match (true) {
-            $bill->hasOpenDispute() => $action('Your reservation fee is disputed', 'Our Project Manager is reviewing your dispute. The bill is on hold until then.'),
+            $bill->hasOpenDispute() => $action('Your reservation fee is disputed', 'Our team is reviewing your dispute. The bill is on hold until then.'),
             $latest?->status === Payment::STATUS_SUBMITTED => $action('Waiting for payment verification', "We received your reservation fee payment. {$next}"),
             $latest?->status === Payment::STATUS_REJECTED => $action(
                 'Your payment was not accepted',
@@ -539,16 +593,16 @@ class ProjectProgress
                 'Pay now',
                 $bill->billing_id,
             ),
-            default => $action('Pay your reservation fee', $this->peso((float) $bill->amount)." by GCash, due {$due}. {$next}", true, 'Pay now', $bill->billing_id),
+            default => $action('Pay your reservation fee', $this->peso((float) $bill->amount)." by QR Ph, due {$due}. {$next}", true, 'Pay now', $bill->billing_id),
         };
     }
 
     /**
-     * The contract step: sign, wait for verification, then pay the down payment.
+     * The contract step: sign, then wait for verification (the project then moves to Fabrication).
      *
      * @return array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null}
      */
-    private function contractAction(Project $project): array
+    private function contractAction(Project $project, bool $finalBill = true): array
     {
         $action = fn (string $title, string $detail, bool $needed = false, ?string $button = null, ?int $billId = null) => ['title' => $title, 'detail' => $detail, 'actionNeeded' => $needed, 'button' => $button, 'billId' => $billId];
         $contract = $this->latestContract($project);
@@ -558,82 +612,91 @@ class ProjectProgress
         }
 
         if ($contract->status === Contract::STATUS_ISSUED) {
-            $rejected = $project->contracts->firstWhere('version_number', $contract->version_number - 1);
+            $previous = $project->contracts->firstWhere('version_number', $contract->version_number - 1);
 
-            if ($rejected?->status === Contract::STATUS_REJECTED) {
+            if ($contract->correction_requested_at !== null) {
+                return $action('Your correction request was sent', 'Our team is checking what you reported and will send a corrected contract.');
+            }
+
+            if ($previous?->status === Contract::STATUS_REJECTED) {
                 return $action(
                     'Your signed contract was not accepted',
-                    ($rejected->rejection_reason ? 'Reason: '.rtrim($rejected->rejection_reason, '. ').'. ' : '').'Please review and sign the contract again.',
+                    ($previous->rejection_reason ? 'Reason: '.rtrim($previous->rejection_reason, '. ').'. ' : '').'Please review and sign the contract again.',
                     true,
                     'Sign contract',
                 );
+            }
+
+            if ($previous?->status === Contract::STATUS_REPLACED) {
+                return $action('Your contract was corrected', 'Please review the corrected details, then sign it.', true, 'Sign contract');
             }
 
             return $action('Review and sign your contract', 'Read the contract, then sign it here or upload a signed copy.', true, 'Sign contract');
         }
 
         if ($contract->status === Contract::STATUS_SIGNED) {
-            return $action('Waiting for contract verification', 'Our Project Manager is checking your signed contract.');
+            return $action('Waiting for contract verification', 'Our team is checking your signed contract.');
         }
 
-        $bill = $project->downPayment;
+        // Verified: the project moves on to Fabrication; the final bill is asked for there.
+        return ($finalBill ? $this->finalBillAction($project) : null) ?? $action('Your contract is verified', 'We will start making the pieces for your event.');
+    }
 
-        if ($bill === null) {
-            return $action('Your contract is verified', 'Your down payment bill is being prepared.');
+    /**
+     * The final bill while it isn't paid yet (Fabrication and Installation): pay it
+     * by the event day. Null once it is paid, or before it exists.
+     *
+     * @return array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null}|null
+     */
+    private function finalBillAction(Project $project): ?array
+    {
+        $action = fn (string $title, string $detail, bool $needed = false, ?string $button = null, ?int $billId = null) => ['title' => $title, 'detail' => $detail, 'actionNeeded' => $needed, 'button' => $button, 'billId' => $billId];
+        $bill = $project->finalBill;
+
+        if ($bill === null || $bill->status === Billing::STATUS_PAID) {
+            return null;
         }
 
         $latest = $bill->payments->sortByDesc('payment_id')->first();
-        $due = $this->day($bill->due_date, true);
+        $by = $this->day($bill->due_date, true);
 
-        return match ($latest?->status) {
-            Payment::STATUS_VERIFIED => $action('Getting ready for fabrication', 'Your contract and down payment are verified. We will start making the pieces for your event.'),
-            Payment::STATUS_SUBMITTED => $action('Waiting for payment verification', 'We received your down payment. Our Project Manager will verify it soon.'),
-            Payment::STATUS_REJECTED => $action(
+        return match (true) {
+            $latest?->status === Payment::STATUS_VERIFIED => null,
+            $latest?->status === Payment::STATUS_SUBMITTED => null, // the work message shows; the bill page says it is being checked
+            $bill->hasOpenDispute() => $action('Your final bill is disputed', 'Our team is reviewing your dispute. The bill is on hold until then.'),
+            $latest?->status === Payment::STATUS_REJECTED => $action(
                 'Your payment was not accepted',
-                ($latest->remarks ? "Reason: {$latest->remarks}. " : '').'Please submit your down payment again by '.$due.'.',
+                ($latest->remarks ? 'Reason: '.rtrim($latest->remarks, '. ').'. ' : '').'Please pay your final bill again, any time before '.$by.'.',
                 true,
                 'Pay now',
                 $bill->billing_id,
             ),
-            default => $bill->hasOpenDispute()
-                ? $action('Your down payment is disputed', 'Our Project Manager is reviewing your dispute. The bill is on hold until then.')
-                : $action('Pay your down payment', $this->peso((float) $bill->amount)." by GCash, due {$due}. Work starts once it is verified.", true, 'Pay now', $bill->billing_id),
+            default => $action(
+                'Pay your final bill',
+                $this->peso((float) $bill->amount).' by QR Ph, any time before '.$by.'. We are already working on your project; it can be completed once this is paid.',
+                true,
+                'Pay now',
+                $bill->billing_id,
+            ),
         };
     }
 
     /**
-     * A pending visit at a third-party venue: upload the documents, or wait for
-     * the Project Manager to review them.
-     *
-     * @return array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null}
+     * A booked ocular visit that needs something: a document our team asked for (missing, or
+     * a file that was not accepted), or the booking waiting for our team to confirm it.
      */
     private function documentsAction(Project $project, ProjectSchedule $visit): array
     {
         $when = $this->day($visit->start_datetime, true).', '.$visit->start_datetime->format('g:i A');
-        $current = $project->siteAccessDocuments->whereNull('replaced_at');
+        $asked = $project->siteAccessDocuments->whereNull('replaced_at')
+            ->filter(fn (SiteAccessDocument $d) => $d->awaitsCustomer())
+            ->map(fn (SiteAccessDocument $d) => strtolower(SiteAccessDocument::TYPES[$d->document_type] ?? 'document').($d->remarks ? " ({$d->remarks})" : ''))
+            ->values()->all();
 
-        $missing = [];
-        $rejected = [];
-
-        foreach (SiteAccessDocument::TYPES as $type => $label) {
-            $doc = $current->firstWhere('document_type', $type);
-
-            if ($doc === null) {
-                $missing[] = strtolower($label);
-            } elseif ($doc->status === SiteAccessDocument::STATUS_REJECTED) {
-                $rejected[] = strtolower($label).($doc->remarks ? " ({$doc->remarks})" : '');
-            }
-        }
-
-        if ($missing !== [] || $rejected !== []) {
-            $parts = array_filter([
-                $missing ? 'Still needed: '.implode(' and ', $missing).'.' : null,
-                $rejected ? 'Not accepted: '.implode('; ', $rejected).'.' : null,
-            ]);
-
+        if ($asked !== []) {
             return [
-                'title' => 'Upload your site access documents',
-                'detail' => "Your visit on {$when} is pending until our Project Manager approves them. ".implode(' ', $parts),
+                'title' => 'Upload the documents our team asked for',
+                'detail' => 'Please upload your '.implode('; ', $asked).'. Your visit on '.$when.' is confirmed once we have them.',
                 'actionNeeded' => true,
                 'button' => 'Upload documents',
                 'billId' => null,
@@ -641,8 +704,8 @@ class ProjectProgress
         }
 
         return [
-            'title' => 'Waiting for document review',
-            'detail' => "Our Project Manager is checking your authorization letter and venue permit. Your visit on {$when} is confirmed once they are approved.",
+            'title' => 'Waiting for our team to confirm your visit',
+            'detail' => "Our team is checking your booking for {$when}. We'll email you once it is confirmed.",
             'actionNeeded' => false,
             'button' => null,
             'billId' => null,

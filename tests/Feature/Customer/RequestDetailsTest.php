@@ -2,6 +2,8 @@
 
 use App\Enums\Role;
 use App\Models\Customer;
+use App\Models\Project;
+use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -100,11 +102,80 @@ test('an approved request shows as Project Details, linked to its project', func
             ->has('project.status.name'));
 });
 
+test('a request without a project has no project record', function () {
+    $r = rdPending();
+
+    $this->actingAs($this->customer)->get("/customer/requests/{$r->service_request_id}")
+        ->assertInertia(fn (Assert $page) => $page->where('record', null));
+});
+
+test('the project record lists the finished steps and bills, each with up to three facts and its details', function () {
+    // Sample data: a Fabricating project has an approved proposal, a verified contract and an unpaid final bill.
+    $project = Project::whereHas('status', fn ($q) => $q->where('status_name', ProjectStatus::FABRICATING))->firstOrFail();
+    $r = $project->serviceRequest;
+    $user = $r->customer->user;
+
+    // The record is deferred: load the page the way the browser does (both requests).
+    inertiaPage($this->actingAs($user), "/customer/requests/{$r->service_request_id}")
+        ->assertInertia(function (Assert $page) {
+            $rows = collect($page->toArray()['props']['record']['rows']);
+            $keys = $rows->pluck('key');
+
+            expect($keys)->toContain('design', 'contract', 'final_bill', 'fabrication')
+                ->and($keys)->not->toContain('installation')
+                ->and($keys->search('design'))->toBeLessThan($keys->search('contract'));
+
+            $rows->each(fn ($row) => expect(count($row['facts']))->toBeLessThanOrEqual(3)->and($row['details'])->not->toBeEmpty());
+
+            $final = $rows->firstWhere('key', 'final_bill');
+            expect(collect($final['facts'])->firstWhere('label', 'Status')['value'])->toBe('Unpaid');
+
+            $design = $rows->firstWhere('key', 'design');
+            expect(collect($design['details'])->pluck('type'))->toContain('table');
+        });
+});
+
+test('the request details come with the page; the project record is deferred', function () {
+    $r = rdApproved();
+
+    $this->actingAs($this->customer)->get("/customer/requests/{$r->service_request_id}")
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('customer/request-show')
+            ->has('request.code')
+            ->has('project.code')
+            ->missing('record')
+            ->loadDeferredProps('record', fn (Assert $deferred) => $deferred->has('record.rows')));
+});
+
 test('the project page links back to its details page', function () {
     $r = rdApproved();
 
-    $this->actingAs($this->customer)->get("/customer/projects/{$r->project->project_id}")
+    customerProjectPage($this->actingAs($this->customer), $r->project)
         ->assertInertia(fn (Assert $page) => $page->where('project.requestId', $r->service_request_id));
+});
+
+test('"View full request" opens the whole request on its own page', function () {
+    // The sample pending request has a saved layout (Debut Glam).
+    $pending = rdPending();
+
+    $this->actingAs($this->customer)->get("/customer/requests/{$pending->service_request_id}/summary")
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('customer/request-summary')
+            ->where('request.id', $pending->service_request_id)
+            ->where('isProject', false)
+            ->has('request.services', 1)
+            ->where('layout.theme.name', 'Debut Glam'));
+
+    $approved = rdApproved();
+    $this->actingAs($this->customer)->get("/customer/requests/{$approved->service_request_id}/summary")
+        ->assertInertia(fn (Assert $page) => $page->where('isProject', true));
+});
+
+test('another customer cannot open the full request page', function () {
+    $otherUser = User::factory()->create(['role' => Role::Customer]);
+    Customer::create(['user_id' => $otherUser->id, 'first_name' => 'Jo', 'last_name' => 'Cruz', 'contact_number' => '09170000001']);
+
+    $this->actingAs($otherUser)->get('/customer/requests/'.rdApproved()->service_request_id.'/summary')->assertNotFound();
 });
 
 test('another customer cannot see the request or its files', function () {

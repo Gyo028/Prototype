@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\HasYearlyCode;
+use App\Support\EventTimes;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -10,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * @property int $service_request_id
- * @property string|null $request_code e.g. "REQ-26-0001" (year created + number, restarting every year); set right after it is created
+ * @property string|null $request_code e.g. "REQ-S-26-0001" (type, year created + number, restarting every year); set right after it is created
  * @property int $customer_id
  * @property string $request_type standard | custom
  * @property int|null $event_type_id
@@ -21,6 +22,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property string|null $event_start_time HH:MM:SS
  * @property string|null $event_end_time HH:MM:SS
  * @property string $venue
+ * @property string|null $venue_place_id Google place id, when the venue was picked from the suggestions
+ * @property string|null $venue_latitude
+ * @property string|null $venue_longitude
  * @property int|null $guest_count
  * @property string $budget_min decimal, e.g. "50000.00"
  * @property string|null $budget_max null means "no upper limit"
@@ -67,6 +71,9 @@ class ServiceRequest extends Model
         'event_start_time',
         'event_end_time',
         'venue',
+        'venue_place_id',
+        'venue_latitude',
+        'venue_longitude',
         'guest_count',
         'budget_min',
         'budget_max',
@@ -76,6 +83,37 @@ class ServiceRequest extends Model
         'reviewed_at',
     ];
 
+    /** A venue changed by hand no longer matches the place picked from the suggestions. */
+    protected static function booted(): void
+    {
+        static::saving(function (ServiceRequest $r) {
+            if ($r->exists && $r->isDirty('venue') && ! $r->isDirty('venue_place_id')) {
+                $r->venue_place_id = null;
+                $r->venue_latitude = null;
+                $r->venue_longitude = null;
+            }
+        });
+    }
+
+    /**
+     * A Google Maps link for the venue: the picked place (coordinates and place id)
+     * when the customer chose it from the suggestions, otherwise a search for the
+     * venue as typed. Null when there is no venue.
+     */
+    public function venueMapUrl(): ?string
+    {
+        $venue = trim((string) $this->venue);
+        if ($venue === '') {
+            return null;
+        }
+
+        $query = $this->venue_latitude !== null && $this->venue_longitude !== null
+            ? ['query' => $this->venue_latitude.','.$this->venue_longitude, 'query_place_id' => $this->venue_place_id]
+            : ['query' => $venue];
+
+        return 'https://www.google.com/maps/search/?'.http_build_query(['api' => 1] + array_filter($query), '', '&', PHP_QUERY_RFC3986);
+    }
+
     protected function casts(): array
     {
         return [
@@ -84,6 +122,8 @@ class ServiceRequest extends Model
             'end_date' => 'date:Y-m-d',
             'budget_min' => 'decimal:2',
             'budget_max' => 'decimal:2',
+            'venue_latitude' => 'decimal:7',
+            'venue_longitude' => 'decimal:7',
             'reviewed_at' => 'datetime',
         ];
     }
@@ -143,6 +183,30 @@ class ServiceRequest extends Model
         return $this->request_type === self::TYPE_CUSTOM;
     }
 
+    /**
+     * The event's calendar entry: from the start of the first day to the end of the last
+     * for a custom project; the event date with its times for a standard event, ending on
+     * the next day when it runs past midnight (6:00 PM – 2:00 AM).
+     *
+     * @return array{start_datetime: string, end_datetime: string}
+     */
+    public function eventSpan(): array
+    {
+        $start = $this->start_date->toDateString();
+
+        if ($this->isCustom()) {
+            return ['start_datetime' => $start.' 00:00:00', 'end_datetime' => ($this->end_date ?? $this->start_date)->toDateString().' 23:59:59'];
+        }
+
+        $from = substr((string) $this->event_start_time, 0, 5);
+        $to = substr((string) $this->event_end_time, 0, 5);
+
+        return [
+            'start_datetime' => $start.' '.$from.':00',
+            'end_datetime' => EventTimes::endDate($start, $from, $to).' '.$to.':00',
+        ];
+    }
+
     /** @return BelongsTo<Customer, $this> */
     public function customer(): BelongsTo
     {
@@ -174,6 +238,12 @@ class ServiceRequest extends Model
     }
 
     /** The project created when this request was approved. @return HasOne<Project, $this> */
+    /** The code's type letter: S (standard) or C (custom). */
+    protected function codeType(): ?string
+    {
+        return $this->request_type;
+    }
+
     public function project(): HasOne
     {
         return $this->hasOne(Project::class, 'service_request_id');

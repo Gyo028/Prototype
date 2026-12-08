@@ -5,8 +5,12 @@ namespace App\Providers;
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Http\Controllers\Auth\EmailVerificationController;
+use App\Http\Controllers\Auth\GoogleController;
+use App\Http\Responses\LoginResponse;
+use App\Http\Responses\LogoutResponse;
 use App\Http\Responses\RegisterResponse;
 use App\Models\User;
+use App\Services\VenuePlaces;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -16,7 +20,10 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Laravel\Fortify\Contracts\LoginResponse as LoginResponseContract;
+use Laravel\Fortify\Contracts\LogoutResponse as LogoutResponseContract;
 use Laravel\Fortify\Contracts\RegisterResponse as RegisterResponseContract;
+use Laravel\Fortify\Contracts\TwoFactorLoginResponse as TwoFactorLoginResponseContract;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
 
@@ -29,6 +36,11 @@ class FortifyServiceProvider extends ServiceProvider
     {
         // After registering: back to the login page with the "Check your email" modal.
         $this->app->singleton(RegisterResponseContract::class, RegisterResponse::class);
+        // After login: the intended page only if this account's role may open it (LoginResponse).
+        $this->app->singleton(LoginResponseContract::class, LoginResponse::class);
+        $this->app->singleton(TwoFactorLoginResponseContract::class, LoginResponse::class);
+        // After logout: the browser's saved pages are cleared, so Back can't show the last account's pages.
+        $this->app->singleton(LogoutResponseContract::class, LogoutResponse::class);
     }
 
     /**
@@ -53,10 +65,24 @@ class FortifyServiceProvider extends ServiceProvider
         // Returning null makes Fortify show "Invalid credentials." (lang/en/auth.php).
         // Correct but not verified yet: not logged in; the login page shows the
         // "Verify your email first" modal (EmailVerificationController).
+        //
+        // With two-factor login on, Fortify asks this twice per login (once to see whether the
+        // account uses two-factor, once to log in). The first answer is kept on the request, so
+        // the database and the slow password check run only once.
         Fortify::authenticateUsing(function (Request $request) {
-            $user = User::where('email', $request->input(Fortify::username()))->first();
+            if ($request->attributes->has('login.user')) {
+                $user = $request->attributes->get('login.user');
+            } else {
+                $user = User::where('email', $request->input(Fortify::username()))->first();
 
-            if (! $user || ! $user->isActive() || ! Hash::check((string) $request->input('password'), $user->password)) {
+                if (! $user || ! $user->isActive() || ! Hash::check((string) $request->input('password'), $user->password)) {
+                    $user = null;
+                }
+
+                $request->attributes->set('login.user', $user);
+            }
+
+            if ($user === null) {
                 return null;
             }
 
@@ -80,6 +106,8 @@ class FortifyServiceProvider extends ServiceProvider
             'status' => $request->session()->get('status'),
             // The "Verify your email" modal, after registering or logging in unverified.
             'verification' => EmailVerificationController::modal($request),
+            // Why "Continue with Google" didn't sign in (GoogleController).
+            'googleError' => $request->session()->get(GoogleController::ERROR_KEY),
         ]));
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/reset-password', [
@@ -98,6 +126,8 @@ class FortifyServiceProvider extends ServiceProvider
 
         Fortify::registerView(fn () => Inertia::render('auth/register', [
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
+            // Address suggestions (Google Places), when a key is set.
+            'addressSearch' => VenuePlaces::enabled(),
         ]));
 
         Fortify::twoFactorChallengeView(fn () => Inertia::render('auth/two-factor-challenge'));
