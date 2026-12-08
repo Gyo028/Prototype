@@ -120,19 +120,12 @@ class ServiceRequestController extends Controller
             ]);
 
             // The event date, kept as tentative until the reservation fee is verified (same as the seeders).
-            $project->schedules()->create($serviceRequest->isCustom()
-                ? [
-                    'schedule_type' => ProjectSchedule::TYPE_EVENT,
-                    'start_datetime' => $serviceRequest->start_date->copy()->startOfDay(),
-                    'end_datetime' => $serviceRequest->end_date->copy()->endOfDay(),
-                    'schedule_status' => ProjectSchedule::STATUS_TENTATIVE,
-                ]
-                : [
-                    'schedule_type' => ProjectSchedule::TYPE_EVENT,
-                    'start_datetime' => $serviceRequest->start_date->toDateString().' '.$serviceRequest->event_start_time,
-                    'end_datetime' => $serviceRequest->end_date->toDateString().' '.$serviceRequest->event_end_time,
-                    'schedule_status' => ProjectSchedule::STATUS_TENTATIVE,
-                ]);
+            // A standard event that runs past midnight ends on the next day (ServiceRequest::eventSpan).
+            $project->schedules()->create([
+                'schedule_type' => ProjectSchedule::TYPE_EVENT,
+                ...$serviceRequest->eventSpan(),
+                'schedule_status' => ProjectSchedule::STATUS_TENTATIVE,
+            ]);
         });
 
         // The customer is emailed the decision.

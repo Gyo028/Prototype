@@ -3,7 +3,7 @@
  *
  * The types describe ONE project request exactly as the Project Manager page
  * expects to receive it from Laravel. The fields mirror what the customer fills in
- * on the "Request New Project" form (components/customer/project-request-form.tsx).
+ * on the "Request New Service" form (components/customer/project-request-form.tsx).
  *
  * SAMPLE_PROJECT_REQUESTS is only used while the backend is not ready yet.
  * Once the controller sends a `requests` prop, the page uses that instead.

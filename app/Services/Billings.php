@@ -245,6 +245,90 @@ class Billings
         ];
     }
 
+    /** Whose Billing & Payments table a summary is for. */
+    public const FOR_CUSTOMER = 'customer';
+
+    public const FOR_PROJECT_MANAGER = 'project_manager';
+
+    /**
+     * A project's row on the Billing & Payments tables, the same for the customer and
+     * the Project Manager:
+     *
+     *  - total: the contract price plus additional charges once the contract is verified, else null
+     *  - paid, and remaining: the total minus what is paid; before the contract, the unpaid
+     *    bills issued so far
+     *  - nextBill: the open bill to deal with next. The bills waiting on the person viewing
+     *    come first (the customer: bills to pay; the Project Manager: payments to verify and
+     *    disputes), then the earliest due.
+     *  - status: unpaid | overdue | under_review | disputed | cancelled | nothing_due | fully_paid
+     *  - attention: the next bill waits on the person viewing
+     *
+     * Reads only the project's loaded billings (with payments), contracts and status.
+     *
+     * @return array<string, mixed>
+     */
+    public function summary(Project $project, string $for): array
+    {
+        $bills = $project->billings->sortBy('billing_id')->values()->each->setRelation('project', $project);
+        $states = $bills->mapWithKeys(fn (Billing $b) => [$b->billing_id => $this->state($b)]);
+
+        $paid = $bills->filter(fn (Billing $b) => $states[$b->billing_id] === self::STATE_PAID)->sum(fn (Billing $b) => (float) $b->amount);
+        $unpaidBilled = $bills
+            ->reject(fn (Billing $b) => in_array($states[$b->billing_id], [self::STATE_PAID, self::STATE_OVERDUE], true))
+            ->sum(fn (Billing $b) => (float) $b->amount);
+        $extras = $bills->where('billing_type', Billing::TYPE_ADDITIONAL_CHARGE)->sum(fn (Billing $b) => (float) $b->amount);
+        $verified = $project->contracts->firstWhere('status', Contract::STATUS_VERIFIED);
+        $total = $verified ? round((float) $verified->contract_data['quotation']['total'] + $extras, 2) : null;
+        $remaining = $total !== null ? max(0, round($total - $paid, 2)) : round($unpaidBilled, 2);
+
+        $waitsOn = fn (string $state) => $for === self::FOR_CUSTOMER
+            ? $state === self::STATE_UNPAID
+            : in_array($state, [self::STATE_UNDER_REVIEW, self::STATE_DISPUTED], true);
+
+        $next = $bills
+            ->filter(fn (Billing $b) => in_array($states[$b->billing_id], [self::STATE_UNPAID, self::STATE_UNDER_REVIEW, self::STATE_DISPUTED], true))
+            ->sortBy([
+                fn (Billing $a, Billing $b) => $waitsOn($states[$b->billing_id]) <=> $waitsOn($states[$a->billing_id]),
+                fn (Billing $a, Billing $b) => $a->due_date->toDateString() <=> $b->due_date->toDateString(),
+            ])
+            ->first();
+
+        $nextState = $next ? $states[$next->billing_id] : null;
+        $pastDue = $nextState === self::STATE_UNPAID && $this->fees->isPastDue($next);
+        $cancelled = $project->status?->status_name === ProjectStatus::CANCELLED;
+
+        $status = match (true) {
+            $nextState === self::STATE_UNDER_REVIEW => 'under_review',
+            $nextState === self::STATE_DISPUTED => 'disputed',
+            $nextState === self::STATE_UNPAID => $pastDue ? 'overdue' : 'unpaid',
+            $cancelled => 'cancelled',
+            $total !== null && $remaining <= 0 => 'fully_paid',
+            default => 'nothing_due',
+        };
+
+        // The customer's turn only when the bill can be paid now.
+        $attention = $next !== null && $waitsOn($nextState)
+            && ($for !== self::FOR_CUSTOMER || $this->payBlockedReason($next) === null);
+
+        return [
+            'total' => $total,
+            'paid' => round($paid, 2),
+            'remaining' => $remaining,
+            'fullyPaid' => $status === 'fully_paid',
+            'status' => $status,
+            'attention' => $attention,
+            'nextBill' => $next ? [
+                'id' => $next->billing_id,
+                'kind' => $this->kind($next),
+                'title' => $this->title($next),
+                'amount' => (float) $next->amount,
+                'dueDate' => $next->due_date->toDateString(),
+                'state' => $nextState,
+                'pastDue' => $pastDue,
+            ] : null,
+        ];
+    }
+
     /** The contract's total price (approved quotation) once a contract is verified, else null. */
     public function contractPrice(Project $project): ?float
     {

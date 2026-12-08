@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cx } from '@/components/dashboard/ui';
@@ -10,7 +11,18 @@ import { cx } from '@/components/dashboard/ui';
  *    the order of the step; leave it out when the number already sits beside
  *    the section title (StepNumber).
  *  - StepNote: a grey line for a panel that only shows results (preview, quotation).
+ *  - Hint: the request steps' one line under a section title: a gold bar, a faint gold
+ *    tint and an info icon, so it is noticed without a heavy box.
  */
+
+export function Hint({ className, children }: { className?: string; children: ReactNode }) {
+    return (
+        <p className={cx('flex items-start gap-1.5 border-l-2 border-gold bg-gold/[0.07] py-1.5 pr-2 pl-2.5 text-xs leading-relaxed text-ink', className)}>
+            <Info className="mt-0.5 size-3.5 shrink-0 text-gold-dark" aria-hidden="true" />
+            <span className="min-w-0">{children}</span>
+        </p>
+    );
+}
 
 /** The gold number beside an action's title. */
 export function StepNumber({ n }: { n: number }) {

@@ -180,7 +180,7 @@ export type ContractStatus = 'issued' | 'signed' | 'verified' | 'rejected' | 're
 /** One version of the contract. */
 export type ContractVersion = {
     id: number;
-    code: string; // e.g. "CON-26-0012"
+    code: string; // e.g. "CON-S-26-0012"
     version: number;
     status: ContractStatus; // replaced = an unsigned version superseded by a corrected one
     issuedAt: string; // ISO date-time
@@ -250,7 +250,7 @@ export type Project = ProjectRequest & {
     statusUpdates: StatusUpdate[]; // project status history, oldest first
     
     /* Sent by the backend only (left out in the sample data). */
-    requestCode?: string; // the service request's number, e.g. "REQ-26-0011" (the project's own is `code`, e.g. "PRJ-26-0004")
+    requestCode?: string; // the service request's number, e.g. "REQ-S-26-0011" (the project's own is `code`, e.g. "PRJ-S-26-0004")
     statusName?: ProjectStatus; // the status saved in the database
     stage?: StepKey | null; // the step the database says the project is on; null when completed or cancelled
     onHold?: boolean; // the customer is still deciding after the consultation

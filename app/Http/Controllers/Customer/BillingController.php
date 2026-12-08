@@ -76,11 +76,9 @@ class BillingController extends Controller
     }
 
     /**
-     * A project's money summary and its bills (oldest first).
-     *
-     * Remaining: once the contract is verified, the contract price plus any
-     * additional charges, minus what is paid. Before that, the unpaid bills
-     * issued so far (the reservation fee).
+     * A project's money summary and its bills (oldest first). The money, the next
+     * bill and the billing status come from Billings::summary, shared with the
+     * Project Manager's Billing & Payments table.
      *
      * Fully paid: the contract is verified and nothing remains. Before the
      * contract, paying every bill so far is "nothing due", not fully paid,
@@ -90,25 +88,8 @@ class BillingController extends Controller
      */
     private function projectSummary(Project $project): array
     {
-        $bills = $project->billings->sortBy('billing_id')->values()->each->setRelation('project', $project);
-        $paid = $bills->filter(fn (Billing $b) => $this->billings->isPaid($b))->sum(fn (Billing $b) => (float) $b->amount);
-        $unpaidBilled = $bills
-            ->reject(fn (Billing $b) => $this->billings->isPaid($b) || $b->status === Billing::STATUS_OVERDUE)
-            ->sum(fn (Billing $b) => (float) $b->amount);
-
-        $verified = $project->contracts->firstWhere('status', Contract::STATUS_VERIFIED);
-        $extras = $bills->where('billing_type', Billing::TYPE_ADDITIONAL_CHARGE)->sum(fn (Billing $b) => (float) $b->amount);
-        $remaining = $verified
-            ? max(0, round((float) $verified->contract_data['quotation']['total'] + $extras - $paid, 2))
-            : $unpaidBilled;
-
-        $cards = $bills->map(fn (Billing $b) => $this->billings->card($b));
-
-        // The next bill to deal with: the earliest due among those not paid (and not overdue).
-        $next = $cards
-            ->filter(fn (array $c) => in_array($c['state'], [Billings::STATE_UNPAID, Billings::STATE_UNDER_REVIEW, Billings::STATE_DISPUTED], true))
-            ->sortBy('dueDate')
-            ->first();
+        $summary = $this->billings->summary($project, Billings::FOR_CUSTOMER);
+        $cards = $project->billings->sortBy('billing_id')->values()->map(fn (Billing $b) => $this->billings->card($b));
 
         return [
             'id' => $project->project_id,
@@ -117,16 +98,13 @@ class BillingController extends Controller
             'status' => ProjectController::statusOf($project),
             'url' => "/customer/billing/projects/{$project->project_id}",
             'contractPrice' => $this->billings->contractPrice($project),
-            'paid' => $paid,
-            'remaining' => $remaining,
-            'fullyPaid' => $verified !== null && $remaining <= 0,
-            'nextBill' => $next ? [
-                'kind' => $next['kind'], // reservation_fee | down_payment | balance | additional_charge
-                'title' => $next['title'],
-                'dueDate' => $next['dueDate'],
-                'state' => $next['state'],
-                'pastDue' => $next['pastDue'],
-            ] : null,
+            'total' => $summary['total'],
+            'paid' => $summary['paid'],
+            'remaining' => $summary['remaining'],
+            'fullyPaid' => $summary['fullyPaid'],
+            'billingStatus' => $summary['status'], // unpaid | overdue | under_review | disputed | cancelled | nothing_due | fully_paid
+            'attention' => $summary['attention'],
+            'nextBill' => $summary['nextBill'],
             'bills' => $cards->values(),
         ];
     }

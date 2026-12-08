@@ -44,7 +44,7 @@ export type Billing = {
 /** One payment the customer submitted. */
 export type Payment = {
     id: number;
-    code: string; // e.g. "PAY-0001"
+    code: string; // e.g. "PAY-S-26-0001"
     billingId: number | null; // null = reservation fee
     type: PaymentType;
     amount: number; // pesos

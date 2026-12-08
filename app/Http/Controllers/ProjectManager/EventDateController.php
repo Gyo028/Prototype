@@ -7,6 +7,7 @@ use App\Models\EventDateChange;
 use App\Models\Project;
 use App\Services\EventDates;
 use App\Services\ProjectNotices;
+use App\Support\EventTimes;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -26,13 +27,12 @@ class EventDateController extends Controller
             'startDate' => ['required', 'date_format:Y-m-d'],
             'endDate' => $custom ? ['required', 'date_format:Y-m-d', 'after_or_equal:startDate'] : ['nullable'],
             'startTime' => $custom ? ['nullable'] : ['required', 'date_format:H:i'],
-            'endTime' => $custom ? ['nullable'] : ['required', 'date_format:H:i', 'after:startTime'],
+            'endTime' => $custom ? ['nullable'] : ['bail', 'required', 'date_format:H:i', EventTimes::rule(fn () => $request->input('startTime'))],
             'reason' => ['required', 'string', 'max:'.EventDates::REASON_MAX],
         ], [
             'startDate.*' => 'Choose the new event date.',
             'endDate.*' => 'Choose the last day of the event.',
             'startTime.*' => 'Choose the start time.',
-            'endTime.after' => 'The end time must be after the start time.',
             'endTime.*' => 'Choose the end time.',
             'reason.required' => 'Give the reason for moving the event.',
             'reason.max' => 'The reason can be up to '.EventDates::REASON_MAX.' characters.',

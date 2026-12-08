@@ -12,7 +12,6 @@ export default function Projects({ projects }: { projects: ProjectRow[] }) {
                 projects={projects}
                 basePath="/owner/projects"
                 description="Every project, newest first, with who handles it. Open one to see its finished steps."
-                attentionLabel="Waiting for you"
                 emptyAttention="No design proposals are waiting for your review."
             />
         </OwnerLayout>

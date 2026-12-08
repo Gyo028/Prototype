@@ -6,6 +6,7 @@ import { Field, cx, inputClass, selectClass, textareaClass } from '@/components/
 import { BUDGET_RANGES } from '@/data/project-manager/project-requests';
 import type { ProjectDecision } from '@/data/project-manager/project-requests';
 import type { Project } from '@/data/project-manager/projects';
+import { eventTimeProblem } from '@/lib/event-times';
 
 /*
  * Recording the outcome of a consultation.
@@ -35,7 +36,6 @@ const DECISION_LABELS: Record<ProjectDecision, string> = { Proceed: 'Proceed', '
 
 /** Agreed dates are at least this many days after the consultation (same as the server). */
 export const MIN_DAYS_AFTER_CONSULTATION = 14;
-const MIN_EVENT_HOURS = 6;
 export const NOTES_FILE_MAX_MB = 10;
 const NOTES_FILE_TYPES = ['pdf', 'docx'];
 const RESERVATION_FEE_RATE = 0.1;
@@ -84,8 +84,6 @@ function addDays(iso: string, days: number) {
 
 /** Today in the Philippines as 'YYYY-MM-DD'. */
 const todayISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
-
-const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 /** The earliest agreed date: two weeks after the consultation, and not in the past. */
 export function earliestEventDate(consultationDate: string | undefined) {
@@ -162,8 +160,7 @@ function validate(v: ConsultationValues, p: Project, earliest: string, file: Fil
     } else {
         if (!v.startTime) e.startTime = 'Enter the start time.';
         if (!v.endTime) e.endTime = 'Enter the end time.';
-        else if (v.startTime && toMinutes(v.endTime) - toMinutes(v.startTime) < MIN_EVENT_HOURS * 60)
-            e.endTime = `The event must run at least ${MIN_EVENT_HOURS} hours, and end after it starts.`;
+        else if (v.startTime && eventTimeProblem(v.startTime, v.endTime)) e.endTime = eventTimeProblem(v.startTime, v.endTime) ?? undefined;
     }
     if (!v.venue.trim()) e.venue = 'Enter the venue.';
     if (p.guests !== null && (!v.guests || Number(v.guests) < 1)) e.guests = 'Enter the expected number of guests.';

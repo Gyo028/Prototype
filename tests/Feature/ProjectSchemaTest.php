@@ -22,7 +22,7 @@ test('the project tables follow the ERD column names', function () {
         'project_id', 'service_request_id', 'project_manager_id', 'design_specialist_id', 'current_status_id',
         'design_assigned_at', 'customer_proceed_decision', 'ocular_visit_required', 'customer_rating',
         'customer_review_text', 'customer_reviewed_at', 'featured_on_website', 'created_at', 'updated_at',
-        'project_code', // "PRJ-26-0001"
+        'project_code', // "PRJ-S-26-0001"
         'status_remarks', 'status_changed_at', // added for PM status changes
         'design_deadline', // added for the Design Specialist's Assigned Projects (Dec 4)
     ]);

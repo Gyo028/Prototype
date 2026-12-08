@@ -88,7 +88,7 @@ class ProjectProgress
      *
      * nextAction.button: the label of the button that does the action ("Pay now",
      * "Review design"…) when the customer has something to do; billId: the bill,
-     * for a payment. The dashboard's "Action needed" list uses both.
+     * for a payment. The dashboard's "Needs action" list uses both.
      *
      * stepAction: the same, minus the final bill (its own bar in the project page
      * header): what the project page's band says. On every other step it equals

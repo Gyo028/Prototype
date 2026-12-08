@@ -120,12 +120,7 @@ class EventDates
             $request->update(['start_date' => $start, 'end_date' => $end] + $times);
             $request->refresh();
 
-            $project->eventSchedule()->update($request->isCustom()
-                ? ['start_datetime' => $start.' 00:00:00', 'end_datetime' => $end.' 23:59:59']
-                : [
-                    'start_datetime' => $start.' '.substr((string) $request->event_start_time, 0, 8),
-                    'end_datetime' => $end.' '.substr((string) $request->event_end_time, 0, 8),
-                ]);
+            $project->eventSchedule()->update($request->eventSpan());
 
             // The final bill is due by the (new) event day.
             $project->billings()
@@ -169,27 +164,59 @@ class EventDates
      */
     private function otherEvents(Project $project, Carbon $from, Carbon $to): array
     {
+        return self::eventsPerDay($from, $to, $project->project_id);
+    }
+
+    /**
+     * How many events each day has between two dates, leaving one project out (the one being
+     * moved). Only days with at least one event are listed.
+     *
+     * Every approved project counts: its event on the calendar, tentative or confirmed, while
+     * the project is not cancelled. Each day of a multi-day custom project counts. An event
+     * that runs past midnight counts only on the day it starts: a calendar entry that ends by
+     * 2:00 AM ends on the day before.
+     *
+     * @return array<string, int>
+     */
+    public static function eventsPerDay(Carbon $from, Carbon $to, ?int $exceptProjectId = null): array
+    {
+        $first = $from->toDateString();
+        $last = $to->toDateString();
+
         $events = ProjectSchedule::query()
             ->select(['schedule_id', 'start_datetime', 'end_datetime'])
             ->where('schedule_type', ProjectSchedule::TYPE_EVENT)
             ->whereIn('schedule_status', ProjectSchedule::ACTIVE_STATUSES)
-            ->where('project_id', '!=', $project->project_id)
+            ->when($exceptProjectId, fn ($q) => $q->where('project_id', '!=', $exceptProjectId))
             ->whereHas('project', fn ($q) => $q->whereNotIn('current_status_id', [ProjectStatus::idFor(ProjectStatus::CANCELLED)]))
-            ->where('start_datetime', '<=', $to->toDateString().' 23:59:59')
-            ->where('end_datetime', '>=', $from->toDateString().' 00:00:00')
+            ->where('start_datetime', '<=', $last.' 23:59:59')
+            ->where('end_datetime', '>=', $first.' 00:00:00')
             ->get();
 
         $days = [];
         foreach ($events as $event) {
-            $first = $event->start_datetime->toDateString() > $from->toDateString() ? $event->start_datetime->toDateString() : $from->toDateString();
-            $last = $event->end_datetime->toDateString() < $to->toDateString() ? $event->end_datetime->toDateString() : $to->toDateString();
-            for ($d = Carbon::parse($first); $d->toDateString() <= $last; $d = $d->addDay()) {
+            $startDay = $event->start_datetime->toDateString();
+            // Ends by 2:00 AM: the night before was its last day.
+            $endDay = $event->end_datetime->copy()->subHours(2)->subSecond()->toDateString();
+            $endDay = max($endDay, $startDay);
+
+            for ($d = Carbon::parse(max($startDay, $first)); $d->toDateString() <= min($endDay, $last); $d = $d->addDay()) {
                 $days[$d->toDateString()] = ($days[$d->toDateString()] ?? 0) + 1;
             }
         }
         ksort($days);
 
         return $days;
+    }
+
+    /**
+     * The days between two dates that already have the most events a day can take.
+     *
+     * @return list<string>
+     */
+    public static function fullDays(Carbon $from, Carbon $to): array
+    {
+        return array_keys(array_filter(self::eventsPerDay($from, $to), fn (int $count) => $count >= self::perDay()));
     }
 
     private function today(): Carbon

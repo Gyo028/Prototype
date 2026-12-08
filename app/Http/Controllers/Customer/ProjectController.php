@@ -65,7 +65,7 @@ class ProjectController extends Controller
         $customer = Customer::query()->where('user_id', $request->user()->id)->first();
 
         // The table (code, title, date, status) comes with the page. What each request
-        // needs next feeds only the "Action needed" filter and reads every project's
+        // needs next feeds only the "Needs action" filter and reads every project's
         // steps, so it is deferred: the browser fetches it right after the page appears.
         $loadingDeferred = $request->header(Header::PARTIAL_COMPONENT) === 'customer/projects';
 
@@ -89,7 +89,7 @@ class ProjectController extends Controller
         return Inertia::render('customer/projects', [
             'profileMissing' => $customer === null,
             'items' => fn () => $this->listItems($requests),
-            // { requestId: nextAction } for the "Action needed" filter.
+            // { requestId: nextAction } for the "Needs action" filter.
             'nextActions' => Inertia::defer(function () use ($requests) {
                 $this->progress->preload(new EloquentCollection($requests->pluck('project')->filter()->values()->all()));
 
@@ -690,13 +690,13 @@ class ProjectController extends Controller
         abort_unless($ownerUserId !== null && (int) $ownerUserId === (int) $request->user()->id, 404);
     }
 
-    /** e.g. "REQ-26-0001" (see HasYearlyCode). */
+    /** e.g. "REQ-S-26-0001" (see HasYearlyCode). */
     public static function requestCode(ServiceRequest $r): string
     {
         return (string) $r->request_code;
     }
 
-    /** e.g. "PRJ-26-0001" (see HasYearlyCode). */
+    /** e.g. "PRJ-S-26-0001" (see HasYearlyCode). */
     public static function projectCode(Project $p): string
     {
         return (string) $p->project_code;

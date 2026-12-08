@@ -13,7 +13,7 @@ use Inertia\Response;
  * Customer > Dashboard: the next event, what needs the customer, what's coming
  * up and what happened lately, across all of their projects (CustomerDashboard).
  *
- * The welcome line comes with the page. The countdown, Action needed and Upcoming
+ * The welcome line comes with the page. The countdown, Needs action and Upcoming
  * read every project's steps, so they are deferred: the browser fetches them in a
  * second request right after the page appears, with skeletons until then.
  */

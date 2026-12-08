@@ -5,6 +5,8 @@ namespace App\Http\Requests\Customer;
 use App\Models\LayoutAsset;
 use App\Models\Service;
 use App\Models\ServiceRequest;
+use App\Services\RequestDates;
+use App\Support\EventTimes;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Carbon;
@@ -36,11 +38,11 @@ class ServiceRequestRequest extends FormRequest
     /** "Other" items a customer can add to the layout. */
     public const MAX_CUSTOM_ITEMS = 20;
 
-    /** A standard event date must be at least this many months from today. */
-    public const MIN_LEAD_MONTHS = 1;
+    /** A standard event date must be at least this many days (2 weeks) from today. */
+    public const MIN_LEAD_DAYS = 14;
 
     /** A custom project must start at least this many months from today. */
-    public const MIN_CUSTOM_LEAD_MONTHS = 2;
+    public const MIN_CUSTOM_LEAD_MONTHS = 1;
 
     /** A standard event must run at least this long (end time minus start time). */
     public const MIN_EVENT_HOURS = 6;
@@ -80,6 +82,10 @@ class ServiceRequestRequest extends FormRequest
         $common = [
             'requestType' => ['required', Rule::in([ServiceRequest::TYPE_STANDARD, ServiceRequest::TYPE_CUSTOM])],
             'venue' => ['required', 'string', 'max:255'],
+            // Set when the venue was picked from the suggestions; a typed venue has none.
+            'venuePlaceId' => ['nullable', 'string', 'max:255'],
+            'venueLatitude' => ['nullable', 'required_with:venueLongitude', 'numeric', 'between:-90,90'],
+            'venueLongitude' => ['nullable', 'required_with:venueLatitude', 'numeric', 'between:-180,180'],
             // A range, or "exact" with the amount in budgetExact.
             'budget' => ['required', Rule::in([...ServiceRequest::budgetChoices($type), ServiceRequest::BUDGET_EXACT])],
             'budgetExact' => [
@@ -97,27 +103,16 @@ class ServiceRequestRequest extends FormRequest
     /** @return array<string, mixed> */
     private function standardRules(): array
     {
-        $earliest = Carbon::today()->addMonthsNoOverflow(self::MIN_LEAD_MONTHS)->toDateString();
+        $earliest = RequestDates::earliest(ServiceRequest::TYPE_STANDARD)->toDateString();
+        $latest = RequestDates::latest()->toDateString();
 
         return [
             'eventTypeId' => ['required', 'integer', Rule::exists('event_types', 'event_type_id')->where('status', 'active')],
-            'eventDate' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$earliest],
+            // Not a regular holiday, and not a fully booked day (RequestDates).
+            'eventDate' => ['bail', 'required', 'date_format:Y-m-d', 'after_or_equal:'.$earliest, 'before_or_equal:'.$latest, self::openDay()],
             'eventStartTime' => ['required', 'date_format:H:i'],
-            'eventEndTime' => [
-                'bail', 'required', 'date_format:H:i',
-                function (string $attribute, mixed $value, Closure $fail) {
-                    $start = $this->input('eventStartTime');
-
-                    // A missing or badly formatted start time is reported on its own field.
-                    if (! is_string($start) || ! preg_match('/^\d{2}:\d{2}$/', $start)) {
-                        return;
-                    }
-
-                    if ($this->toMinutes($value) - $this->toMinutes($start) < self::MIN_EVENT_HOURS * 60) {
-                        $fail('The event must run at least '.self::MIN_EVENT_HOURS.' hours.');
-                    }
-                },
-            ],
+            // May end past midnight, by 2:00 AM (EventTimes).
+            'eventEndTime' => ['bail', 'required', 'date_format:H:i', EventTimes::rule(fn () => $this->input('eventStartTime'))],
             'guests' => ['required', 'integer', 'min:1', 'max:100000'],
             'serviceIds' => ['nullable', 'array'],
             'serviceIds.*' => [
@@ -148,11 +143,13 @@ class ServiceRequestRequest extends FormRequest
     /** @return array<string, mixed> */
     private function customRules(): array
     {
-        $earliest = Carbon::today()->addMonthsNoOverflow(self::MIN_CUSTOM_LEAD_MONTHS)->toDateString();
+        $earliest = RequestDates::earliest(ServiceRequest::TYPE_CUSTOM)->toDateString();
+        $latest = RequestDates::latest()->toDateString();
 
         return [
             'projectTitle' => ['required', 'string', 'max:150'],
-            'startDate' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$earliest],
+            // The first day is not a regular holiday or a fully booked day; the run may go through a holiday.
+            'startDate' => ['bail', 'required', 'date_format:Y-m-d', 'after_or_equal:'.$earliest, 'before_or_equal:'.$latest, self::openDay()],
             'endDate' => [
                 'required',
                 'date_format:Y-m-d',
@@ -171,17 +168,27 @@ class ServiceRequestRequest extends FormRequest
 
                     if ($days > self::MAX_PROJECT_DAYS) {
                         $fail('A custom project can run up to '.self::MAX_PROJECT_DAYS.' days.');
+
+                        return;
+                    }
+
+                    // Every day of the run needs room.
+                    if ($start < $value && ($full = RequestDates::fullDayIn($start, $value))) {
+                        $fail($full);
                     }
                 },
             ],
         ];
     }
 
-    private function toMinutes(string $time): int
+    /** The day is not a regular holiday and not fully booked. */
+    private static function openDay(): Closure
     {
-        [$hours, $minutes] = array_map('intval', explode(':', $time));
-
-        return $hours * 60 + $minutes;
+        return function (string $attribute, mixed $value, Closure $fail) {
+            if (is_string($value) && ($problem = RequestDates::dayProblem($value))) {
+                $fail($problem);
+            }
+        };
     }
 
     /** @return array<string, string> */
@@ -210,7 +217,8 @@ class ServiceRequestRequest extends FormRequest
             'eventTypeId.exists' => 'Choose one of the listed event types.',
             'eventDate.required' => 'Choose the event date.',
             'eventDate.date_format' => 'Choose a valid event date.',
-            'eventDate.after_or_equal' => 'The event date must be at least '.self::MIN_LEAD_MONTHS.' month from today.',
+            'eventDate.after_or_equal' => 'The event date must be at least 2 weeks from today.',
+            'eventDate.before_or_equal' => 'The event date can be up to 1 year from today.',
             'eventStartTime.required' => 'Choose the start time.',
             'eventStartTime.date_format' => 'Choose a valid start time.',
             'eventEndTime.required' => 'Choose the end time.',
@@ -236,7 +244,8 @@ class ServiceRequestRequest extends FormRequest
             'projectTitle.required' => 'Enter a project title.',
             'startDate.required' => 'Choose the start date.',
             'startDate.date_format' => 'Choose a valid start date.',
-            'startDate.after_or_equal' => 'The start date must be at least '.self::MIN_CUSTOM_LEAD_MONTHS.' months from today.',
+            'startDate.after_or_equal' => 'The start date must be at least 1 month from today.',
+            'startDate.before_or_equal' => 'The start date can be up to 1 year from today.',
             'endDate.required' => 'Choose the end date.',
             'endDate.date_format' => 'Choose a valid end date.',
             'endDate.after_or_equal' => 'The end date cannot be before the start date.',

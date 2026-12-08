@@ -1,6 +1,6 @@
 import { FolderOpen, Info } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { ListCard, ListEmpty, ListPager, ListTable, ListToolbar, pageSlice } from '@/components/customer/list-parts';
+import { CodeLine, ListCard, ListEmpty, ListPager, ListTable, ListToolbar, QuickChips, pageSlice } from '@/components/customer/list-parts';
 import { PageHeader, Panel, Pill, cx } from '@/components/dashboard/ui';
 import type { PillTone } from '@/components/dashboard/ui';
 
@@ -12,8 +12,9 @@ import type { PillTone } from '@/components/dashboard/ui';
  * (the design deadline; "Not set" until the Project Manager sets it) · Design status
  * (and when it was assigned, or approved).
  *
- * A gold "!" by the code and the gold line under the title mean it's the Design
+ * A gold "!" before the code and the gold line under the title mean it's the Design
  * Specialist's turn: a newly assigned project, or a proposal returned for revision.
+ * The "Needs action" chip lists only those.
  * Pills are grey while waiting on a reviewer, yellow for a revision, green when
  * approved, red when the project ended. Approved projects stay listed under "Closed".
  */
@@ -42,9 +43,9 @@ export type AssignedProject = {
 
 type Filter = 'all' | DesignGroup;
 
+/** The Filter menu. "Needs action" is the quick chip only. */
 const FILTERS: { value: Filter; label: string }[] = [
     { value: 'all', label: 'All' },
-    { value: 'need', label: 'Needs you' },
     { value: 'review', label: 'In review' },
     { value: 'closed', label: 'Closed' },
 ];
@@ -127,29 +128,13 @@ export default function AssignedProjects({ items, employeeMissing }: Props) {
     const needCount = count('need');
     const { current, visible } = pageSlice(shown, page, PAGE_SIZE);
 
-    const chip = (active: boolean) =>
-        cx(
-            'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-bold whitespace-nowrap transition',
-            active ? 'border-ink bg-ink text-white' : 'border-black/15 bg-white text-ink hover:border-gold',
-        );
-
     const chips = (
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Quick filters">
-            <button type="button" className={chip(filter === 'all')} aria-pressed={filter === 'all'} onClick={() => changeFilter('all')}>
-                All <span className={filter === 'all' ? 'text-white/70' : 'text-ink-soft'}>· {items.length}</span>
-            </button>
-            <button type="button" className={chip(filter === 'need')} aria-pressed={filter === 'need'} onClick={() => changeFilter('need')}>
-                Needs you
-                <span
-                    className={cx(
-                        'min-w-5 rounded-full px-1.5 text-center text-xs leading-5',
-                        needCount > 0 ? 'bg-gold text-white' : filter === 'need' ? 'bg-white/20 text-white' : 'bg-black/5 text-ink-soft',
-                    )}
-                >
-                    {needCount}
-                </span>
-            </button>
-        </div>
+        <QuickChips
+            total={items.length}
+            attention={needCount}
+            value={filter === 'need' ? 'attention' : filter === 'all' ? 'all' : null}
+            onChange={(f: 'all' | 'attention') => changeFilter(f === 'attention' ? 'need' : 'all')}
+        />
     );
 
     return (
@@ -169,7 +154,7 @@ export default function AssignedProjects({ items, employeeMissing }: Props) {
             <Panel className="overflow-hidden p-0!">
                 <ListToolbar
                     filters={FILTERS}
-                    value={filter}
+                    value={filter === 'need' ? 'all' : filter}
                     onChange={changeFilter}
                     count={count}
                     label="Filter projects"
@@ -193,8 +178,9 @@ export default function AssignedProjects({ items, employeeMissing }: Props) {
                         rows={visible}
                         rowKey={(i) => i.projectId}
                         href={hrefOf}
+                        marked={(i) => i.design.needsAction}
                         columns={[
-                            { header: 'Code', cell: (i) => <Code item={i} />, className: 'whitespace-nowrap font-semibold text-ink-soft' },
+                            { header: 'Code', cell: (i) => i.projectCode, className: 'whitespace-nowrap font-semibold text-ink-soft' },
                             {
                                 header: 'Project',
                                 cell: (i) => (
@@ -220,7 +206,7 @@ export default function AssignedProjects({ items, employeeMissing }: Props) {
                         ]}
                         card={(i) => (
                             <ListCard
-                                top={<Code item={i} small />}
+                                top={<CodeLine code={i.projectCode} attention={i.design.needsAction} />}
                                 tag={
                                     <Pill tone={designTone(i.design)} className="whitespace-nowrap">
                                         {i.design.label}
@@ -243,28 +229,6 @@ export default function AssignedProjects({ items, employeeMissing }: Props) {
                 <ListPager page={current} pageSize={PAGE_SIZE} total={shown.length} onPage={setPage} />
             </Panel>
         </div>
-    );
-}
-
-/** The code, with a gold "!" when the project needs the Design Specialist (a blank of the same width otherwise, so codes line up). */
-function Code({ item, small = false }: { item: AssignedProject; small?: boolean }) {
-    const need = item.design.needsAction;
-
-    return (
-        <span className="inline-flex items-center gap-2">
-            <span
-                aria-hidden={!need}
-                title={need ? 'Needs you' : undefined}
-                className={cx(
-                    'inline-flex shrink-0 items-center justify-center rounded-full font-bold',
-                    small ? 'size-4 text-[10px]' : 'size-5 text-xs',
-                    need ? 'bg-gold text-white' : 'invisible',
-                )}
-            >
-                !<span className="sr-only">Needs you:</span>
-            </span>
-            {item.projectCode}
-        </span>
     );
 }
 

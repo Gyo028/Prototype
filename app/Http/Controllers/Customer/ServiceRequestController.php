@@ -11,6 +11,8 @@ use App\Models\LayoutAsset;
 use App\Models\Service;
 use App\Models\ServiceRequest;
 use App\Services\PreliminaryLayouts;
+use App\Services\RequestDates;
+use App\Services\VenuePlaces;
 use App\Services\StaffNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,7 +25,7 @@ use Inertia\Response;
 use Throwable;
 
 /**
- * Customer > Request New Project.
+ * Customer > Request New Service.
  *
  * Both need a complete profile (a contact number on My Profile); without one
  * the customer is sent there first.
@@ -116,7 +118,7 @@ class ServiceRequestController extends Controller
             ],
 
             'limits' => [
-                'minLeadMonths' => ServiceRequestRequest::MIN_LEAD_MONTHS,
+                'minLeadDays' => ServiceRequestRequest::MIN_LEAD_DAYS,
                 'customLeadMonths' => ServiceRequestRequest::MIN_CUSTOM_LEAD_MONTHS,
                 'minEventHours' => ServiceRequestRequest::MIN_EVENT_HOURS,
                 'minExactBudget' => ServiceRequest::MIN_EXACT_BUDGET,
@@ -124,6 +126,13 @@ class ServiceRequestController extends Controller
                 'maxFiles' => ServiceRequestRequest::MAX_FILES,
                 'maxFileMb' => ServiceRequestRequest::MAX_FILE_MB,
             ],
+
+            // The days the calendars can pick (Manila time): earliest and latest per type,
+            // regular holidays and fully booked days (RequestDates).
+            'dates' => RequestDates::calendar(),
+
+            // True when a Google key is set: the venue field suggests places as the customer types.
+            'venueSearch' => VenuePlaces::enabled(),
 
             // Right after sending: { id, code } of the new request, for the "Request submitted"
             // pop-up, whose OK opens the request's details page. Null otherwise.
@@ -163,6 +172,9 @@ class ServiceRequestController extends Controller
                     'event_start_time' => $custom ? null : $data['eventStartTime'],
                     'event_end_time' => $custom ? null : $data['eventEndTime'],
                     'venue' => $data['venue'],
+                    'venue_place_id' => $data['venuePlaceId'] ?? null,
+                    'venue_latitude' => $data['venueLatitude'] ?? null,
+                    'venue_longitude' => $data['venueLongitude'] ?? null,
                     'guest_count' => $custom ? null : $data['guests'],
                     'budget_min' => $budgetMin,
                     'budget_max' => $budgetMax,

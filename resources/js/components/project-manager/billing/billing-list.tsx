@@ -1,25 +1,26 @@
 import { ReceiptText } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { ListCard, ListEmpty, ListPager, ListTable, ListToolbar, pageSlice } from '@/components/customer/list-parts';
-import { formatDate } from '@/components/customer/project-types';
-import { PageHeader, Panel, Pill, cx } from '@/components/dashboard/ui';
-import type { PillTone } from '@/components/dashboard/ui';
+import { BalanceCell, BILLING_STATUS_FILTERS, BillingStatusPill, DueDateCell } from '@/components/customer/billing-status';
+import type { BillingStatus } from '@/components/customer/billing-status';
+import { CodeLine, ListCard, ListEmpty, ListPager, ListTable, ListToolbar, QuickChips, pageSlice } from '@/components/customer/list-parts';
+import { PageHeader, Panel, cx } from '@/components/dashboard/ui';
 import { BILLING_URL, peso } from '@/components/project-manager/billing/billing-parts';
-import { Code, QuickChips } from '@/components/project-manager/project-list';
 
 /*
  * Project Manager > Billing & Payments: every project with bills, newest first, built like
- * the customer's Billing & Payments and the Projects table (quick chips, search with the
- * Filter button, 10 rows per page, cards on phones).
+ * the customer's Billing & Payments (they share the billing status, Balance and Due date
+ * cells) and the Projects table (quick chips, search with the Filter button, 10 rows per
+ * page, cards on phones).
  *
- * Columns: Code · Project (title and customer) · Next (what needs doing, on which bill) ·
- * Due · Status. "Need attention" lists the projects with a payment to verify or a dispute
- * to handle. Open a row for the project's bills.
+ * Columns: Code · Project (title, and the next step on which bill) · Customer · Balance
+ * (left to pay, and what is paid so far) · Due date (of that bill) · Status.
+ *
+ * A gold "!" before the code and the gold line under the title mean a payment to verify
+ * or a dispute to handle; the "Needs action" chip lists only those. Unpaid bills wait on
+ * the customer, so they stay grey. Open a row for the project's bills.
  */
 
 const PAGE_SIZE = 10;
-
-type RowStatus = 'to_verify' | 'disputed' | 'overdue' | 'unpaid' | 'paid';
 
 export type BillingRow = {
     id: number;
@@ -27,55 +28,33 @@ export type BillingRow = {
     title: string;
     customer: string;
     projectStatus: string;
-    status: RowStatus;
+    status: BillingStatus;
     attention: boolean;
-    next: { label: string; bill: { id: number; title: string; amount: number; dueDate: string | null } | null };
+    /** The contract price plus additional charges, once the contract is verified. */
+    total: number | null;
+    paid: number;
+    remaining: number;
+    next: { label: string; bill: { id: number; title: string; amount: number; dueDate: string | null; pastDue: boolean } | null };
     paymentCodes: string[];
 };
 
-const STATUS: Record<RowStatus, { label: string; tone: PillTone }> = {
-    to_verify: { label: 'To verify', tone: 'yellow' },
-    disputed: { label: 'Disputed', tone: 'red' },
-    overdue: { label: 'Overdue', tone: 'red' },
-    unpaid: { label: 'Unpaid', tone: 'gray' },
-    paid: { label: 'Paid', tone: 'green' },
-};
+type Filter = 'attention' | (typeof BILLING_STATUS_FILTERS)[number]['value'];
 
-type Filter = 'all' | 'attention' | 'unpaid' | 'paid';
+const inFilter = (r: BillingRow, f: Filter) => f === 'all' || (f === 'attention' ? r.attention : r.status === f);
 
-const FILTERS: { value: Filter; label: string }[] = [
-    { value: 'all', label: 'All' },
-    { value: 'unpaid', label: 'Unpaid' },
-    { value: 'paid', label: 'Paid' },
-];
+/** Under the title: the next step and its bill, in gold when it's the Project Manager's turn, otherwise in grey. */
+function NextLine({ row }: { row: BillingRow }) {
+    // Nothing due and fully paid already show in the status pill.
+    const settled = row.status === 'nothing_due' || row.status === 'fully_paid';
+    const text = row.next.bill ? `${row.next.label} · ${row.next.bill.title} ${peso(row.next.bill.amount)}` : settled ? null : row.next.label;
+    if (!text) return null;
 
-const inFilter = (r: BillingRow, f: Filter) =>
-    f === 'all' || (f === 'attention' ? r.attention : f === 'unpaid' ? r.status === 'unpaid' || r.status === 'overdue' : r.status === f);
-
-function StatusPill({ status }: { status: RowStatus }) {
     return (
-        <Pill tone={STATUS[status].tone} className="whitespace-nowrap">
-            {STATUS[status].label}
-        </Pill>
+        <span className={cx('mt-0.5 line-clamp-1 block text-xs', row.attention ? 'font-bold text-gold-dark' : 'text-ink-soft')} title={text}>
+            {text}
+        </span>
     );
 }
-
-function NextCell({ row }: { row: BillingRow }) {
-    return (
-        <>
-            <span className={cx('block font-semibold', row.attention ? 'text-gold-dark' : row.status === 'paid' ? 'text-ink-soft' : 'text-ink')}>
-                {row.next.label}
-            </span>
-            {row.next.bill && (
-                <span className="block text-xs text-ink-soft">
-                    {row.next.bill.title} · {peso(row.next.bill.amount)}
-                </span>
-            )}
-        </>
-    );
-}
-
-const due = (r: BillingRow) => (r.status === 'paid' ? '—' : r.next.bill?.dueDate ? formatDate(r.next.bill.dueDate) : 'On hold');
 
 export default function BillingList({ projects }: { projects: BillingRow[] }) {
     const [filter, setFilter] = useState<Filter>('all');
@@ -107,11 +86,11 @@ export default function BillingList({ projects }: { projects: BillingRow[] }) {
 
             <Panel className="overflow-hidden p-0!">
                 <ListToolbar
-                    filters={FILTERS}
+                    filters={BILLING_STATUS_FILTERS}
                     value={filter === 'attention' ? 'all' : filter}
                     onChange={changeFilter}
                     count={count}
-                    label="Filter by payment status"
+                    label="Filter by billing status"
                     query={query}
                     onQuery={(v) => {
                         setQuery(v);
@@ -142,32 +121,39 @@ export default function BillingList({ projects }: { projects: BillingRow[] }) {
                         rows={visible}
                         rowKey={(r) => r.id}
                         href={(r) => `${BILLING_URL}/projects/${r.id}`}
+                        marked={(r) => r.attention}
                         columns={[
-                            { header: 'Code', cell: (r) => <Code code={r.code} attention={r.attention} />, className: 'whitespace-nowrap font-semibold text-ink-soft' },
+                            { header: 'Code', cell: (r) => r.code, className: 'whitespace-nowrap font-semibold text-ink-soft' },
                             {
                                 header: 'Project',
                                 cell: (r) => (
                                     <>
                                         <span className="block font-bold text-ink">{r.title}</span>
-                                        <span className="block text-xs text-ink-soft">{r.customer}</span>
+                                        <NextLine row={r} />
                                     </>
                                 ),
                             },
-                            { header: 'Next', cell: (r) => <NextCell row={r} /> },
-                            { header: 'Due', cell: (r) => due(r), className: 'whitespace-nowrap text-ink' },
-                            { header: 'Status', cell: (r) => <StatusPill status={r.status} /> },
+                            { header: 'Customer', cell: (r) => r.customer, className: 'text-ink' },
+                            { header: 'Balance', cell: (r) => <BalanceCell total={r.total} paid={r.paid} remaining={r.remaining} /> },
+                            { header: 'Due date', cell: (r) => <DueDateCell dueDate={r.next.bill?.dueDate} late={!!r.next.bill?.pastDue} /> },
+                            { header: 'Status', cell: (r) => <BillingStatusPill status={r.status} attention={r.attention} /> },
                         ]}
                         card={(r) => (
                             <ListCard
-                                top={<Code code={r.code} attention={r.attention} small />}
-                                tag={<StatusPill status={r.status} />}
+                                top={<CodeLine code={r.code} attention={r.attention} />}
+                                tag={<BillingStatusPill status={r.status} attention={r.attention} />}
                                 title={r.title}
                                 bottom={
                                     <>
-                                        <NextCell row={r} />
+                                        <NextLine row={r} />
                                         <span className="mt-0.5 block text-xs">
-                                            {r.customer}
-                                            {r.status !== 'paid' && ` · Due ${due(r)}`}
+                                            {r.customer} · {peso(r.remaining)} left
+                                            {r.next.bill?.dueDate && (
+                                                <>
+                                                    {' · due '}
+                                                    <DueDateCell dueDate={r.next.bill.dueDate} late={r.next.bill.pastDue} />
+                                                </>
+                                            )}
                                         </span>
                                     </>
                                 }

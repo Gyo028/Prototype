@@ -45,7 +45,7 @@ class WorkOrders
         ProjectSchedule::TYPE_INSTALLATION => ['title' => 'Installation', 'head' => 'Installation Head', 'letter' => 'I'],
     ];
 
-    /** "WO-26-0007-F": the project number with F (fabrication) or I (installation). */
+    /** "WO-S-26-0007-F": the project number with F (fabrication) or I (installation). */
     public static function code(Project $project, string $type): string
     {
         return 'WO-'.preg_replace('/^PRJ-/', '', (string) $project->project_code).'-'.self::PHASES[$type]['letter'];

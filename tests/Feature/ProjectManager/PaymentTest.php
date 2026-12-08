@@ -297,11 +297,11 @@ test('the list shows what needs the project manager, and its queries do not grow
     [$rows, $few] = $count();
 
     expect($rows)->toHaveCount(1)
-        ->and($rows[0]['status'])->toBe('to_verify')
+        ->and($rows[0]['status'])->toBe('under_review')
         ->and($rows[0]['attention'])->toBeTrue()
         ->and($rows[0]['next']['label'])->toBe('Verify payment')
         ->and($rows[0]['next']['bill']['title'])->toBe('Reservation fee')
-        ->and($rows[0]['paymentCodes'])->toBe([sprintf('PAY-%04d', $this->payment->payment_id)]);
+        ->and($rows[0]['paymentCodes'])->toBe([$this->payment->fresh()->payment_code]);
 
     foreach (range(1, 4) as $i) {
         $other = pvProject($this->customer, $this->manager);

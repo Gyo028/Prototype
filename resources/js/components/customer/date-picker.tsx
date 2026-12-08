@@ -20,9 +20,11 @@ const startOfDay = (d: Date) => {
     c.setHours(0, 0, 0, 0);
     return c;
 };
+/** The same day n months later, or that month's last day when it is shorter (Jan 31 + 1 month = Feb 28), like the server. */
 const addMonths = (d: Date, n: number) => {
-    const c = new Date(d);
-    c.setMonth(c.getMonth() + n);
+    const c = new Date(d.getFullYear(), d.getMonth() + n, 1, d.getHours(), d.getMinutes());
+    const last = new Date(c.getFullYear(), c.getMonth() + 1, 0).getDate();
+    c.setDate(Math.min(d.getDate(), last));
     return c;
 };
 const sameMonth = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth();
@@ -41,13 +43,8 @@ export const formatRange = (start: string, end: string) => {
     return `${formatShort(start)} – ${formatShort(end)}, ${fromISO(end).getFullYear()} (${days} days)`;
 };
 
-//sample dates
-const today0 = startOfDay(new Date());
-export const sampleBookedDates: string[] = [35, 42, 47, 55, 63, 80].map((offset) => {
-    const d = new Date(today0);
-    d.setDate(d.getDate() + offset);
-    return toISO(d);
-});
+/** Today in the Philippines, whatever the device's time zone. */
+const manilaToday = () => fromISO(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }));
 
 type Props = {
     id?: string;
@@ -147,7 +144,7 @@ export default function DatePicker({
     maxDate,
     afterMaxText,
     leadMonths = 1,
-    disabledDates = sampleBookedDates,
+    disabledDates = [],
     unavailableDates,
     bookedText,
     tooSoonText,
@@ -158,6 +155,8 @@ export default function DatePicker({
     eventDate,
 }: Props) {
     const isRange = mode === 'range';
+    // Worked out on every render, so a page left open past midnight moves on to the new day.
+    const today0 = manilaToday();
     const [hover, setHover] = useState('');
     // Styled tooltip for days that can't be picked: the reason and the cell it points at.
     const [tip, setTip] = useState<{ text: string; col: number; row: number } | null>(null);
@@ -232,7 +231,7 @@ export default function DatePicker({
                               ? `${formatShort(value)} – pick the last day`
                               : 'Pick the first day'
                         : value
-                          ? formatDisplay(value)
+                          ? fromISO(value).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
                           : 'No date selected yet'}
                 </span>
             </div>
@@ -268,7 +267,8 @@ export default function DatePicker({
                         <div
                             key={label}
                             className={cx(
-                                'flex aspect-square items-center justify-center bg-neutral-100 text-[11px] font-bold text-ink-soft',
+                                // The weekday row in the brand gold, so it reads as a header and not as closed days.
+                                'flex aspect-square items-center justify-center bg-gold/15 text-[11px] font-bold tracking-wide text-gold-dark uppercase',
                                 col < COLS - 1 && 'border-r border-black/15',
                                 'border-b border-black/15',
                             )}

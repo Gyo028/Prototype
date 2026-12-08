@@ -655,7 +655,7 @@ class ProjectController extends Controller
 
         return [
             'id' => $pay->payment_id,
-            'code' => 'PAY-'.str_pad((string) $pay->payment_id, 4, '0', STR_PAD_LEFT),
+            'code' => (string) $pay->payment_code,
             'billingId' => $type === 'Reservation Fee' ? null : $pay->billing_id,
             'type' => $type,
             'amount' => (float) $pay->amount_paid,

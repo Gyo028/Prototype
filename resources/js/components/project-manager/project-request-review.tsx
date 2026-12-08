@@ -1,9 +1,9 @@
 import { Inbox } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { ListCard, ListEmpty, ListPager, ListTable, ListToolbar, pageSlice } from '@/components/customer/list-parts';
+import { CodeLine, ListCard, ListEmpty, ListPager, ListTable, ListToolbar, QuickChips, pageSlice } from '@/components/customer/list-parts';
 import { formatDay } from '@/components/customer/project-types';
 import { PageHeader, Panel, Pill } from '@/components/dashboard/ui';
-import { Code, NextLine, QuickChips, Title } from '@/components/project-manager/project-list';
+import { NextLine, Title } from '@/components/project-manager/project-list';
 import { statusTone } from '@/components/project-manager/request-details';
 import type { RequestStatus } from '@/data/project-manager/project-requests';
 
@@ -14,7 +14,7 @@ import type { RequestStatus } from '@/data/project-manager/project-requests';
  *
  * Columns: Code · Request (title, and what happened or what to do) · Customer ·
  * Schedule · Status. A pending request needs the Project Manager's review, so it gets
- * the gold "!" and shows how long it has waited; "Need attention" lists only those.
+ * the gold "!" and shows how long it has waited; "Needs action" lists only those.
  * Opening a request leads to its own page, where it is approved or rejected.
  */
 
@@ -128,8 +128,9 @@ export default function ProjectRequestReview({ requests }: { requests: RequestRo
                         rows={visible}
                         rowKey={(r) => r.id}
                         href={(r) => `${REQUESTS_URL}/${r.id}`}
+                        marked={(r) => r.status === 'Pending'}
                         columns={[
-                            { header: 'Code', cell: (r) => <Code code={r.code} attention={r.status === 'Pending'} />, className: 'whitespace-nowrap font-semibold text-ink-soft' },
+                            { header: 'Code', cell: (r) => r.code, className: 'whitespace-nowrap font-semibold text-ink-soft' },
                             {
                                 header: 'Request',
                                 cell: (r) => (
@@ -140,7 +141,7 @@ export default function ProjectRequestReview({ requests }: { requests: RequestRo
                                 ),
                             },
                             { header: 'Customer', cell: (r) => r.customer, className: 'text-ink' },
-                            { header: 'Schedule', cell: (r) => formatDay(r), className: 'whitespace-nowrap text-ink' },
+                            { header: 'Scheduled Date', cell: (r) => formatDay(r), className: 'whitespace-nowrap text-ink' },
                             {
                                 header: 'Status',
                                 cell: (r) => (
@@ -152,7 +153,7 @@ export default function ProjectRequestReview({ requests }: { requests: RequestRo
                         ]}
                         card={(r) => (
                             <ListCard
-                                top={<Code code={r.code} attention={r.status === 'Pending'} small />}
+                                top={<CodeLine code={r.code} attention={r.status === 'Pending'} />}
                                 tag={
                                     <Pill tone={statusTone[r.status]} className="whitespace-nowrap">
                                         {r.status}

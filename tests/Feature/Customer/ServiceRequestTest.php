@@ -9,8 +9,11 @@ use App\Models\PreliminaryLayoutItem;
 use App\Models\Service;
 use App\Models\ServiceRequest;
 use App\Models\User;
+use App\Services\Holidays;
+use App\Services\RequestDates;
 use Database\Seeders\ServiceAssetSeeder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -27,6 +30,17 @@ beforeEach(function () {
     ]);
 });
 
+/** The first day that is not a regular holiday, the given months from today (requests can't be made for holidays). */
+function srDay(int $months): Carbon
+{
+    $day = RequestDates::today()->addMonthsNoOverflow($months);
+    while (Holidays::isHoliday($day)) {
+        $day->addDay();
+    }
+
+    return $day;
+}
+
 function srServiceId(string $name): int
 {
     return Service::where('service_name', $name)->value('service_id');
@@ -37,7 +51,7 @@ function srStandard(array $overrides = []): array
     return array_merge([
         'requestType' => 'standard',
         'eventTypeId' => EventType::where('event_type_name', 'Wedding')->value('event_type_id'),
-        'eventDate' => now()->addMonths(2)->toDateString(),
+        'eventDate' => srDay(2)->toDateString(),
         'eventStartTime' => '14:00',
         'eventEndTime' => '22:00',
         'venue' => 'Grand Palace Events Hall, Quezon City',
@@ -72,8 +86,8 @@ function srCustom(array $overrides = []): array
     return array_merge([
         'requestType' => 'custom',
         'projectTitle' => 'Christmas mall center display',
-        'startDate' => now()->addMonths(3)->toDateString(),
-        'endDate' => now()->addMonths(3)->addDays(20)->toDateString(),
+        'startDate' => srDay(3)->toDateString(),
+        'endDate' => srDay(3)->addDays(20)->toDateString(),
         'venue' => 'SM Mall, Main Atrium',
         'budget' => 'Above ₱500,000',
         'description' => 'A walk-through winter scene for the main atrium.',
@@ -144,7 +158,7 @@ test('a customer without a contact number is sent to My Profile and cannot submi
 
 test('after sending, the form gets the new request for the "Request submitted" pop-up, once', function () {
     $this->actingAs($this->user)
-        ->post(route('customer.new-request.store'), srStandard(['eventDate' => now()->addMonths(2)->toDateString()]))
+        ->post(route('customer.new-request.store'), srStandard(['eventDate' => srDay(2)->toDateString()]))
         ->assertRedirect(route('customer.new-request'))
         ->assertSessionHas('submittedRequest');
 
@@ -163,7 +177,7 @@ test('after sending, the form gets the new request for the "Request submitted" p
 /* ---------------- Standard Event Styling ---------------- */
 
 test('a standard request is saved with the styling fee, the services and their prices', function () {
-    $date = now()->addMonths(2)->toDateString();
+    $date = srDay(2)->toDateString();
 
     $this->actingAs($this->user)
         ->post(route('customer.new-request.store'), srStandard(['eventDate' => $date]))
@@ -207,7 +221,8 @@ test('incomplete or invalid standard requests are not saved', function (array $o
     'unknown event type' => [['eventTypeId' => 9999], 'eventTypeId'],
     'missing date' => [['eventDate' => ''], 'eventDate'],
     'date in the wrong format' => [['eventDate' => '16/01/2027'], 'eventDate'],
-    'date less than 1 month away' => [['eventDate' => '2020-01-01'], 'eventDate'],
+    'date in the past' => [['eventDate' => '2020-01-01'], 'eventDate'],
+    'date less than 2 weeks away' => [['eventDate' => now()->addDays(13)->toDateString()], 'eventDate'],
     'missing start time' => [['eventStartTime' => ''], 'eventStartTime'],
     'missing end time' => [['eventEndTime' => ''], 'eventEndTime'],
     'ends before it starts' => [['eventStartTime' => '14:00', 'eventEndTime' => '12:00'], 'eventEndTime'],
@@ -421,8 +436,8 @@ test('without a theme, the layout has only the ticked assets', function () {
 /* ---------------- Custom Projects ---------------- */
 
 test('a custom project is saved with its title and dates, and no services, times or guests', function () {
-    $start = now()->addMonths(3)->toDateString();
-    $end = now()->addMonths(3)->addDays(20)->toDateString();
+    $start = srDay(3)->toDateString();
+    $end = srDay(3)->addDays(20)->toDateString();
 
     $this->actingAs($this->user)
         ->post(route('customer.new-request.store'), srCustom([
@@ -453,7 +468,7 @@ test('a custom project is saved with its title and dates, and no services, times
 });
 
 test('a custom project can start and end on the same day', function () {
-    $day = now()->addMonths(3)->toDateString();
+    $day = srDay(3)->toDateString();
 
     $this->actingAs($this->user)
         ->post(route('customer.new-request.store'), srCustom(['startDate' => $day, 'endDate' => $day]))
@@ -463,7 +478,7 @@ test('a custom project can start and end on the same day', function () {
 });
 
 test('a custom project can run up to 30 days, counting both ends', function () {
-    $start = now()->addMonths(3);
+    $start = srDay(3);
 
     $this->actingAs($this->user)
         ->post(route('customer.new-request.store'), srCustom([
@@ -476,7 +491,7 @@ test('a custom project can run up to 30 days, counting both ends', function () {
 });
 
 test('a custom project longer than 30 days is not saved', function () {
-    $start = now()->addMonths(3);
+    $start = srDay(3);
 
     $this->actingAs($this->user)
         ->post(route('customer.new-request.store'), srCustom([
@@ -499,7 +514,7 @@ test('incomplete or invalid custom projects are not saved', function (array $ove
     'title too long' => [['projectTitle' => str_repeat('a', 151)], 'projectTitle'],
     'missing start date' => [['startDate' => ''], 'startDate'],
     'start date in the past' => [['startDate' => '2020-01-01'], 'startDate'],
-    'start date less than 2 months away' => [['startDate' => now()->addMonth()->toDateString()], 'startDate'],
+    'start date less than 1 month away' => [['startDate' => now()->addDays(20)->toDateString()], 'startDate'],
     'missing end date' => [['endDate' => ''], 'endDate'],
     'ends before it starts' => [['startDate' => '2099-06-10', 'endDate' => '2099-06-01'], 'endDate'],
     'missing venue' => [['venue' => ''], 'venue'],

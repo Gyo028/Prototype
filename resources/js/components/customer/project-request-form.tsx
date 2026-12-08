@@ -2,19 +2,23 @@ import { router } from '@inertiajs/react';
 import { AlertTriangle, ArrowLeft, Building2, Check, FileText, ImageIcon, Plus, Sparkles, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { BookingGuide } from '@/components/customer/appointment-parts';
 import DatePicker, { formatRange } from '@/components/customer/date-picker';
 import type { RequestCatalog, RequestType } from '@/components/customer/request-catalog';
-import { defaultThemeFor, peso, themeFits, toISODate } from '@/components/customer/request-catalog';
+import { defaultThemeFor, peso, themeFits } from '@/components/customer/request-catalog';
 import type { LayoutChoice } from '@/components/customer/layout-selection';
 import { EMPTY_LAYOUT_CHOICE } from '@/components/customer/layout-selection';
 import ServicesAssetsSelector, { BudgetLine, budgetStatus, estimateQuotation } from '@/components/customer/services-assets-selector';
-import { StepHint } from '@/components/customer/step-hint';
+import { Hint } from '@/components/customer/step-hint';
+import VenueInput from '@/components/customer/venue-input';
+import type { VenueLocation } from '@/components/customer/venue-input';
 import { Field, GoldButton, OutlineButton, Panel, cx, inputClass, selectClass, textareaClass } from '@/components/dashboard/ui';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { LATEST_END, durationLabel, eventTimeProblem, toMinutes } from '@/lib/event-times';
 
 /*
- * Customer > Request New Project.
+ * Customer > Request New Service.
  *
  * First the customer picks the request type:
  *  - Standard Event Styling: Event details → Services and layout → Notes and submit
@@ -22,40 +26,39 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
  * Submit opens a "Confirm your request" pop-up; Confirm sends it, and the
  * "Request submitted" pop-up's OK opens the new request's details page.
  *
- * The step guide runs across the top (like the consultation and ocular visit
- * forms), and each action has its own numbered "how it works" line beside it
- * (StepHint), like the QR Ph payment steps.
+ * Once the type is picked, every step is one container like the booking pages
+ * (stepShell): the way back above it, the step guide across its top, the step itself
+ * with a short hint under each section's title, and a footer bar with a summary or the
+ * next instruction beside the step's button. Event details: the event (type, venue,
+ * guests, budget) on the left, the date and time on the right.
+ *
+ * Event dates: from 2 weeks (custom: 1 month) to 1 year ahead, not a regular holiday
+ * and not a fully booked day; the server sends these limits (RequestDates) so the
+ * calendar and the server agree. An event may run past midnight, ending by 2:00 AM.
  * The browser checks the same rules as the server (ServiceRequestRequest),
  * and the server's messages are shown on the matching fields if it disagrees.
  */
 
 const SUBMIT_URL = '/customer/new-request';
 
-// Time slots from 6:00 AM to 11:30 PM, every 30 minutes.
-const TIME_SLOTS = Array.from({ length: 36 }, (_, i) => {
-    const total = 6 * 60 + i * 30;
-    const h = Math.floor(total / 60);
+/** Event times start at 6:00 AM; an event may end past midnight, by 2:00 AM the next day (lib/event-times). */
+const FIRST_SLOT = 6 * 60;
+const LAST_SLOT = 24 * 60 + toMinutes(LATEST_END);
+
+// Every 30 minutes from 6:00 AM to 2:00 AM the next day. `minutes` counts on past midnight (1:00 AM = 25 * 60).
+const TIME_SLOTS = Array.from({ length: (LAST_SLOT - FIRST_SLOT) / 30 + 1 }, (_, i) => {
+    const total = FIRST_SLOT + i * 30;
+    const h = Math.floor(total / 60) % 24;
     const m = total % 60;
     return {
         value: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
-        label: `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`,
+        label: `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}${total >= 24 * 60 ? ' (next day)' : ''}`,
         minutes: total,
     };
 });
 
 const ALLOWED_FILE_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
 
-const toMinutes = (value: string) => {
-    const [h, m] = value.split(':').map(Number);
-    return h * 60 + m;
-};
-
-const monthsFromTodayISO = (months: number) => {
-    const d = new Date();
-    d.setHours(0, 0, 0, 0);
-    d.setMonth(d.getMonth() + months);
-    return toISODate(d);
-};
 
 /** Days from the first to the last day, counting both. */
 const spanDays = (start: string, end: string) => {
@@ -88,6 +91,8 @@ type Form = {
     endDate: string;
     // both
     venue: string;
+    /** The venue's map location, when picked from the suggestions (null when typed by hand). */
+    venueLocation: VenueLocation;
     /** A range label, or 'exact' with the amount in budgetExact. */
     budget: string;
     budgetExact: string;
@@ -105,6 +110,7 @@ const EMPTY_FORM: Form = {
     startDate: '',
     endDate: '',
     venue: '',
+    venueLocation: null,
     budget: '',
     budgetExact: '',
     description: '',
@@ -115,32 +121,35 @@ const EXACT = 'exact';
 
 type RefFile = { id: number; file: File; url?: string };
 
-/** The step guide across the top. Custom projects are sent from their one page, so "Submit" has no screen of its own. */
+/**
+ * The step guide across the top, once the request type is picked (the type has its own
+ * first screen). Custom projects are sent from their one page, so "Submit" has no screen of its own.
+ */
 const GUIDE: Record<RequestType, { step: Step | 'submit'; title: string; hint: string }[]> = {
     standard: [
-        { step: 'type', title: 'Request type', hint: 'Standard or custom' },
-        { step: 'details', title: 'Event details', hint: 'Date, venue and budget' },
+        { step: 'details', title: 'Event details', hint: 'Event, date and budget' },
         { step: 'selection', title: 'Services and layout', hint: 'Add-ons, theme and assets' },
         { step: 'extras', title: 'Notes and submit', hint: 'Description and files' },
     ],
     custom: [
-        { step: 'type', title: 'Request type', hint: 'Standard or custom' },
         { step: 'details', title: 'Project details and files', hint: 'Dates, venue, budget, references' },
         { step: 'submit', title: 'Submit', hint: 'Check and confirm' },
     ],
 };
 
-function RequestGuide({ type, current }: { type: RequestType; current: Step }) {
+/** The guide's steps, those before the current one done. */
+function guideSteps(type: RequestType, current: Step) {
     const steps = GUIDE[type];
     const currentIndex = steps.findIndex((s) => s.step === current);
+    return steps.map((s, i) => ({ title: s.title, hint: s.hint, done: i < currentIndex }));
+}
 
+/** A section's title and the one line under it that says what to do. */
+function SectionTitle({ title, text }: { title: string; text: string }) {
     return (
-        <div className="mt-4 overflow-hidden rounded-xl border border-black/10">
-            <BookingGuide
-                label="How to send a request"
-                className="border-b-0"
-                steps={steps.map((s, i) => ({ title: s.title, hint: s.hint, done: i < currentIndex }))}
-            />
+        <div>
+            <h2 className="text-lg font-bold text-ink">{title}</h2>
+            <Hint className="mt-1.5">{text}</Hint>
         </div>
     );
 }
@@ -180,7 +189,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
     const limits = {
         ...catalog.limits,
         maxProjectDays: catalog.limits.maxProjectDays ?? 30,
-        customLeadMonths: catalog.limits.customLeadMonths ?? 2,
+        customLeadMonths: catalog.limits.customLeadMonths ?? 1,
     };
 
     const [step, setStep] = useState<Step>('type');
@@ -218,8 +227,16 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
     const [sent, setSent] = useState<{ id: number; code: string } | null>(null);
 
     const isCustom = requestType === 'custom';
-    const minEventDate = monthsFromTodayISO(limits.minLeadMonths);
-    const minCustomDate = monthsFromTodayISO(limits.customLeadMonths);
+    // The calendars' limits come from the server (Manila time), so the browser and the server agree.
+    const { dates } = catalog;
+    const minEventDate = dates.standard.earliest;
+    const minCustomDate = dates.custom.earliest;
+    const fullDays = new Set(dates.fullDays);
+    /** Holidays as the calendar's tooltip: "Christmas Day (regular holiday)". */
+    const holidayTips = Object.fromEntries(Object.entries(dates.holidays).map(([day, name]) => [day, `${name} (regular holiday)`]));
+    /** Why a day can't be the event date (or a custom project's first day), or ''. */
+    const closedReason = (day: string) =>
+        dates.holidays[day] ? `${longDate(day)} is a holiday (${dates.holidays[day]}). Pick another date.` : fullDays.has(day) ? `${longDate(day)} is fully booked. Pick another date.` : '';
     const customLeadText = plural(limits.customLeadMonths, 'month');
     const budgets = requestType ? budgetRanges[requestType] : [];
     /** The budget as the customer chose it: a range label, or the exact amount ("₱180,000"). */
@@ -285,9 +302,11 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
         if (theme && String(theme.eventTypeId) !== id) setThemeId(null);
     };
 
-    const lastSlotMinutes = TIME_SLOTS[TIME_SLOTS.length - 1].minutes;
-    const startSlots = TIME_SLOTS.filter((t) => t.minutes + limits.minEventHours * 60 <= lastSlotMinutes);
-    const endSlots = form.eventStartTime ? TIME_SLOTS.filter((t) => t.minutes >= toMinutes(form.eventStartTime) + limits.minEventHours * 60) : [];
+    // A start leaves room for the shortest event before 2:00 AM; the end is at least that long after the start.
+    const startSlots = TIME_SLOTS.filter((t) => t.minutes + limits.minEventHours * 60 <= LAST_SLOT);
+    const startMinutes = TIME_SLOTS.find((t) => t.value === form.eventStartTime)?.minutes;
+    const endSlots = startMinutes === undefined ? [] : TIME_SLOTS.filter((t) => t.minutes >= startMinutes + limits.minEventHours * 60);
+    const timeProblem = form.eventStartTime && form.eventEndTime ? eventTimeProblem(form.eventStartTime, form.eventEndTime) : null;
 
     /** Checks the Project Details fields; shows the errors and returns false if any. */
     const validateDetails = () => {
@@ -308,22 +327,32 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
             if (form.dayMode === 'one') {
                 if (!form.startDate) e.startDate = 'Choose the project date.';
                 else if (form.startDate < minCustomDate) e.startDate = `The project date must be at least ${customLeadText} from today.`;
+                else if (form.startDate > dates.custom.latest) e.startDate = 'The project date can be up to 1 year from today.';
+                else if (closedReason(form.startDate)) e.startDate = closedReason(form.startDate);
             } else {
                 if (!form.startDate) e.startDate = 'Choose the first day.';
                 else if (form.startDate < minCustomDate) e.startDate = `The first day must be at least ${customLeadText} from today.`;
+                else if (form.startDate > dates.custom.latest) e.startDate = 'The first day can be up to 1 year from today.';
+                else if (closedReason(form.startDate)) e.startDate = closedReason(form.startDate);
                 else if (!form.endDate) e.endDate = 'Now choose the last day, or switch to One day.';
                 else if (spanDays(form.startDate, form.endDate) < 2) e.endDate = 'Multiple days needs at least 2 days.';
                 else if (spanDays(form.startDate, form.endDate) > limits.maxProjectDays)
                     e.endDate = `A custom project can run up to ${plural(limits.maxProjectDays, 'day')}.`;
+                else {
+                    // Every day of the run needs room; it may go through a holiday.
+                    const full = dates.fullDays.find((d) => d >= form.startDate && d <= form.endDate);
+                    if (full) e.endDate = `${longDate(full)} is fully booked. Pick other dates.`;
+                }
             }
         } else {
             if (!form.eventTypeId) e.eventTypeId = 'Choose an event type.';
             if (!form.eventDate) e.eventDate = 'Choose the event date.';
-            else if (form.eventDate < minEventDate) e.eventDate = `The event date must be at least ${plural(limits.minLeadMonths, 'month')} from today.`;
+            else if (form.eventDate < minEventDate) e.eventDate = 'The event date must be at least 2 weeks from today.';
+            else if (form.eventDate > dates.standard.latest) e.eventDate = 'The event date can be up to 1 year from today.';
+            else if (closedReason(form.eventDate)) e.eventDate = closedReason(form.eventDate);
             if (!form.eventStartTime) e.eventTime = 'Choose the start time.';
             else if (!form.eventEndTime) e.eventTime = 'Choose the end time.';
-            else if (toMinutes(form.eventEndTime) - toMinutes(form.eventStartTime) < limits.minEventHours * 60)
-                e.eventTime = `The event must run at least ${plural(limits.minEventHours, 'hour')}.`;
+            else if (timeProblem) e.eventTime = timeProblem;
             if (!form.guests || Number(form.guests) < 1) e.guests = 'Enter the expected number of guests.';
         }
 
@@ -433,6 +462,9 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
         const shared = {
             requestType,
             venue: form.venue,
+            venuePlaceId: form.venueLocation?.placeId ?? '',
+            venueLatitude: form.venueLocation?.latitude ?? '',
+            venueLongitude: form.venueLocation?.longitude ?? '',
             budget: form.budget,
             budgetExact: form.budget === EXACT ? form.budgetExact : '',
             description: form.description,
@@ -474,17 +506,57 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
 
     /* ---------------- Shared pieces ---------------- */
 
+    const profileNote = (profileMissing || profileError) && (
+        <div className="mt-4 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+            <p>{profileError || 'Your customer profile is missing, so a request cannot be submitted yet. Please contact us for help.'}</p>
+        </div>
+    );
+
+    /** The page title alone, for screens that carry the step guide inside their container. */
+    const heading = (
+        <div className="mb-4">
+            <h1 className="text-2xl font-bold text-ink">Request New Service</h1>
+            <p className="mt-1 text-base text-ink-soft">Tell us about your event and what you need. Our team reviews every request and gets back to you with the next steps.</p>
+            {profileNote}
+        </div>
+    );
+
+    /** The bar along a step container's bottom: a line on the left, the step's button on the right. */
+    const footerBar = (text: ReactNode, button: ReactNode) => (
+        <div className="flex flex-col gap-3 border-t border-black/10 bg-black/[0.03] px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <p className="min-w-0 text-sm text-ink-soft">{text}</p>
+            {button}
+        </div>
+    );
+
+    /**
+     * Every step's screen: the page title, the way back above the container, then one container
+     * with the step guide across its top, the step itself, and the footer bar with its button.
+     */
+    const stepShell = ({ back, body, footer, wide = false }: { back: ReactNode; body: ReactNode; footer: ReactNode; wide?: boolean }) => (
+        <>
+            <div className={cx('mx-auto w-full', !wide && 'max-w-6xl')}>
+                {heading}
+                <div className="mb-3">{back}</div>
+
+                <Panel className="overflow-hidden p-0!">
+                    {requestType && <BookingGuide label="How to send a request" steps={guideSteps(requestType, step)} />}
+                    {body}
+                    {fixFieldsNote && <div className="px-5 pb-4 sm:px-6">{fixFieldsNote}</div>}
+                    {footer}
+                </Panel>
+            </div>
+
+            {dialogs}
+        </>
+    );
+
     const header = (
         <div className="mb-6">
-            <h1 className="text-2xl font-bold text-ink">Request New Project</h1>
-            <p className="mt-1 text-base text-ink-soft">Tell us about your project. Our Project Manager reviews every request.</p>
-            {requestType && step !== 'type' && <RequestGuide type={requestType} current={step} />}
-            {(profileMissing || profileError) && (
-                <div className="mt-4 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                    <p>{profileError || 'Your customer profile is missing, so a request cannot be submitted yet. Please contact us for help.'}</p>
-                </div>
-            )}
+            <h1 className="text-2xl font-bold text-ink">Request New Service</h1>
+            <p className="mt-1 text-base text-ink-soft">Tell us about your event and what you need. Our team reviews every request and gets back to you with the next steps.</p>
+            {profileNote}
         </div>
     );
 
@@ -576,7 +648,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
      * tile. The whole grid takes dropped files too. Empty tiles show how many
      * more can go in a row.
      */
-    const renderFiles = (compact: boolean) => {
+    const renderFiles = (compact: boolean, showTitle = true) => {
         const perRow = compact ? 3 : 4;
         const canAdd = files.length < limits.maxFiles;
         const used = files.length + (canAdd ? 1 : 0);
@@ -585,8 +657,8 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
 
         return (
             <>
-                <p className="text-sm font-bold text-ink">Upload Peg / Reference Images</p>
-                <p className="mt-0.5 text-[11px] text-ink-soft">
+                {showTitle && <p className="text-sm font-bold text-ink">Upload Peg / Reference Images</p>}
+                <p className={cx('text-[11px] text-ink-soft', showTitle && 'mt-0.5')}>
                     JPG, PNG or PDF up to {limits.maxFileMb}MB each · Max {limits.maxFiles} files. Tap + or drop files here.
                 </p>
                 <input
@@ -664,14 +736,17 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
 
     const venueField = (
         <Field label={isCustom ? 'Venue / Mall Location' : 'Venue / Location'} htmlFor="pr-venue" required error={errors.venue}>
-            <input
+            <VenueInput
                 id="pr-venue"
-                data-error={errors.venue ? '' : undefined}
-                className={inputClass}
-                maxLength={255}
+                hasError={!!errors.venue}
+                enabled={!!catalog.venueSearch}
                 placeholder={isCustom ? 'Mall name and area, or exact address' : 'Venue name or exact address'}
                 value={form.venue}
-                onChange={(e) => set('venue', e.target.value)}
+                location={form.venueLocation}
+                onChange={(venue, venueLocation) => {
+                    setForm((f) => ({ ...f, venue, venueLocation }));
+                    clearErrors('venue');
+                }}
             />
         </Field>
     );
@@ -881,350 +956,353 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
     }
 
     if (step === 'selection' && !isCustom) {
-        return (
-            <>
-                {header}
-                <div className="w-full space-y-5">
-                    <Panel>
-                        <div className="mb-4 flex flex-col-reverse items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                            <h2 className="text-lg font-bold text-ink">Services &amp; Assets</h2>
-                            {backButton('Back to Project Details', 'details')}
-                        </div>
-
-                        <ServicesAssetsSelector
-                            baseFee={catalog.baseFee}
-                            services={catalog.services}
-                            themes={catalog.themes}
-                            assets={catalog.assets}
-                            assetCategories={catalog.assetCategories}
-                            eventTypeId={form.eventTypeId ? Number(form.eventTypeId) : null}
-                            guests={Number(form.guests) || 0}
-                            budget={budgetText}
-                            serviceIds={serviceIds}
-                            onServiceIdsChange={setServiceIds}
-                            themeId={themeId}
-                            onThemeIdChange={setThemeId}
-                            layoutChoice={layoutChoice}
-                            onLayoutChoiceChange={changeLayout}
-                            layoutError={errors.layout ?? errors.services}
-                        />
-                    </Panel>
-
-                    {fixFieldsNote}
-
-                    <div className="flex justify-end">
-                        <GoldButton className="px-8 py-2.5" onClick={continueFromSelection}>
-                            Continue
-                        </GoldButton>
-                    </div>
+        return stepShell({
+            wide: true,
+            back: backButton('Back to Event details', 'details'),
+            body: (
+                <div className="p-4 sm:p-5">
+                    <ServicesAssetsSelector
+                        baseFee={catalog.baseFee}
+                        services={catalog.services}
+                        themes={catalog.themes}
+                        assets={catalog.assets}
+                        assetCategories={catalog.assetCategories}
+                        eventTypeId={form.eventTypeId ? Number(form.eventTypeId) : null}
+                        guests={Number(form.guests) || 0}
+                        budget={budgetText}
+                        serviceIds={serviceIds}
+                        onServiceIdsChange={setServiceIds}
+                        themeId={themeId}
+                        onThemeIdChange={setThemeId}
+                        layoutChoice={layoutChoice}
+                        onLayoutChoiceChange={changeLayout}
+                        layoutError={errors.layout ?? errors.services}
+                    />
                 </div>
-            </>
-        );
+            ),
+            footer: footerBar(
+                `${themeName === 'None' ? 'No theme yet' : themeName} · ${plural(chosenServices.length, 'service')} · ${assetsText} · Estimated ${peso(quote.total)}`,
+                <GoldButton className="shrink-0 px-8 py-2.5" onClick={continueFromSelection}>
+                    Continue
+                </GoldButton>,
+            ),
+        });
     }
 
     if (step === 'extras') {
-        return (
-            <>
-                {header}
-                <div className="w-full space-y-5">
-                    <Panel>
-                        <div className="mb-4 flex flex-col-reverse items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-                            <h2 className="text-lg font-bold text-ink">Description &amp; Reference Files</h2>
-                            {backButton('Back to Services & Assets', 'selection')}
-                        </div>
-
-                        <StepHint n={1} className="mb-2">
-                            Tell us the mood, must-haves and anything our team should know (optional).
-                        </StepHint>
+        return stepShell({
+            back: backButton('Back to Services and layout', 'selection'),
+            body: (
+                <div className="grid lg:grid-cols-2">
+                    <div className="flex flex-col gap-4 p-5 sm:p-6 lg:border-r lg:border-black/10">
+                        <SectionTitle title="Tell us more" text="The mood, must-haves and anything our team should know (optional)." />
                         {descriptionField}
-                        <div className="mt-6 border-t border-black/10 pt-6">
-                            <StepHint n={2} className="mb-3">
-                                Add peg photos or PDFs of looks you like (optional).
-                            </StepHint>
-                            {renderFiles(false)}
-                        </div>
-                    </Panel>
+                    </div>
+                    <div className="flex flex-col gap-3 border-t border-black/10 p-5 sm:p-6 lg:border-t-0">
+                        <SectionTitle title="Reference files" text="Peg photos or PDFs of looks you like (optional)." />
+                        <div>{renderFiles(true, false)}</div>
+                    </div>
+                </div>
+            ),
+            footer: footerBar(
+                <>
+                    Tap <b>Submit</b>, check the summary, then <b>Confirm</b>. Our Project Manager reviews it, then you can book your consultation.
+                </>,
+                <GoldButton className="shrink-0 px-8 py-2.5" onClick={() => setReviewOpen(true)} disabled={submitting || profileMissing}>
+                    Submit
+                </GoldButton>,
+            ),
+        });
+    }
 
-                    {fixFieldsNote}
+    /* ---------------- Event details (standard) ---------------- */
 
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <StepHint n={3} className="sm:max-w-xl">
-                            Tap <b>Submit</b>, check the summary, then <b>Confirm</b>. Our Project Manager reviews it, then you can book your
-                            consultation.
-                        </StepHint>
-                        <GoldButton className="shrink-0 px-8 py-2.5" onClick={() => setReviewOpen(true)} disabled={submitting || profileMissing}>
-                            Submit
-                        </GoldButton>
+    if (!isCustom) {
+        // The line beside Continue: what has been picked so far.
+        const summary = [
+            eventTypeName,
+            form.eventDate && new Date(`${form.eventDate}T00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+            form.eventStartTime && form.eventEndTime && !timeProblem && `${timeLabel(form.eventStartTime)} – ${timeLabel(form.eventEndTime).replace(' (next day)', '')}`,
+            Number(form.guests) > 0 && plural(Number(form.guests), 'guest'),
+            budgetText,
+        ].filter(Boolean);
+
+        /*
+         * One container, like the booking pages: the step guide across its top, then the
+         * booking itself (the event on the left, its date and time on the right), then a
+         * summary of the picks with Continue.
+         */
+        return stepShell({
+            back: backButton('Change request type', 'type'),
+            body: (
+                <div className="grid lg:grid-cols-2">
+                    <div className="flex flex-col gap-5 p-5 sm:p-6 lg:border-r lg:border-black/10">
+                        <SectionTitle title="Tell us about the event" text="What kind of event, where, how many guests, and your budget." />
+                        <Field label="Event Type" required error={errors.eventTypeId}>
+                            {eventTypes.length === 0 ? (
+                                <p className="text-xs text-ink-soft">No event types are available right now. Please contact us.</p>
+                            ) : (
+                                <div data-error={errors.eventTypeId ? '' : undefined} className="grid grid-cols-2 gap-2">
+                                    {eventTypes.map((t) => {
+                                        const on = form.eventTypeId === String(t.id);
+                                        return (
+                                            <button key={t.id} type="button" aria-pressed={on} onClick={() => chooseEventType(String(t.id))} className={choiceButton(on)}>
+                                                {t.name}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </Field>
+
+                        {venueField}
+
+                        <Field label="Expected Guests" htmlFor="pr-guests" required error={errors.guests}>
+                            <input
+                                id="pr-guests"
+                                type="number"
+                                min="1"
+                                data-error={errors.guests ? '' : undefined}
+                                className={inputClass}
+                                placeholder="100"
+                                value={form.guests}
+                                onChange={(e) => set('guests', e.target.value)}
+                            />
+                            <span className="text-[11px] text-ink-soft">An estimate is fine. It sets how many chairs and tables your estimate counts.</span>
+                        </Field>
+
+                        {budgetField}
+                    </div>
+
+                    <div className="flex flex-col gap-5 border-t border-black/10 p-5 sm:p-6 lg:border-t-0">
+                        <SectionTitle
+                            title="Pick your event date"
+                            text={`At least 2 weeks from today, up to ${longDate(dates.standard.latest)}. Holidays and fully booked days are closed.`}
+                        />
+                        <Field label="Event Date" htmlFor="pr-date" required error={errors.eventDate}>
+                            <div data-error={errors.eventDate ? '' : undefined}>
+                                <DatePicker
+                                    id="pr-date"
+                                    value={form.eventDate}
+                                    onChange={(iso) => set('eventDate', iso)}
+                                    minDate={minEventDate}
+                                    maxDate={dates.standard.latest}
+                                    afterMaxText="Requests can be made up to 1 year ahead."
+                                    disabledDates={dates.fullDays}
+                                    bookedText="Fully booked"
+                                    tooSoonText="Too soon: events start at least 2 weeks from today."
+                                    unavailableDates={holidayTips}
+                                    hint="Regular holidays and fully booked days can't be picked. Sundays are open."
+                                    hasError={!!errors.eventDate}
+                                />
+                            </div>
+                        </Field>
+
+                        <Field label="Event Time" required error={errors.eventTime}>
+                            <div data-error={errors.eventTime ? '' : undefined} className="grid grid-cols-[1fr_1fr_auto] items-end gap-3">
+                                <div className="grid gap-1">
+                                    <label htmlFor="pr-start" className="text-[11px] text-ink-soft">
+                                        Start
+                                    </label>
+                                    <select
+                                        id="pr-start"
+                                        className={selectClass}
+                                        value={form.eventStartTime}
+                                        onChange={(e) => {
+                                            const start = e.target.value;
+                                            // Changing the start clears the end unless the times still work.
+                                            setForm((f) => ({
+                                                ...f,
+                                                eventStartTime: start,
+                                                eventEndTime: start && f.eventEndTime && !eventTimeProblem(start, f.eventEndTime) ? f.eventEndTime : '',
+                                            }));
+                                            clearErrors('eventTime');
+                                        }}
+                                    >
+                                        <option value="">Select start</option>
+                                        {startSlots.map((t) => (
+                                            <option key={t.value} value={t.value}>
+                                                {t.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div className="grid gap-1">
+                                    <label htmlFor="pr-end" className="text-[11px] text-ink-soft">
+                                        End
+                                    </label>
+                                    <select
+                                        id="pr-end"
+                                        className={selectClass}
+                                        value={form.eventEndTime}
+                                        disabled={!form.eventStartTime}
+                                        onChange={(e) => set('eventEndTime', e.target.value)}
+                                    >
+                                        <option value="">{form.eventStartTime ? 'Select end' : 'Choose a start first'}</option>
+                                        {endSlots.map((t) => (
+                                            <option key={t.value} value={t.value}>
+                                                {t.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                {/* Fixed width, so the selects don't shift when it appears. */}
+                                <span className="mb-2 w-24 text-center text-xs font-bold whitespace-nowrap text-gold-dark">
+                                    {form.eventStartTime && form.eventEndTime && !timeProblem ? durationLabel(form.eventStartTime, form.eventEndTime) : ''}
+                                </span>
+                            </div>
+                            <span className="text-[11px] text-ink-soft">
+                                At least {plural(limits.minEventHours, 'hour')}, from 6:00 AM. It can run past midnight, ending by 2:00 AM the next day.
+                            </span>
+                        </Field>
+                    </div>
+                </div>
+            ),
+            footer: footerBar(
+                summary.length > 0 ? summary.join(' · ') : 'Fill in your event, date and budget.',
+                <GoldButton className="shrink-0 px-8 py-2.5" onClick={continueFromDetails}>
+                    Continue
+                </GoldButton>,
+            ),
+        });
+    }
+
+    /* ---------------- Project Details (custom) ---------------- */
+
+    // The line beside Submit: what has been filled in so far.
+    const customSummary = [
+        form.projectTitle.trim(),
+        form.startDate && (form.dayMode === 'multi' && form.endDate ? formatRange(form.startDate, form.endDate) : longDate(form.startDate)),
+        budgetText,
+    ].filter(Boolean);
+
+    return stepShell({
+        back: backButton('Change request type', 'type'),
+        body: (
+            <>
+                {/* Wide form: details and files on the left (3/5), the dates on the right (2/5). */}
+                <div className="grid lg:grid-cols-5">
+                    <div className="flex flex-col gap-5 p-5 sm:p-6 lg:col-span-3 lg:border-r lg:border-black/10">
+                        <SectionTitle
+                            title="Tell us about the project"
+                            text="Name the project, tell us where it is, choose a budget, then describe the concept and the space. Attach peg photos or PDFs if you have them."
+                        />
+                        <Field label="Project Title" htmlFor="pr-title" required error={errors.projectTitle}>
+                            <input
+                                id="pr-title"
+                                data-error={errors.projectTitle ? '' : undefined}
+                                className={inputClass}
+                                maxLength={150}
+                                placeholder="e.g. Christmas display for the mall's main atrium"
+                                value={form.projectTitle}
+                                onChange={(e) => set('projectTitle', e.target.value)}
+                            />
+                        </Field>
+
+                        {venueField}
+                        {budgetField}
+                        {descriptionField}
+                        <div>{renderFiles(true)}</div>
+                    </div>
+
+                    <div className="flex flex-col gap-5 border-t border-black/10 p-5 sm:p-6 lg:col-span-2 lg:border-t-0">
+                        <SectionTitle title="Pick the project dates" text="Choose One day or Multiple days, then pick the dates on the calendar." />
+                        <Field label="Project Dates" htmlFor="pr-start-date" required error={errors.startDate ?? errors.endDate}>
+                            <div role="radiogroup" aria-label="How long the project runs" className="mb-2 flex flex-wrap gap-2">
+                                {(
+                                    [
+                                        ['one', 'One day'],
+                                        ['multi', 'Multiple days'],
+                                    ] as const
+                                ).map(([mode, label]) => (
+                                    <label
+                                        key={mode}
+                                        className={cx(
+                                            'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold text-ink transition',
+                                            form.dayMode === mode ? 'border-gold bg-gold/10' : 'border-black/15 hover:bg-black/[0.02]',
+                                        )}
+                                    >
+                                        <input
+                                            type="radio"
+                                            name="pr-day-mode"
+                                            className="accent-gold-dark"
+                                            checked={form.dayMode === mode}
+                                            onChange={() => chooseDayMode(mode)}
+                                        />
+                                        {label}
+                                    </label>
+                                ))}
+                            </div>
+
+                            <div data-error={errors.startDate || errors.endDate ? '' : undefined}>
+                                {form.dayMode === 'one' ? (
+                                    <DatePicker
+                                        id="pr-start-date"
+                                        value={form.startDate}
+                                        onChange={(iso) => {
+                                            setForm((f) => ({ ...f, startDate: iso, endDate: iso }));
+                                            clearErrors('startDate', 'endDate');
+                                        }}
+                                        minDate={minCustomDate}
+                                        maxDate={dates.custom.latest}
+                                        afterMaxText="Requests can be made up to 1 year ahead."
+                                        leadMonths={limits.customLeadMonths}
+                                        tooSoonText={`Too soon: custom projects start at least ${customLeadText} from today.`}
+                                        disabledDates={dates.fullDays}
+                                        bookedText="Fully booked"
+                                        unavailableDates={holidayTips}
+                                        hint={`Pick the day of the project, from ${longDate(minCustomDate)} to ${longDate(dates.custom.latest)}. Holidays and fully booked days are closed.`}
+                                        hasError={!!errors.startDate}
+                                    />
+                                ) : (
+                                    <DatePicker
+                                        id="pr-start-date"
+                                        mode="range"
+                                        value={form.startDate}
+                                        endValue={form.endDate}
+                                        onChange={() => undefined}
+                                        onRangeChange={(start, end) => {
+                                            setForm((f) => ({ ...f, startDate: start, endDate: end }));
+                                            clearErrors('startDate', 'endDate');
+                                        }}
+                                        minDate={minCustomDate}
+                                        maxDate={dates.custom.latest}
+                                        afterMaxText="Requests can be made up to 1 year ahead."
+                                        leadMonths={limits.customLeadMonths}
+                                        tooSoonText={`Too soon: custom projects start at least ${customLeadText} from today.`}
+                                        disabledDates={dates.fullDays}
+                                        bookedText="Fully booked"
+                                        unavailableDates={holidayTips}
+                                        minDays={2}
+                                        maxDays={limits.maxProjectDays}
+                                        hint={`Click the first day, then the last day, from ${longDate(minCustomDate)} onward. A project runs 2 to ${limits.maxProjectDays} days, and every day must have room.`}
+                                        hasError={!!errors.startDate || !!errors.endDate}
+                                    />
+                                )}
+                            </div>
+                        </Field>
                     </div>
                 </div>
 
-                {dialogs}
+                <div className="px-5 pb-5 sm:px-6">
+                    <p className="rounded-lg bg-gold/10 px-3 py-2 text-xs text-ink">
+                        Custom projects are not priced on this form. Our team prepares the design proposal and quotation after the consultation
+                        and ocular visit, so describe your concept and attach references for that visit.
+                    </p>
+                </div>
             </>
-        );
-    }
-
-    /* ---------------- Project Details ---------------- */
-
-    return (
-        <>
-            {/* Custom: the heading lines up with the capped panel below it. */}
-            {isCustom ? <div className="mx-auto w-full max-w-6xl">{header}</div> : header}
-            {/* Custom: wide but capped, so the text boxes don't stretch on large screens. */}
-            <div className={cx('mx-auto space-y-4', isCustom ? 'w-full max-w-6xl' : 'max-w-4xl')}>
-                <Panel>
-                    <div className="mb-3 flex items-center justify-between gap-3">
-                        <h2 className="text-lg font-bold text-ink">{isCustom ? 'Custom Project Details' : 'Project Details'}</h2>
-                        {backButton('Change request type', 'type')}
-                    </div>
-
-                    {isCustom ? (
-                        <>
-                            {/* Wide form: details and files on the left (3/5), the calendar on the right (2/5). */}
-                            <div className="grid gap-6 lg:grid-cols-5">
-                                <div className="flex flex-col gap-5 lg:col-span-3">
-                                    <StepHint n={1} className="-mb-3">
-                                        Name the project, tell us where it is, and choose a budget.
-                                    </StepHint>
-                                    <Field label="Project Title" htmlFor="pr-title" required error={errors.projectTitle}>
-                                        <input
-                                            id="pr-title"
-                                            data-error={errors.projectTitle ? '' : undefined}
-                                            className={inputClass}
-                                            maxLength={150}
-                                            placeholder="e.g. Christmas display for the mall's main atrium"
-                                            value={form.projectTitle}
-                                            onChange={(e) => set('projectTitle', e.target.value)}
-                                        />
-                                    </Field>
-
-                                    {venueField}
-                                    {budgetField}
-                                    <StepHint n={2} className="-mb-3">
-                                        Describe the concept and the space, and attach peg photos or PDFs if you have them.
-                                    </StepHint>
-                                    {descriptionField}
-                                    <div>{renderFiles(true)}</div>
-                                </div>
-
-                                <div className="flex flex-col gap-5 lg:col-span-2">
-                                    <StepHint n={3} className="-mb-3">
-                                        Choose One day or Multiple days, then pick the dates on the calendar.
-                                    </StepHint>
-                                    <Field label="Project Dates" htmlFor="pr-start-date" required error={errors.startDate ?? errors.endDate}>
-                                        <div role="radiogroup" aria-label="How long the project runs" className="mb-2 flex flex-wrap gap-2">
-                                            {(
-                                                [
-                                                    ['one', 'One day'],
-                                                    ['multi', 'Multiple days'],
-                                                ] as const
-                                            ).map(([mode, label]) => (
-                                                <label
-                                                    key={mode}
-                                                    className={cx(
-                                                        'flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold text-ink transition',
-                                                        form.dayMode === mode ? 'border-gold bg-gold/10' : 'border-black/15 hover:bg-black/[0.02]',
-                                                    )}
-                                                >
-                                                    <input
-                                                        type="radio"
-                                                        name="pr-day-mode"
-                                                        className="accent-gold-dark"
-                                                        checked={form.dayMode === mode}
-                                                        onChange={() => chooseDayMode(mode)}
-                                                    />
-                                                    {label}
-                                                </label>
-                                            ))}
-                                        </div>
-
-                                        <div data-error={errors.startDate || errors.endDate ? '' : undefined}>
-                                            {form.dayMode === 'one' ? (
-                                                <DatePicker
-                                                    id="pr-start-date"
-                                                    value={form.startDate}
-                                                    onChange={(iso) => {
-                                                        setForm((f) => ({ ...f, startDate: iso, endDate: iso }));
-                                                        clearErrors('startDate', 'endDate');
-                                                    }}
-                                                    minDate={minCustomDate}
-                                                    leadMonths={limits.customLeadMonths}
-                                                    disabledDates={[]} // a custom request is judged by the Project Manager, so no day is blocked here
-                                                    hint={`Pick the day of the project, at least ${customLeadText} from today. The Project Manager confirms availability.`}
-                                                    hasError={!!errors.startDate}
-                                                />
-                                            ) : (
-                                                <DatePicker
-                                                    id="pr-start-date"
-                                                    mode="range"
-                                                    value={form.startDate}
-                                                    endValue={form.endDate}
-                                                    onChange={() => undefined}
-                                                    onRangeChange={(start, end) => {
-                                                        setForm((f) => ({ ...f, startDate: start, endDate: end }));
-                                                        clearErrors('startDate', 'endDate');
-                                                    }}
-                                                    minDate={minCustomDate}
-                                                    leadMonths={limits.customLeadMonths}
-                                                    disabledDates={[]} // no booked days: the Project Manager checks the schedule when reviewing
-                                                    minDays={2}
-                                                    maxDays={limits.maxProjectDays}
-                                                    hint={`Click the first day, then the last day, at least ${customLeadText} from today. A project runs 2 to ${limits.maxProjectDays} days. The Project Manager confirms availability.`}
-                                                    hasError={!!errors.startDate || !!errors.endDate}
-                                                />
-                                            )}
-                                        </div>
-                                    </Field>
-                                </div>
-                            </div>
-
-                            <p className="mt-5 rounded-lg bg-gold/10 px-3 py-2 text-xs text-ink">
-                                Custom projects are not priced on this form. Our team prepares the design proposal and quotation after the consultation
-                                and ocular visit, so describe your concept and attach references for that visit.
-                            </p>
-                        </>
-                    ) : (
-                        <div className="grid gap-5 lg:grid-cols-2">
-                            <div className="flex flex-col gap-5">
-                                <StepHint n={1} className="-mb-3">
-                                    Choose the event type, then tell us where it is and about how many guests.
-                                </StepHint>
-                                <Field label="Event Type" required error={errors.eventTypeId}>
-                                    {eventTypes.length === 0 ? (
-                                        <p className="text-xs text-ink-soft">No event types are available right now. Please contact us.</p>
-                                    ) : (
-                                        <div data-error={errors.eventTypeId ? '' : undefined} className="grid grid-cols-2 gap-2">
-                                            {eventTypes.map((t) => {
-                                                const on = form.eventTypeId === String(t.id);
-                                                return (
-                                                    <button key={t.id} type="button" aria-pressed={on} onClick={() => chooseEventType(String(t.id))} className={choiceButton(on)}>
-                                                        {t.name}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-                                </Field>
-
-                                {venueField}
-
-                                <Field label="Expected Guests" htmlFor="pr-guests" required error={errors.guests}>
-                                    <input
-                                        id="pr-guests"
-                                        type="number"
-                                        min="1"
-                                        data-error={errors.guests ? '' : undefined}
-                                        className={inputClass}
-                                        placeholder="e.g. 100"
-                                        value={form.guests}
-                                        onChange={(e) => set('guests', e.target.value)}
-                                    />
-                                    <span className="text-[11px] text-ink-soft">An estimate is fine if you don&apos;t have an exact count yet.</span>
-                                </Field>
-
-                                <StepHint n={2} className="-mb-3">
-                                    Choose a budget range, or type an exact amount. On the next step, your estimate is checked against it.
-                                </StepHint>
-                                {budgetField}
-                            </div>
-
-                            <div className="flex flex-col gap-5">
-                                <StepHint n={3} className="-mb-3">
-                                    Pick the event date, at least {plural(limits.minLeadMonths, 'month')} from today, then the start and end time.
-                                </StepHint>
-                                <Field label="Event Date" htmlFor="pr-date" required error={errors.eventDate}>
-                                    <div data-error={errors.eventDate ? '' : undefined}>
-                                        <DatePicker
-                                            id="pr-date"
-                                            value={form.eventDate}
-                                            onChange={(iso) => set('eventDate', iso)}
-                                            minDate={minEventDate}
-                                            hasError={!!errors.eventDate}
-                                        />
-                                    </div>
-                                </Field>
-
-                                <Field label="Event Time" required error={errors.eventTime}>
-                                    <div data-error={errors.eventTime ? '' : undefined} className="grid grid-cols-2 gap-3">
-                                        <div className="grid gap-1">
-                                            <label htmlFor="pr-start" className="text-[11px] text-ink-soft">
-                                                Start
-                                            </label>
-                                            <select
-                                                id="pr-start"
-                                                className={selectClass}
-                                                value={form.eventStartTime}
-                                                onChange={(e) => {
-                                                    const start = e.target.value;
-                                                    // Changing the start clears the end unless it still meets the minimum length.
-                                                    setForm((f) => ({
-                                                        ...f,
-                                                        eventStartTime: start,
-                                                        eventEndTime:
-                                                            start && f.eventEndTime && toMinutes(f.eventEndTime) - toMinutes(start) >= limits.minEventHours * 60
-                                                                ? f.eventEndTime
-                                                                : '',
-                                                    }));
-                                                }}
-                                            >
-                                                <option value="">Select start</option>
-                                                {startSlots.map((t) => (
-                                                    <option key={t.value} value={t.value}>
-                                                        {t.label}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                        <div className="grid gap-1">
-                                            <label htmlFor="pr-end" className="text-[11px] text-ink-soft">
-                                                End
-                                            </label>
-                                            <select
-                                                id="pr-end"
-                                                className={selectClass}
-                                                value={form.eventEndTime}
-                                                disabled={!form.eventStartTime}
-                                                onChange={(e) => set('eventEndTime', e.target.value)}
-                                            >
-                                                <option value="">{form.eventStartTime ? 'Select end' : 'Choose a start first'}</option>
-                                                {endSlots.map((t) => (
-                                                    <option key={t.value} value={t.value}>
-                                                        {t.label}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                    </div>
-                                    <span className="text-[11px] text-ink-soft">
-                                        30-minute steps, and an event runs at least {plural(limits.minEventHours, 'hour')}. Latest start:{' '}
-                                        {startSlots[startSlots.length - 1]?.label}.
-                                    </span>
-                                </Field>
-                            </div>
-                        </div>
-                    )}
-                </Panel>
-
-                {fixFieldsNote}
-
-                {isCustom ? (
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <StepHint n={4} className="sm:max-w-xl">
-                            Tap <b>Submit</b>, check the summary, then <b>Confirm</b>. Our team contacts you about the consultation.
-                        </StepHint>
-                        <GoldButton className="shrink-0 px-8 py-2.5" onClick={reviewCustom} disabled={profileMissing}>
-                            Submit
-                        </GoldButton>
-                    </div>
-                ) : (
-                    <div className="flex justify-end">
-                        <GoldButton className="px-8 py-2.5" onClick={continueFromDetails}>
-                            Continue
-                        </GoldButton>
-                    </div>
-                )}
-            </div>
-
-            {dialogs}
-        </>
-    );
+        ),
+        footer: footerBar(
+            customSummary.length > 0 ? (
+                customSummary.join(' · ')
+            ) : (
+                <>
+                    Tap <b>Submit</b>, check the summary, then <b>Confirm</b>. Our team contacts you about the consultation.
+                </>
+            ),
+            <GoldButton className="shrink-0 px-8 py-2.5" onClick={reviewCustom} disabled={profileMissing}>
+                Submit
+            </GoldButton>,
+        ),
+    });
 }

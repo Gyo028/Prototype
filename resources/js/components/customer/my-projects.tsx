@@ -1,7 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { FolderOpen, Info } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { ListCard, ListEmpty, ListPager, ListTable, ListToolbar, UnpaidLine, pageSlice } from '@/components/customer/list-parts';
+import { CodeLine, ListCard, ListEmpty, ListPager, ListTable, ListToolbar, QuickChips, UnpaidLine, pageSlice } from '@/components/customer/list-parts';
 import { formatDay, statusText } from '@/components/customer/project-types';
 import { PageHeader, Panel, Pill, cx } from '@/components/dashboard/ui';
 import type { PillTone } from '@/components/dashboard/ui';
@@ -14,13 +14,14 @@ import type { NextAction, ProjectListItem } from '@/components/customer/project-
  * open what was submitted.
  *
  * Order: newest submitted first. Rows never move: a project that needs the
- * customer is marked where it is (a gold "!" by the code and the action in
- * gold under the title), and the "Action needed" chip lists only those.
- * The dashboard's Action needed panel is where actions get noticed.
+ * customer is marked where it is (a gold "!" before the code and the action in
+ * gold under the title), and the "Needs action" chip lists only those.
+ * The dashboard's Needs action panel is where actions get noticed.
  *
- * Columns: Code · Project (title, and what's next) · Schedule · Status (and
- * when it was sent). Status pills are grey while a project is in progress, so
- * gold only means "your turn". Closed projects (completed, cancelled, not
+ * Columns: Code · Project (title, and what's next) · Scheduled Date (the event
+ * date, or a custom project's date range) · Status (and when it was sent).
+ * Status pills are grey while a project is in progress, so gold only means
+ * "your turn". Closed projects (completed, cancelled, not
  * approved) stay in the same order as the rest; "Closed" in the Filter menu
  * lists only them.
  *
@@ -33,9 +34,9 @@ const PAGE_SIZE = 10;
 
 type Filter = 'all' | 'action' | 'active' | 'pending' | 'closed';
 
+/** The Filter menu. "Needs action" is the quick chip only. */
 const FILTERS: { value: Filter; label: string }[] = [
     { value: 'all', label: 'All' },
-    { value: 'action', label: 'Action needed' },
     { value: 'active', label: 'In progress' },
     { value: 'pending', label: 'Pending review' },
     { value: 'closed', label: 'Closed' },
@@ -119,33 +120,14 @@ export default function MyProjects({ items: rows, profileMissing, nextActions }:
 
     const { current, visible } = pageSlice(shown, page, PAGE_SIZE);
 
-    const chip = (active: boolean) =>
-        cx(
-            'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-bold whitespace-nowrap transition',
-            active ? 'border-ink bg-ink text-white' : 'border-black/15 bg-white text-ink hover:border-gold',
-        );
-
     const chips = (
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Quick filters">
-            <button type="button" className={chip(filter === 'all')} aria-pressed={filter === 'all'} onClick={() => changeFilter('all')}>
-                All <span className={filter === 'all' ? 'text-white/70' : 'text-ink-soft'}>· {items.length}</span>
-            </button>
-            <button type="button" className={chip(filter === 'action')} aria-pressed={filter === 'action'} onClick={() => changeFilter('action')}>
-                Action needed
-                {!actionsLoaded ? (
-                    <span aria-hidden className="h-4 w-5 animate-pulse rounded-full bg-black/10" />
-                ) : (
-                    <span
-                        className={cx(
-                            'min-w-5 rounded-full px-1.5 text-center text-xs leading-5',
-                            actionCount > 0 ? 'bg-gold text-white' : filter === 'action' ? 'bg-white/20 text-white' : 'bg-black/5 text-ink-soft',
-                        )}
-                    >
-                        {actionCount}
-                    </span>
-                )}
-            </button>
-        </div>
+        <QuickChips
+            total={items.length}
+            attention={actionCount}
+            loading={!actionsLoaded}
+            value={filter === 'action' ? 'attention' : filter === 'all' ? 'all' : null}
+            onChange={(f: 'all' | 'attention') => changeFilter(f === 'attention' ? 'action' : 'all')}
+        />
     );
 
     return (
@@ -166,7 +148,7 @@ export default function MyProjects({ items: rows, profileMissing, nextActions }:
             <Panel className="overflow-hidden p-0!">
                 <ListToolbar
                     filters={FILTERS}
-                    value={filter}
+                    value={filter === 'action' ? 'all' : filter}
                     onChange={changeFilter}
                     count={count}
                     label="Filter projects"
@@ -198,8 +180,9 @@ export default function MyProjects({ items: rows, profileMissing, nextActions }:
                         rows={visible}
                         rowKey={(i) => i.requestId}
                         href={hrefOf}
+                        marked={needsAction}
                         columns={[
-                            { header: 'Code', cell: (i) => <Code item={i} />, className: 'whitespace-nowrap font-semibold text-ink-soft' },
+                            { header: 'Code', cell: (i) => codeOf(i), className: 'whitespace-nowrap font-semibold text-ink-soft' },
                             {
                                 header: 'Project',
                                 cell: (i) => (
@@ -209,7 +192,7 @@ export default function MyProjects({ items: rows, profileMissing, nextActions }:
                                     </>
                                 ),
                             },
-                            { header: 'Schedule', cell: (i) => formatDay(i), className: 'whitespace-nowrap text-ink' },
+                            { header: 'Scheduled Date', cell: (i) => formatDay(i), className: 'whitespace-nowrap text-ink' },
                             {
                                 header: 'Status',
                                 cell: (i) => (
@@ -225,7 +208,7 @@ export default function MyProjects({ items: rows, profileMissing, nextActions }:
                         ]}
                         card={(i) => (
                             <ListCard
-                                top={<Code item={i} small />}
+                                top={<CodeLine code={codeOf(i)} attention={needsAction(i)} />}
                                 tag={
                                     <span className="flex flex-col items-end">
                                         <Pill tone={listTone(i)} className="whitespace-nowrap">
@@ -251,28 +234,6 @@ export default function MyProjects({ items: rows, profileMissing, nextActions }:
                 <ListPager page={current} pageSize={PAGE_SIZE} total={shown.length} onPage={setPage} />
             </Panel>
         </div>
-    );
-}
-
-/** The code, with a gold "!" when the project needs the customer (a blank of the same width otherwise, so codes line up). */
-function Code({ item, small = false }: { item: ProjectListItem; small?: boolean }) {
-    const need = needsAction(item);
-
-    return (
-        <span className="inline-flex items-center gap-2">
-            <span
-                aria-hidden={!need}
-                title={need ? 'Action needed' : undefined}
-                className={cx(
-                    'inline-flex shrink-0 items-center justify-center rounded-full font-bold',
-                    small ? 'size-4 text-[10px]' : 'size-5 text-xs',
-                    need ? 'bg-gold text-white' : 'invisible',
-                )}
-            >
-                !<span className="sr-only">Action needed:</span>
-            </span>
-            {codeOf(item)}
-        </span>
     );
 }
 

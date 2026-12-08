@@ -25,7 +25,90 @@ import {
  * My Projects bends two of these: a second line under the title and the status
  * (what's next, when it was sent), and quick filter chips on the left of the
  * toolbar (`leading`).
+ *
+ * Lists where some rows wait on the signed-in person (every role's projects table)
+ * mark those rows the same way: a gold "!" in its own narrow column before the code
+ * (after the code on phones), and a "Needs action" quick chip that lists only them.
  */
+
+/** The one name, on every role's tables, for the rows that wait on the signed-in person. */
+export const NEEDS_ACTION = 'Needs action';
+
+/* ---------------- Quick chips: All · Needs action ---------------- */
+
+export function QuickChips<F extends string>({
+    total,
+    attention,
+    loading = false,
+    value,
+    onChange,
+}: {
+    total: number;
+    /** How many rows need action. */
+    attention: number;
+    /** True while the count is still loading: a placeholder in place of the number. */
+    loading?: boolean;
+    /** The chip that is on, or null while a filter from the Filter menu is on instead. */
+    value: 'all' | 'attention' | null;
+    onChange: (f: F) => void;
+}) {
+    const chip = (active: boolean) =>
+        cx(
+            'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-bold whitespace-nowrap transition',
+            active ? 'border-ink bg-ink text-white' : 'border-black/15 bg-white text-ink hover:border-gold',
+        );
+
+    return (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Quick filters">
+            <button type="button" className={chip(value === 'all')} aria-pressed={value === 'all'} onClick={() => onChange('all' as F)}>
+                All <span className={value === 'all' ? 'text-white/70' : 'text-ink-soft'}>· {total}</span>
+            </button>
+            <button type="button" className={chip(value === 'attention')} aria-pressed={value === 'attention'} onClick={() => onChange('attention' as F)}>
+                {NEEDS_ACTION}
+                {loading ? (
+                    <span aria-hidden className="h-4 w-5 animate-pulse rounded-full bg-black/10" />
+                ) : (
+                    <span
+                        className={cx(
+                            'min-w-5 rounded-full px-1.5 text-center text-xs leading-5',
+                            attention > 0 ? 'bg-gold text-white' : value === 'attention' ? 'bg-white/20 text-white' : 'bg-black/5 text-ink-soft',
+                        )}
+                    >
+                        {attention}
+                    </span>
+                )}
+            </button>
+        </div>
+    );
+}
+
+/* ---------------- The "!" mark ---------------- */
+
+/** The gold "!" of a row that needs action. */
+export function ActionMark({ small = false }: { small?: boolean }) {
+    return (
+        <span
+            title={NEEDS_ACTION}
+            className={cx(
+                'inline-flex shrink-0 items-center justify-center rounded-full bg-gold font-bold text-white',
+                small ? 'size-4 text-[10px]' : 'size-5 text-xs',
+            )}
+        >
+            <span aria-hidden>!</span>
+            <span className="sr-only">{NEEDS_ACTION}</span>
+        </span>
+    );
+}
+
+/** A phone card's top line: the code, then the "!" when the row needs action, so codes keep one left edge. */
+export function CodeLine({ code, attention }: { code: string; attention: boolean }) {
+    return (
+        <span className="inline-flex items-center gap-1.5">
+            {code}
+            {attention && <ActionMark small />}
+        </span>
+    );
+}
 
 /* ---------------- Search + Filter button ---------------- */
 
@@ -135,6 +218,7 @@ export function ListTable<T>({
     columns,
     card,
     action,
+    marked,
 }: {
     rows: T[];
     rowKey: (row: T) => string | number;
@@ -144,6 +228,11 @@ export function ListTable<T>({
     card: (row: T) => ReactNode;
     /** Optional button at the end of a row (e.g. Pay). Shown only where it applies. */
     action?: (row: T) => ReactNode;
+    /**
+     * Rows that need action get a gold "!" in a narrow column before the first one,
+     * so the first column's header and cells share one left edge.
+     */
+    marked?: (row: T) => boolean;
 }) {
     const cellClass = (c: ListColumn<T>, row: T) => (typeof c.className === 'function' ? c.className(row) : c.className);
 
@@ -152,6 +241,11 @@ export function ListTable<T>({
             <table className="hidden w-full text-left text-sm md:table">
                 <thead className="bg-black/[0.03] text-xs tracking-wide text-ink-soft uppercase">
                     <tr>
+                        {marked && (
+                            <th className="w-px py-3 pr-0 pl-5">
+                                <span className="sr-only">{NEEDS_ACTION}</span>
+                            </th>
+                        )}
                         {columns.map((c) => (
                             <th key={c.header} className={cx('px-4 py-3 font-semibold first:pl-5', c.align === 'right' && 'text-right')}>
                                 {c.header}
@@ -169,6 +263,7 @@ export function ListTable<T>({
                             className="group cursor-pointer border-t border-black/10 transition hover:bg-gold/5"
                             onClick={() => router.visit(href(row))}
                         >
+                            {marked && <td className="w-px py-3 pr-0 pl-5 align-middle">{marked(row) && <ActionMark />}</td>}
                             {columns.map((c, i) => (
                                 <td key={c.header} className={cx('px-4 py-3 first:pl-5', c.align === 'right' && 'text-right whitespace-nowrap', cellClass(c, row))}>
                                     {/* The first cell is a real link, so the row can be reached and opened with the keyboard. */}

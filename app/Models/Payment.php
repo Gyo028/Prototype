@@ -2,11 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasYearlyCode;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * @property int $payment_id
+ * @property string|null $payment_code e.g. "PAY-S-26-0001" (type of the project, year submitted + number, restarting every year); set right after it is created
  * @property int $billing_id
  * @property string $amount_paid decimal
  * @property string $payment_reference e.g. the QR Ph reference number from the customer's app
@@ -22,6 +26,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class Payment extends Model
 {
+    use HasYearlyCode;
+
+    public const CODE_PREFIX = 'PAY';
+
+    public const CODE_COLUMN = 'payment_code';
+
     /** Paid by scanning the business's QR Ph code with any bank or e-wallet app. */
     public const METHOD_QR_PH = 'qr_ph';
 
@@ -62,6 +72,24 @@ class Payment extends Model
             'submitted_at' => 'datetime',
             'verified_at' => 'datetime',
         ];
+    }
+
+    /** The code's type letter comes from the project's service request: S (standard) or C (custom). */
+    protected function codeType(): ?string
+    {
+        return ServiceRequest::query()
+            ->join('projects', 'projects.service_request_id', '=', 'service_requests.service_request_id')
+            ->join('billings', 'billings.project_id', '=', 'projects.project_id')
+            ->where('billings.billing_id', $this->billing_id)
+            ->value('service_requests.request_type');
+    }
+
+    /** Payments have no created_at: the year is the year the payment was submitted. */
+    protected function yearlyCodeDate(): CarbonInterface
+    {
+        $submitted = $this->getAttribute('submitted_at');
+
+        return $submitted instanceof CarbonInterface ? $submitted : Carbon::now();
     }
 
     /** @return BelongsTo<Billing, $this> */

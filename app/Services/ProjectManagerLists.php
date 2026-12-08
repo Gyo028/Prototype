@@ -21,7 +21,7 @@ use Illuminate\Support\Collection;
  * The rows of the Project Manager's Projects and Service Requests tables.
  *
  * Each row carries only what the table shows. For projects, the server also works out the
- * next step and whether it is the Project Manager's turn ("Need attention"), from the
+ * next step and whether it is the Project Manager's turn ("Needs action"), from the
  * statuses already saved, so the page does not need every project's full details.
  *
  * Related records are eager-loaded with only the columns the rules read, and the

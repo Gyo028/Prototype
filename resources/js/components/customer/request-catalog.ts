@@ -1,5 +1,5 @@
 /**
- * Types and helpers for the customer's "Request New Project" screen.
+ * Types and helpers for the customer's "Request New Service" screen.
  * The shapes match what ServiceRequestController@create sends.
  */
 
@@ -48,7 +48,8 @@ export type CatalogAsset = {
 };
 
 export type RequestLimits = {
-    minLeadMonths: number;
+    /** A standard event date must be at least this many days (2 weeks) from today. */
+    minLeadDays: number;
     /** A custom project must start at least this many months from today. */
     customLeadMonths: number;
     minEventHours: number;
@@ -57,6 +58,19 @@ export type RequestLimits = {
     maxProjectDays: number;
     maxFiles: number;
     maxFileMb: number;
+};
+
+/**
+ * The days the request calendars can pick, worked out by the server in Manila time
+ * (RequestDates): the first and last day per request type, the regular holidays
+ * ({ '2027-12-25': 'Christmas Day' }) and the days that already have perDay events.
+ */
+export type RequestDates = {
+    standard: { earliest: string; latest: string };
+    custom: { earliest: string; latest: string };
+    perDay: number;
+    holidays: Record<string, string>;
+    fullDays: string[];
 };
 
 /** Everything the page receives from the controller. */
@@ -70,6 +84,9 @@ export type RequestCatalog = {
     assetCategories: string[];
     budgetRanges: Record<RequestType, string[]>;
     limits: RequestLimits;
+    dates: RequestDates;
+    /** True when the venue field can suggest places (a Google key is set). */
+    venueSearch?: boolean;
 };
 
 export const peso = (n: number) => `₱${n.toLocaleString('en-PH')}`;

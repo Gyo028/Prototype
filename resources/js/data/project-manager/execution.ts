@@ -28,7 +28,7 @@ export type SetUpHead = {
 };
 
 export type StageWorkOrder = {
-    code: string; // e.g. "WO-26-0006-F"
+    code: string; // e.g. "WO-S-26-0006-F"
     sentAt: string | null; // ISO date-time; null when the email could not be sent
     pdfUrl: string | null;
     instructions: { name: string; url: string } | null;
@@ -65,7 +65,7 @@ export type ExecutionSchedule = Record<PhaseKey, Stage | null>;
 export type HeadCalendar = {
     headId: number;
     work: { code: string; stage: string; start: string; end: string }[];
-    busy: Record<string, string[]>; // 'YYYY-MM-DD' → ["PRJ-26-0004 fabrication due"]
+    busy: Record<string, string[]>; // 'YYYY-MM-DD' → ["PRJ-S-26-0004 fabrication due"]
 };
 
 /* ---------- project status ---------- */

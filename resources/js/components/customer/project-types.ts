@@ -323,7 +323,7 @@ export type ContractStatus = 'issued' | 'signed' | 'verified' | 'rejected' | 're
 
 export type ContractVersion = {
     id: number;
-    code: string; // e.g. "CON-0006"
+    code: string; // e.g. "CON-S-26-0006"
     version: number;
     status: ContractStatus;
     issuedAt: string;

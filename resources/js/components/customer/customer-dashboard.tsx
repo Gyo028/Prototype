@@ -11,13 +11,13 @@ import { Skeleton } from '@/components/ui/skeleton';
  *
  *   Welcome
  *   Event countdown           the next event, with where the project is
- *   Action needed | Upcoming  what waits on the customer (3 a page) |
+ *   Needs action | Upcoming   what waits on the customer (3 a page) |
  *                             the next 3 consultations and ocular visits
  *
  * A new customer (no requests yet) sees "Start your first project" and how it
  * works instead. Phones: one column in the same order.
  *
- * The welcome line comes with the page. The countdown, Action needed and Upcoming
+ * The welcome line comes with the page. The countdown, Needs action and Upcoming
  * are deferred (they read every project's steps): skeletons show until the
  * second request brings them, right after the page appears.
  */
@@ -296,7 +296,7 @@ function Countdown({ event }: { event: NonNullable<DashboardData['countdown']> }
     );
 }
 
-/* ---------------- Action needed ---------------- */
+/* ---------------- Needs action ---------------- */
 
 function SectionHead({ id, title, count, aside }: { id: string; title: string; count?: number; aside?: ReactNode }) {
     return (
@@ -331,8 +331,8 @@ function ActionNeeded({ actions, pending }: { actions: NonNullable<DashboardData
     const shown = actions.slice((current - 1) * PER_PAGE, current * PER_PAGE);
 
     return (
-        <section className={cx(card, 'flex min-w-0 flex-col')} aria-labelledby="action-needed">
-            <SectionHead id="action-needed" title="Action needed" count={actions.length} />
+        <section className={cx(card, 'flex min-w-0 flex-col')} aria-labelledby="needs-action">
+            <SectionHead id="needs-action" title="Needs action" count={actions.length} />
 
             {actions.length > 0 ? (
                 <>

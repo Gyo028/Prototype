@@ -13,6 +13,7 @@ use App\Models\ServiceRequest;
 use App\Services\ConsultationScheduler;
 use App\Services\ProjectNotices;
 use App\Services\ReservationFees;
+use App\Support\EventTimes;
 use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Http\RedirectResponse;
@@ -286,20 +287,10 @@ class ConsultationController extends Controller
         ];
     }
 
-    /** A standard event runs at least as long as the request form requires. */
+    /** A standard event runs at least as long as the request form requires, and may end past midnight (EventTimes). */
     private static function minimumLength(Request $request): Closure
     {
-        return function (string $attribute, mixed $value, Closure $fail) use ($request) {
-            $start = $request->input('startTime');
-            if (! is_string($start) || ! preg_match('/^\d{2}:\d{2}$/', $start) || ! is_string($value)) {
-                return;
-            }
-
-            $minutes = fn (string $t) => ((int) substr($t, 0, 2)) * 60 + (int) substr($t, 3, 2);
-            if ($minutes($value) - $minutes($start) < ServiceRequestRequest::MIN_EVENT_HOURS * 60) {
-                $fail('The event must run at least '.ServiceRequestRequest::MIN_EVENT_HOURS.' hours, and end after it starts.');
-            }
-        };
+        return EventTimes::rule(fn () => $request->input('startTime'));
     }
 
     /** @return array<string, string> */
@@ -352,9 +343,7 @@ class ConsultationController extends Controller
 
         $project->schedules()
             ->where('schedule_type', ProjectSchedule::TYPE_EVENT)
-            ->update($custom
-                ? ['start_datetime' => $data['eventDate'].' 00:00:00', 'end_datetime' => $endDate.' 23:59:59']
-                : ['start_datetime' => $data['eventDate'].' '.$data['startTime'].':00', 'end_datetime' => $endDate.' '.$data['endTime'].':00']);
+            ->update($serviceRequest->fresh()->eventSpan());
 
         $after = self::detailTexts($serviceRequest->fresh());
 

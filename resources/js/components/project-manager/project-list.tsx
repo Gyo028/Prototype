@@ -1,7 +1,7 @@
 import { FolderOpen } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { ListCard, ListEmpty, ListPager, ListTable, ListToolbar, UnpaidLine, pageSlice } from '@/components/customer/list-parts';
+import { CodeLine, ListCard, ListEmpty, ListPager, ListTable, ListToolbar, QuickChips, UnpaidLine, pageSlice } from '@/components/customer/list-parts';
 import { formatDay } from '@/components/customer/project-types';
 import { PageHeader, Panel, Pill, cx } from '@/components/dashboard/ui';
 import { projectStatusTone } from '@/components/project-manager/project-status';
@@ -14,15 +14,15 @@ import type { ProjectStatus } from '@/data/project-manager/projects';
  * Specialist's tables: quick chips on the left, search with the Filter button on its
  * right, 10 rows per page, and cards on phones. Newest projects first.
  *
- * Columns: Code · Project (title, and the next step) · Customer · Schedule (the event
- * date, or the date range of a custom project) · Status (the step the project is on).
+ * Columns: Code · Project (title, and the next step) · Customer · Scheduled Date (the
+ * event date, or the date range of a custom project) · Status (the step the project is on).
  *
- * A gold "!" by the code and the gold line under the title mean it is the Project
- * Manager's turn; the "Need attention" chip lists only those projects. The next step
+ * A gold "!" before the code and the gold line under the title mean it is the Project
+ * Manager's turn; the "Needs action" chip lists only those projects. The next step
  * is worked out on the server (ProjectManagerLists).
  *
- * The Owner's Projects page uses the same table with a "Handled by" column, its own
- * links, and "Waiting for you" for the proposals waiting for their review.
+ * The Owner's Projects page uses the same table with a "Handled by" column and its own
+ * links; there "Needs action" lists the proposals waiting for the Owner's review.
  */
 
 const PAGE_SIZE = 10;
@@ -51,8 +51,7 @@ type Props = {
     /** Where a row opens: the Project Manager's project page, or the Owner's. */
     basePath?: string;
     description?: string;
-    /** The quick chip of the rows whose turn it is ("Need attention", or "Waiting for you"). */
-    attentionLabel?: string;
+    /** The empty state of the "Needs action" chip. */
     emptyAttention?: string;
 };
 
@@ -66,7 +65,6 @@ export default function ProjectList({
     projects,
     basePath = PROJECTS_URL,
     description = 'Approved service requests, newest first. Open a project to continue its planning.',
-    attentionLabel = 'Need attention',
     emptyAttention = 'Nothing needs your attention right now.',
 }: Props) {
     const showHandledBy = projects.some((p) => p.handledBy !== undefined);
@@ -96,7 +94,6 @@ export default function ProjectList({
         <QuickChips
             total={projects.length}
             attention={attentionCount}
-            attentionLabel={attentionLabel}
             value={filter === 'attention' ? 'attention' : filter === 'all' ? 'all' : null}
             onChange={changeFilter}
         />
@@ -133,8 +130,9 @@ export default function ProjectList({
                         rows={visible}
                         rowKey={(p) => p.id}
                         href={(p) => `${basePath}/${p.id}`}
+                        marked={(p) => p.attention}
                         columns={[
-                            { header: 'Code', cell: (p) => <Code code={p.code} attention={p.attention} />, className: 'whitespace-nowrap font-semibold text-ink-soft' },
+                            { header: 'Code', cell: (p) => p.code, className: 'whitespace-nowrap font-semibold text-ink-soft' },
                             {
                                 header: 'Project',
                                 cell: (p) => (
@@ -145,7 +143,7 @@ export default function ProjectList({
                                 ),
                             },
                             { header: 'Customer', cell: (p) => p.customer, className: 'text-ink' },
-                            { header: 'Schedule', cell: (p) => formatDay(p), className: 'whitespace-nowrap text-ink' },
+                            { header: 'Scheduled Date', cell: (p) => formatDay(p), className: 'whitespace-nowrap text-ink' },
                             ...(showHandledBy ? [{ header: 'Handled by', cell: (p: ProjectRow) => <HandledBy who={p.handledBy} />, className: 'text-ink' }] : []),
                             {
                                 header: 'Status',
@@ -161,7 +159,7 @@ export default function ProjectList({
                         ]}
                         card={(p) => (
                             <ListCard
-                                top={<Code code={p.code} attention={p.attention} small />}
+                                top={<CodeLine code={p.code} attention={p.attention} />}
                                 tag={
                                     <span className="flex flex-col items-end">
                                         <Pill tone={projectStatusTone[p.status] ?? 'gray'} className="whitespace-nowrap">
@@ -196,67 +194,6 @@ export default function ProjectList({
 }
 
 /* ---------------- Shared with the Service Requests table ---------------- */
-
-/** "All · N" and "Need attention N" chips, as on the customer's and the Design Specialist's tables. */
-export function QuickChips<F extends string>({
-    total,
-    attention,
-    attentionLabel = 'Need attention',
-    value,
-    onChange,
-}: {
-    total: number;
-    attention: number;
-    attentionLabel?: string;
-    /** The chip that is on, or null while a status filter is on instead. */
-    value: 'all' | 'attention' | null;
-    onChange: (f: F) => void;
-}) {
-    const chip = (active: boolean) =>
-        cx(
-            'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-bold whitespace-nowrap transition',
-            active ? 'border-ink bg-ink text-white' : 'border-black/15 bg-white text-ink hover:border-gold',
-        );
-
-    return (
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Quick filters">
-            <button type="button" className={chip(value === 'all')} aria-pressed={value === 'all'} onClick={() => onChange('all' as F)}>
-                All <span className={value === 'all' ? 'text-white/70' : 'text-ink-soft'}>· {total}</span>
-            </button>
-            <button type="button" className={chip(value === 'attention')} aria-pressed={value === 'attention'} onClick={() => onChange('attention' as F)}>
-                {attentionLabel}
-                <span
-                    className={cx(
-                        'min-w-5 rounded-full px-1.5 text-center text-xs leading-5',
-                        attention > 0 ? 'bg-gold text-white' : value === 'attention' ? 'bg-white/20 text-white' : 'bg-black/5 text-ink-soft',
-                    )}
-                >
-                    {attention}
-                </span>
-            </button>
-        </div>
-    );
-}
-
-/** The code, with a gold "!" when the row needs the Project Manager (a blank of the same width otherwise, so codes line up). */
-export function Code({ code, attention, small = false }: { code: string; attention: boolean; small?: boolean }) {
-    return (
-        <span className="inline-flex items-center gap-2">
-            <span
-                aria-hidden={!attention}
-                title={attention ? 'Needs attention' : undefined}
-                className={cx(
-                    'inline-flex shrink-0 items-center justify-center rounded-full font-bold',
-                    small ? 'size-4 text-[10px]' : 'size-5 text-xs',
-                    attention ? 'bg-gold text-white' : 'invisible',
-                )}
-            >
-                !<span className="sr-only">Needs attention:</span>
-            </span>
-            {code}
-        </span>
-    );
-}
 
 /** The title, with a small "Custom" tag for custom projects. */
 export function Title({ title, custom }: { title: string; custom: boolean }) {

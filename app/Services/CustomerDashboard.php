@@ -153,7 +153,8 @@ class CustomerDashboard
             'date' => $event->start_datetime->toDateString(),
             'startTime' => $event->start_datetime->format('H:i'),
             'endTime' => $event->end_datetime->format('H:i'),
-            'endDate' => $event->end_datetime->toDateString(),
+            // The event's last date: an event that runs past midnight still has one date.
+            'endDate' => ($project->serviceRequest->end_date ?? $project->serviceRequest->start_date)->toDateString(),
             'venue' => $project->serviceRequest->venue,
             'daysLeft' => (int) $today->diffInDays($this->dayOf($event->start_datetime)),
             'steps' => $steps->map(fn (array $s) => ['label' => $s['label'], 'state' => $s['state']])->values(),

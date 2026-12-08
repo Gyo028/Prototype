@@ -107,7 +107,7 @@ class ExpenseController extends Controller
         return back();
     }
 
-    /** "PRJ-26-0001 · Andrea's Wedding" */
+    /** "PRJ-S-26-0001 · Andrea's Wedding" */
     public static function projectLabel(?Project $project): string
     {
         if (! $project) {

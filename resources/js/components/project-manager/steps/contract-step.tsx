@@ -12,6 +12,7 @@ import type { StepProps } from '@/components/project-manager/steps/step-ui';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { waitingReason } from '@/data/project-manager/projects';
 import type { ContractStatus, ContractSubmission, ContractVersion, Project } from '@/data/project-manager/projects';
+import { eventTimeProblem } from '@/lib/event-times';
 
 /*
  * Project Manager > Projects > Contract, as one card laid out like the customer's:
@@ -519,6 +520,7 @@ function EditDialog({ open, onClose, project, contract: c, usingSample }: Dialog
         if (standard && !(Number(form.guests) >= 1)) e.guests = 'Enter the expected number of guests.';
         if (standard && !form.startTime) e.startTime = 'Choose a valid start time.';
         if (standard && !form.endTime) e.endTime = 'Choose a valid end time.';
+        else if (standard && form.startTime && eventTimeProblem(form.startTime, form.endTime)) e.endTime = eventTimeProblem(form.startTime, form.endTime) ?? '';
         setErrors(e);
         if (Object.values(e).some(Boolean)) return;
 

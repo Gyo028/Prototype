@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Customer\ServiceRequestRequest;
 use App\Models\Contract;
 use App\Models\Project;
+use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Services\Contracts;
 use App\Services\ProjectNotices;
+use App\Support\EventTimes;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -102,8 +104,10 @@ class ContractController extends Controller
             throw ValidationException::withMessages(['venue' => 'Nothing was changed.']);
         }
 
-        DB::transaction(function () use ($serviceRequest, $changes, $contracts, $contract) {
+        DB::transaction(function () use ($project, $serviceRequest, $changes, $contracts, $contract) {
             $serviceRequest->update($changes);
+            // The event on the calendar follows corrected times.
+            $project->schedules()->where('schedule_type', ProjectSchedule::TYPE_EVENT)->update($serviceRequest->fresh()->eventSpan());
             $contracts->reissue($contract, 'Event details corrected by the Project Manager.');
         });
 
@@ -137,22 +141,10 @@ class ContractController extends Controller
             : Storage::response($path, $name);
     }
 
-    /** The end time is at least the event's minimum length after the start time. */
+    /** The end time is at least the event's minimum length after the start time; it may be past midnight (EventTimes). */
     private static function longEnough(Request $request): Closure
     {
-        return function (string $attribute, mixed $value, Closure $fail) use ($request) {
-            $start = $request->input('startTime');
-
-            if (! is_string($start) || ! preg_match('/^\d{2}:\d{2}$/', $start)) {
-                return;
-            }
-
-            $minutes = fn (string $t) => (int) substr($t, 0, 2) * 60 + (int) substr($t, 3, 2);
-
-            if ($minutes($value) - $minutes($start) < ServiceRequestRequest::MIN_EVENT_HOURS * 60) {
-                $fail('The event must run at least '.ServiceRequestRequest::MIN_EVENT_HOURS.' hours.');
-            }
-        };
+        return EventTimes::rule(fn () => $request->input('startTime'));
     }
 
     /** The signed version the Project Manager can decide on now, or a message why not. */

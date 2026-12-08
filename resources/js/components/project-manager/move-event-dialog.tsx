@@ -9,6 +9,7 @@ import { cx, inputClass, textareaClass } from '@/components/dashboard/ui';
 import { PROJECTS_URL } from '@/components/project-manager/steps/step-ui';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { EventCalendar, Project } from '@/data/project-manager/projects';
+import { eventTimeProblem } from '@/lib/event-times';
 
 /*
  * Project Manager > a project > Move event date.
@@ -88,7 +89,7 @@ export default function MoveEventDialog({ open, onClose, project, usingSample }:
         if (custom && start && !end) e.endDate = 'Choose the last day of the event.';
         if (!custom && !startTime) e.startTime = 'Choose the start time.';
         if (!custom && !endTime) e.endTime = 'Choose the end time.';
-        if (!custom && startTime && endTime && endTime <= startTime) e.endTime = 'The end time must be after the start time.';
+        if (!custom && startTime && endTime && eventTimeProblem(startTime, endTime)) e.endTime = eventTimeProblem(startTime, endTime) ?? undefined;
         if (custom && start && end) {
             for (let d = start; d <= end; d = addDaysISO(d, 1)) {
                 if (full[d]) {

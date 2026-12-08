@@ -138,6 +138,9 @@ test('Billing & Payments lists one row per project with bills: paid, remaining a
             ->where('projects.0.remaining', fn ($v) => (float) $v === 0.0)
             ->where('projects.0.nextBill', null)
             ->where('projects.0.fullyPaid', false) // only the reservation fee so far: nothing due, not fully paid
+            ->where('projects.0.billingStatus', 'nothing_due')
+            ->where('projects.0.attention', false)
+            ->where('projects.0.total', null)
             ->where('projects.0.bills.0.state', 'paid')
             ->where('projects.1.id', $this->project->project_id)
             ->where('projects.1.url', "/customer/billing/projects/{$this->project->project_id}")
@@ -146,8 +149,37 @@ test('Billing & Payments lists one row per project with bills: paid, remaining a
             ->where('projects.1.nextBill.title', 'Reservation fee')
             ->where('projects.1.nextBill.kind', 'reservation_fee')
             ->where('projects.1.nextBill.dueDate', '2026-11-22')
+            ->where('projects.1.nextBill.amount', fn ($v) => (float) $v === 25000.0)
+            ->where('projects.1.billingStatus', 'unpaid')
+            ->where('projects.1.attention', true) // the customer's turn: a bill to pay
             ->where('projects.1.bills.0.canPay', true)
             ->where('projects.1.bills.0.url', "/customer/billing/{$this->bill->billing_id}"));
+});
+
+test('the billing status and whose turn it is are the same for the customer and the Project Manager tables', function () {
+    $billings = app(Billings::class);
+    $load = fn () => $this->project->fresh()->load(['status', 'billings.payments', 'contracts']);
+
+    $customer = $billings->summary($load(), Billings::FOR_CUSTOMER);
+    $manager = $billings->summary($load(), Billings::FOR_PROJECT_MANAGER);
+
+    expect($customer['status'])->toBe('unpaid')->and($customer['attention'])->toBeTrue()
+        ->and($manager['status'])->toBe('unpaid')->and($manager['attention'])->toBeFalse();
+
+    // A payment waiting for verification: now the Project Manager's turn.
+    blPayment($this->bill, Payment::STATUS_SUBMITTED);
+
+    $customer = $billings->summary($load(), Billings::FOR_CUSTOMER);
+    $manager = $billings->summary($load(), Billings::FOR_PROJECT_MANAGER);
+
+    expect($customer['status'])->toBe('under_review')->and($customer['attention'])->toBeFalse()
+        ->and($manager['status'])->toBe('under_review')->and($manager['attention'])->toBeTrue();
+
+    // Past the due date without a payment: overdue.
+    $this->bill->payments()->delete();
+    $this->travelTo(Carbon::parse('2026-11-23 10:00', 'Asia/Manila'));
+
+    expect($billings->summary($load(), Billings::FOR_PROJECT_MANAGER)['status'])->toBe('overdue');
 });
 
 test('a project billing page shows its totals and bills, for its customer only', function () {

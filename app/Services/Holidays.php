@@ -15,7 +15,8 @@ use Illuminate\Support\Carbon;
  *    Bonifacio Day, Christmas Day and Rizal Day;
  *  - National Heroes Day, the last Monday of August;
  *  - Maundy Thursday and Good Friday, counted back from Easter Sunday.
- * Eid'l Fitr and Eid'l Adha are left out: their dates are proclaimed each year.
+ * Eid'l Fitr and Eid'l Adha are proclaimed each year, so their dates are listed in
+ * config/scheduling.php (proclaimed_holidays) and added here.
  */
 class Holidays
 {
@@ -57,6 +58,12 @@ class Holidays
             $heroes->subDay();
         }
         $days[$heroes->toDateString()] = 'National Heroes Day';
+
+        foreach ((array) config('scheduling.proclaimed_holidays', []) as $date => $name) {
+            if (str_starts_with((string) $date, $year.'-')) {
+                $days[(string) $date] = (string) $name;
+            }
+        }
 
         ksort($days);
 

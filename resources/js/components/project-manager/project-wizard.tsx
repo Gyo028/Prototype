@@ -53,7 +53,7 @@ import { requestTitle } from '@/data/project-manager/project-requests';
 const stateLabel: Record<StepState, string> = {
     done: 'Completed',
     skipped: 'Not required',
-    current: 'Action needed',
+    current: 'Needs action',
     waiting: 'Waiting',
     locked: 'Locked',
     closed: 'Closed',

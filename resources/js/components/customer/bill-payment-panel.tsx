@@ -58,7 +58,7 @@ type Props = {
     hideBlockedReason?: boolean;
     /** Under the amount in "Your payment" once sent, e.g. "10% of your budget ₱500,000" with View full quotation. */
     basis?: ReactNode;
-    /** Named at the top of the confirmation pop-up: "Reservation fee" and "PRJ-26-0022 · ATM Casing". */
+    /** Named at the top of the confirmation pop-up: "Reservation fee" and "PRJ-C-26-0022 · ATM Casing". */
     billName: { title: string; project: string };
 };
 

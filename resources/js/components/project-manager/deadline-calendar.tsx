@@ -62,7 +62,7 @@ export default function DeadlineCalendar({ value, onChange, calendar, loading, r
         return out;
     }, [calendar, min]);
 
-    // Their other deadlines: "Also due: PRJ-26-0012, PRJ-26-0015"
+    // Their other deadlines: "Also due: PRJ-S-26-0012, PRJ-C-26-0003"
     const markers = useMemo(
         () => Object.fromEntries(Object.entries(calendar?.busy ?? {}).map(([d, codes]) => [d, `Also due: ${codes.join(', ')}`])),
         [calendar],

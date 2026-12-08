@@ -42,7 +42,7 @@ class ProjectManagerBilling
 
     public static function paymentCode(Payment $payment): string
     {
-        return 'PAY-'.str_pad((string) $payment->payment_id, 4, '0', STR_PAD_LEFT);
+        return (string) $payment->payment_code;
     }
 
     /**
@@ -54,7 +54,7 @@ class ProjectManagerBilling
     {
         return Project::query()
             ->whereHas('billings')
-            ->with(['serviceRequest.customer', 'serviceRequest.eventType', 'status', 'billings.payments'])
+            ->with(['serviceRequest.customer', 'serviceRequest.eventType', 'status', 'billings.payments', 'contracts'])
             ->latest('project_id')
             ->get()
             ->map(fn (Project $p) => $this->row($p))
@@ -62,25 +62,26 @@ class ProjectManagerBilling
             ->all();
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * One row: the money and the billing status from Billings::summary (the same as the
+     * customer's table), with the Project Manager's next step. A payment to verify or a
+     * dispute comes first and needs the Project Manager.
+     *
+     * @return array<string, mixed>
+     */
     private function row(Project $p): array
     {
-        $bills = $p->billings->sortBy('billing_id')->values();
-        $states = $bills->mapWithKeys(fn (Billing $b) => [$b->billing_id => $this->billings->state($b)]);
+        $summary = $this->billings->summary($p, Billings::FOR_PROJECT_MANAGER);
+        $next = $summary['nextBill'];
+        $bill = $next ? $p->billings->firstWhere('billing_id', $next['id']) : null;
 
-        $find = fn (string $state) => $bills->first(fn (Billing $b) => $states[$b->billing_id] === $state);
-        $toVerify = $find(Billings::STATE_UNDER_REVIEW);
-        $disputed = $find(Billings::STATE_DISPUTED);
-        $unpaid = $bills
-            ->filter(fn (Billing $b) => in_array($states[$b->billing_id], [Billings::STATE_UNPAID, Billings::STATE_OVERDUE], true))
-            ->sortBy(fn (Billing $b) => $b->due_date->toDateString())
-            ->first();
-
-        [$status, $label, $bill] = match (true) {
-            $toVerify !== null => ['to_verify', 'Verify payment', $toVerify],
-            $disputed !== null => ['disputed', $disputed->dispute_status === Billing::DISPUTE_PENDING ? 'Review dispute' : 'Resolve dispute', $disputed],
-            $unpaid !== null => [$states[$unpaid->billing_id] === Billings::STATE_OVERDUE ? 'overdue' : 'unpaid', 'Waiting for payment', $unpaid],
-            default => ['paid', 'Nothing due', null],
+        $label = match ($summary['status']) {
+            'under_review' => 'Verify payment',
+            'disputed' => $bill?->dispute_status === Billing::DISPUTE_PENDING ? 'Review dispute' : 'Resolve dispute',
+            'unpaid', 'overdue' => 'Waiting for payment',
+            'cancelled' => 'Project cancelled',
+            'fully_paid' => 'Fully paid',
+            default => 'Nothing due',
         };
 
         return [
@@ -89,19 +90,24 @@ class ProjectManagerBilling
             'title' => CustomerProjectController::titleOf($p->serviceRequest),
             'customer' => $p->serviceRequest->customer?->full_name ?? 'Customer',
             'projectStatus' => ProjectController::STATUS_NAMES[$p->status->status_name] ?? $p->status->status_name,
-            'status' => $status, // to_verify | disputed | overdue | unpaid | paid
-            'attention' => in_array($status, ['to_verify', 'disputed'], true),
+            'status' => $summary['status'], // unpaid | overdue | under_review | disputed | cancelled | nothing_due | fully_paid
+            'attention' => $summary['attention'],
+            'total' => $summary['total'],
+            'paid' => $summary['paid'],
+            'remaining' => $summary['remaining'],
             'next' => [
                 'label' => $label,
-                'bill' => $bill ? [
-                    'id' => $bill->billing_id,
-                    'title' => $this->billings->title($bill),
-                    'amount' => (float) $bill->amount,
-                    'dueDate' => $bill->hasOpenDispute() ? null : $bill->due_date->toDateString(),
+                'bill' => $next ? [
+                    'id' => $next['id'],
+                    'title' => $next['title'],
+                    'amount' => $next['amount'],
+                    // A bill on hold for a dispute has no due date to keep.
+                    'dueDate' => $next['state'] === Billings::STATE_DISPUTED ? null : $next['dueDate'],
+                    'pastDue' => $next['pastDue'],
                 ] : null,
             ],
             // Payment codes, so the search finds a project by any of its payments.
-            'paymentCodes' => $bills->flatMap(fn (Billing $b) => $b->payments->map(fn (Payment $pay) => self::paymentCode($pay)))->values()->all(),
+            'paymentCodes' => $p->billings->flatMap(fn (Billing $b) => $b->payments->map(fn (Payment $pay) => self::paymentCode($pay)))->values()->all(),
         ];
     }
 

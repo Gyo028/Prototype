@@ -94,13 +94,15 @@ function ddToday(string $date): void
 
 /* ---------- holidays ---------- */
 
-test('the general holidays follow their rules each year', function () {
+test('the general holidays follow their rules each year, plus the proclaimed ones', function () {
     expect(Holidays::forYear(2026))->toBe([
         '2026-01-01' => "New Year's Day",
+        '2026-03-20' => "Eid'l Fitr", // proclaimed (config/scheduling.php)
         '2026-04-02' => 'Maundy Thursday',
         '2026-04-03' => 'Good Friday',
         '2026-04-09' => 'Araw ng Kagitingan',
         '2026-05-01' => 'Labor Day',
+        '2026-05-27' => "Eid'l Adha", // proclaimed (config/scheduling.php)
         '2026-06-12' => 'Independence Day',
         '2026-08-31' => 'National Heroes Day',
         '2026-11-30' => 'Bonifacio Day',

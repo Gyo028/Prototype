@@ -26,6 +26,7 @@ use App\Http\Controllers\Customer\OcularVisitController;
 use App\Http\Controllers\Customer\PaymentController as CustomerPaymentController;
 use App\Http\Controllers\Customer\ProfileController as CustomerProfileController;
 use App\Http\Controllers\Customer\RequestController as CustomerRequestController;
+use App\Http\Controllers\Customer\VenueController;
 use App\Http\Controllers\DesignSpecialist;
 use App\Http\Controllers\Bookkeeper\ExpenseController;
 use App\Http\Controllers\Bookkeeper\FinancialReportController;
@@ -147,6 +148,11 @@ Route::middleware(['auth', 'verified', 'role:customer'])
         Route::get('/', [CustomerDashboardController::class, 'index'])->name('dashboard');
         Route::get('new-request', [ServiceRequestController::class, 'create'])->name('new-request');
         Route::post('new-request', [ServiceRequestController::class, 'store'])->name('new-request.store');
+        // Venue suggestions (Google Places), limited per customer so the daily quota lasts.
+        Route::middleware('throttle:40,1')->group(function () {
+            Route::get('venues', [VenueController::class, 'suggest'])->name('venues.suggest');
+            Route::get('venues/{placeId}', [VenueController::class, 'show'])->name('venues.show');
+        });
         Route::get('projects', [CustomerProjectController::class, 'index'])->name('projects');
         // The layout canvas on its own, full screen, in a new tab (filled from the page that opened it).
         Route::inertia('layout-view', 'customer/layout-view')->name('layout-view');

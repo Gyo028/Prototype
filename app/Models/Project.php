@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * on the service request.
  *
  * @property int $project_id
- * @property string|null $project_code e.g. "PRJ-26-0001" (year created + number, restarting every year); set right after it is created
+ * @property string|null $project_code e.g. "PRJ-S-26-0001" (type of its request, year created + number, restarting every year); set right after it is created
  * @property int $service_request_id
  * @property int $project_manager_id employee_id
  * @property int|null $design_specialist_id employee_id
@@ -81,6 +81,12 @@ class Project extends Model
     }
 
     /** @return BelongsTo<ServiceRequest, $this> */
+    /** The code's type letter comes from the service request: S (standard) or C (custom). */
+    protected function codeType(): ?string
+    {
+        return ServiceRequest::query()->whereKey($this->service_request_id)->value('request_type');
+    }
+
     public function serviceRequest(): BelongsTo
     {
         return $this->belongsTo(ServiceRequest::class, 'service_request_id');

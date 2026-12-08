@@ -55,7 +55,7 @@ class QuotationPdf
         return Pdf::loadView('pdf.quotation', $view)->setPaper('a4')->output();
     }
 
-    /** e.g. "PRJ-26-0007-Quotation-v2.pdf" */
+    /** e.g. "PRJ-S-26-0007-Quotation-v2.pdf" */
     public function filename(DesignProposal $proposal): string
     {
         return $proposal->project->project_code.'-Quotation-v'.$proposal->version_number.'.pdf';

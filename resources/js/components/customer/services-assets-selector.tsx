@@ -6,7 +6,7 @@ import type { CustomItem, LayoutChoice, LayoutLine } from '@/components/customer
 import { assetPriceLabel, resolveLayout, tickedAssetIds } from '@/components/customer/layout-selection';
 import type { BaseFee, CatalogAsset, CatalogService, CatalogTheme } from '@/components/customer/request-catalog';
 import { defaultThemeFor, isPerGuest, parseBudgetRange, peso, quantityFor, themeFits } from '@/components/customer/request-catalog';
-import { StepHint, StepNote, StepNumber } from '@/components/customer/step-hint';
+import { Hint } from '@/components/customer/step-hint';
 import { Field, GoldButton, OutlineButton, cx, inputClass, textareaClass } from '@/components/dashboard/ui';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
@@ -139,12 +139,21 @@ type Props = {
     layoutError?: string;
 };
 
-function PanelHeader({ title }: { title: string }) {
-    return <p className="mb-3 text-xs font-bold tracking-wide text-ink uppercase">{title}</p>;
+function PanelHeader({ title, aside }: { title: string; aside?: ReactNode }) {
+    return (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold tracking-wide text-ink uppercase">{title}</p>
+            {aside}
+        </div>
+    );
+}
+
+/** The one line under a section's title that says what to do. */
+function SectionHint({ children }: { children: ReactNode }) {
+    return <Hint className="mb-3">{children}</Hint>;
 }
 
 function CollapsibleSection({
-    step,
     title,
     required,
     meta,
@@ -152,8 +161,6 @@ function CollapsibleSection({
     onToggle,
     children,
 }: {
-    /** The gold number of this action in the step's guide. */
-    step?: number;
     title: string;
     required?: boolean;
     meta?: ReactNode;
@@ -165,7 +172,6 @@ function CollapsibleSection({
         <div>
             <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center justify-between gap-2 py-1 text-left">
                 <span className="flex items-center gap-2 text-sm font-bold text-ink">
-                    {step !== undefined && <StepNumber n={step} />}
                     <span>
                         {title}
                         {required && <span className="text-red-600"> *</span>}
@@ -370,8 +376,8 @@ export default function ServicesAssetsSelector({
     const budgetLine = budgetStatus(estimatedTotal, budget);
 
     return (
-        // Desktop: a framed box. Phones and tablets: no frame, so the panels get the full width.
-        <div className="lg:rounded-2xl lg:border lg:border-black/15 lg:bg-neutral-50 lg:p-4">
+        // Sits inside the step's container, so it has no frame of its own.
+        <div>
             {/* Phones and tablets: tabs, one panel at a time at full width. */}
             <div role="tablist" aria-label="Services and assets" className="mb-3 grid grid-cols-3 gap-1 rounded-xl bg-neutral-200/70 p-1 lg:hidden">
                 {(
@@ -410,15 +416,14 @@ export default function ServicesAssetsSelector({
                     <PanelHeader title="Selection Panel" />
 
                     <CollapsibleSection
-                        step={1}
                         title="Services Needed"
                         meta={`${selectedServices.length} selected`}
                         open={openSection === 'services'}
                         onToggle={() => toggleSection('services')}
                     >
-                        <StepHint className="mb-3">
+                        <SectionHint>
                             Tick any add-ons you need (optional).{baseFee ? ` ${baseFee.name} is always included.` : ''}
-                        </StepHint>
+                        </SectionHint>
 
                         {services.length === 0 ? (
                             <p className="text-[11px] text-ink-soft">No add-on services are available right now.</p>
@@ -453,7 +458,6 @@ export default function ServicesAssetsSelector({
                     <div className="my-4 border-t border-black/10" />
 
                     <CollapsibleSection
-                        step={2}
                         title="Design Theme"
                         meta={selectedTheme ? selectedTheme.name : 'None yet'}
                         open={openSection === 'theme'}
@@ -465,10 +469,10 @@ export default function ServicesAssetsSelector({
                             </p>
                         ) : (
                             <>
-                                <StepHint className="mb-3">
+                                <SectionHint>
                                     Pick a theme. We start you with a suggested one, and its default assets are already on the layout. Another
                                     theme starts with its own set.
-                                </StepHint>
+                                </SectionHint>
 
                                 <div className="mb-1.5 flex flex-wrap gap-1.5">
                                     {VENUE_FILTERS.map((venue) => (
@@ -539,18 +543,17 @@ export default function ServicesAssetsSelector({
                     <div className="my-4 border-t border-black/10" />
 
                     <CollapsibleSection
-                        step={3}
                         title="Design Assets"
                         meta={`${lines.length} on layout`}
                         open={openSection === 'assets'}
                         onToggle={() => toggleSection('assets')}
                     >
-                        <StepHint className="mb-3">
+                        <SectionHint>
                             {selectedTheme
                                 ? `Tick or untick assets. ${selectedTheme.name}'s set is already ticked, and with nothing ticked the theme's set is used.`
                                 : 'Tick the design assets you would like.'}{' '}
                             Not in the list? Tap <b>Other</b>. Chairs and tables follow your guest count.
-                        </StepHint>
+                        </SectionHint>
 
                         {categories.map((cat) => {
                             const inCategory = assets.filter((a) => a.category === cat);
@@ -620,14 +623,18 @@ export default function ServicesAssetsSelector({
                         mobileTab === 'preview' ? 'flex' : 'hidden',
                     )}
                 >
-                    <PanelHeader title="Design Preview" />
+                    <PanelHeader
+                        title="Design Preview"
+                        aside={
+                            <span className="inline-flex items-center gap-1 rounded-full bg-gold/15 px-2 py-0.5 text-[10px] font-bold whitespace-nowrap text-gold-dark">
+                                <Eye className="size-3" aria-hidden="true" /> Preview only, not the final layout
+                            </span>
+                        }
+                    />
                     {/* Wide (landscape) on phones and tablets so the labels have room; a fixed height on desktop. */}
                     <div className="flex aspect-[4/3] flex-col lg:aspect-auto lg:min-h-0 lg:flex-1">
                         <LayoutPreview themeName={selectedTheme?.name} items={previewItems} expandable />
                     </div>
-                    <StepNote icon={Eye} className="mt-2">
-                        Updates as you pick. <span className="font-bold text-ink">Preview only, not the final layout.</span>
-                    </StepNote>
                 </div>
 
                 {/* ---- Quotation Panel: the totals; every line is in "View full quotation" ---- */}
