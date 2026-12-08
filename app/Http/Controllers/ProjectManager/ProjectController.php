@@ -24,6 +24,7 @@ use App\Services\ExecutionSchedules;
 use App\Services\DesignSpecialistProposals;
 use App\Services\ProjectManagerBilling;
 use App\Services\ProjectManagerLists;
+use App\Support\DemoMode;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -525,6 +526,7 @@ class ProjectController extends Controller
             'status' => $s->schedule_status, // pending (waiting for the PM) | confirmed
             'venue' => (string) $p->serviceRequest->venue,
             'recordFrom' => Carbon::parse($s->start_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE)->toIso8601String(),
+            'recordEarly' => DemoMode::isOn(),
             // Optional for every visit: both slots, with the file when the customer sent one.
             'documents' => collect(SiteAccessDocument::TYPES)->map(function (string $label, string $type) use ($p, $current) {
                 $d = $current->firstWhere('document_type', $type);
@@ -762,6 +764,8 @@ class ProjectController extends Controller
             'link' => $s->meeting_link ?: null,
             // Recording opens at the start time (Philippine time); the page compares it with the clock.
             'recordFrom' => Carbon::parse($s->start_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE)->toIso8601String(),
+            // Demo mode lets the outcome be recorded before the start time.
+            'recordEarly' => DemoMode::isOn(),
         ];
     }
 

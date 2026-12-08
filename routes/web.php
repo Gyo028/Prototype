@@ -16,6 +16,7 @@ use App\Http\Controllers\TechnicalAdmin\ServicesAssetsController;
 use App\Http\Controllers\TechnicalAdmin\DesignThemeController;
 use App\Http\Controllers\TechnicalAdmin\LayoutAssetController;
 use App\Http\Controllers\TechnicalAdmin\DashboardController;
+use App\Http\Controllers\TechnicalAdmin\DemoModeController;
 use App\Http\Controllers\Customer\ServiceRequestController;
 use App\Http\Controllers\Customer\ProjectController as CustomerProjectController;
 use App\Http\Controllers\Customer\BillingController as CustomerBillingController;
@@ -153,6 +154,8 @@ Route::middleware(['auth', 'verified', 'role:technical_admin'])
         Route::patch('employees/{employee}', [EmployeeController::class, 'update'])->name('employees.update');
         Route::patch('employees/{employee}/archive', [EmployeeController::class, 'archive'])->name('employees.archive');
         Route::patch('employees/{employee}/restore', [EmployeeController::class, 'restore'])->name('employees.restore');
+        Route::get('demo-mode', [DemoModeController::class, 'index'])->name('demo-mode');
+        Route::patch('demo-mode', [DemoModeController::class, 'update'])->name('demo-mode.update');
     });
 
 Route::middleware(['auth', 'verified', 'role:customer'])

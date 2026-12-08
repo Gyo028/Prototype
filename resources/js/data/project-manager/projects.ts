@@ -75,6 +75,7 @@ export type OcularBooking = {
     status: 'pending' | 'tentative' | 'confirmed';
     venue: string;
     recordFrom: string; // ISO date-time: the outcome can be recorded from the start time
+    recordEarly: boolean; // demo mode: recording is open before the start time
     documents: BookingDocument[]; // third-party venues only
 };
 
@@ -226,6 +227,7 @@ export type ConsultationBooking = {
     place: string | null;
     link: string | null;
     recordFrom: string; // ISO date-time: the outcome can be recorded from the start time
+    recordEarly: boolean; // demo mode: recording is open before the start time
 };
 
 /** An earlier consultation booking that was closed (sent by the backend only). */

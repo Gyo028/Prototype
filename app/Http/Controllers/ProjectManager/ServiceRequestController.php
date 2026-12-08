@@ -291,6 +291,7 @@ class ServiceRequestController extends Controller
             'startTime' => $r->event_start_time ? substr($r->event_start_time, 0, 5) : '',
             'endTime' => $r->event_end_time ? substr($r->event_end_time, 0, 5) : '',
             'venue' => $r->venue,
+            'venueMap' => $r->venueMapUrl(),
             'venueSetting' => null, // not stored in the database
             'guests' => $r->guest_count,
             'budget' => self::budgetLabel($r),

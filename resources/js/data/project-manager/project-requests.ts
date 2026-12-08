@@ -89,6 +89,7 @@ export type ProjectRequest = {
     startTime: string; // 'HH:mm' (24-hour)
     endTime: string; // 'HH:mm' (24-hour)
     venue: string;
+    venueMap?: string | null; // Google Maps link (sent by the backend)
     venueSetting: 'Indoor' | 'Outdoor' | null; // null: not stored in the database yet
     guests: number | null; // null for Mall Activation (no guest count)
     budget: string; // the budget range the customer picked

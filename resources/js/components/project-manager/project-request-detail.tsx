@@ -10,6 +10,7 @@ import { Pill, cx } from '@/components/dashboard/ui';
 import { REQUESTS_URL } from '@/components/project-manager/project-request-review';
 import { formatDateTime } from '@/components/project-manager/request-details';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import VenueLink from '@/components/venue-link';
 
 /*
  * Project Manager > Service Requests > one request.
@@ -314,7 +315,7 @@ function DetailsTab({ request: r }: { request: RequestDetail }) {
             <Part title="Venue and budget">
                 <Pairs
                     rows={[
-                        [custom ? 'Venue or mall location' : 'Venue', r.venue, requestedNote(r, 'venue')],
+                        [custom ? 'Venue or mall location' : 'Venue', <VenueLink venue={r.venue} mapUrl={r.venueMap} />, requestedNote(r, 'venue')],
                         [r.exactBudget ? 'Budget' : 'Budget range', budgetLabel(r.budgetMin, r.budgetMax), requestedNote(r, 'budget')],
                         ['Reservation fee if approved', peso(r.reservationFee)],
                     ]}

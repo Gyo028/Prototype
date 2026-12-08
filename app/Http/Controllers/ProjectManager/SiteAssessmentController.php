@@ -12,6 +12,7 @@ use App\Services\ConsultationScheduler;
 use App\Services\OcularVisitDeadlines;
 use App\Services\OcularVisitScheduler;
 use App\Services\ProjectNotices;
+use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -213,7 +214,7 @@ class SiteAssessmentController extends Controller
         }
 
         $start = Carbon::parse($visit->start_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE);
-        if ($visit->schedule_status !== ProjectSchedule::STATUS_COMPLETED && $start->isFuture()) {
+        if ($visit->schedule_status !== ProjectSchedule::STATUS_COMPLETED && $start->isFuture() && ! DemoMode::isOn()) {
             $fail('The ocular visit is on '.$start->format('M j, Y, g:i A').'. Record the site assessment after the visit.');
         }
 

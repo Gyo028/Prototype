@@ -11,6 +11,7 @@ use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
 use App\Models\User;
+use App\Support\DemoMode;
 use Database\Seeders\ServiceAssetSeeder;
 use App\Mail\MeetingLinkMail;
 use App\Mail\NoticeMail;
@@ -308,6 +309,18 @@ test('the outcome can only be recorded once the consultation has started', funct
         ->assertInertia(fn (Assert $page) => $page->where('project.consultationBooking', null));
 });
 
+test('with demo mode on, the outcome can be recorded before the consultation starts', function () {
+    DemoMode::set(true);
+
+    $this->actingAs($this->pm)
+        ->get(route('project-manager.projects.show', $this->project))
+        ->assertInertia(fn (Assert $page) => $page->where('project.consultationBooking.recordEarly', true));
+
+    // The booking is tomorrow at 10:00.
+    csSave($this, csPayload(), started: false)->assertSessionHasNoErrors();
+    expect($this->booking->fresh()->schedule_status)->toBe(ProjectSchedule::STATUS_COMPLETED);
+});
+
 test('the page sends the booking, from when it can be recorded, and the earlier bookings', function () {
     $this->project->schedules()->create([
         'schedule_type' => ProjectSchedule::TYPE_CONSULTATION,
@@ -338,6 +351,19 @@ test('unchanged event details leave the request as it was', function () {
     expect($request->guest_count)->toBe(150)
         ->and($request->venue)->toBe('Grand Palace Events Hall, Quezon City')
         ->and($this->booking->fresh()->outcome->request_changes)->toBeNull();
+});
+
+test('a venue changed at the consultation drops the map place picked by the customer', function () {
+    $request = $this->project->serviceRequest;
+    $request->update(['venue_place_id' => 'ChIJgrand', 'venue_latitude' => 14.6507, 'venue_longitude' => 121.0494]);
+
+    csSave($this, csPayload(['venue' => 'Somewhere else, Pasig City']))->assertSessionHasNoErrors();
+
+    $request->refresh();
+    expect($request->venue)->toBe('Somewhere else, Pasig City')
+        ->and($request->venue_place_id)->toBeNull()
+        ->and($request->venue_latitude)->toBeNull()
+        ->and($request->venueMapUrl())->toBe('https://www.google.com/maps/search/?api=1&query=Somewhere%20else%2C%20Pasig%20City');
 });
 
 test('changed event details keep what the customer requested', function () {

@@ -51,6 +51,7 @@ import type {
 } from '@/components/customer/project-types';
 import { Pill, cx } from '@/components/dashboard/ui';
 import { Skeleton } from '@/components/ui/skeleton';
+import VenueLink from '@/components/venue-link';
 
 /*
  * Customer > My Projects > one project: the Plan Project progress page.
@@ -207,7 +208,7 @@ export default function ProjectFolder({
                                     <MessagesSquare className="size-4 shrink-0" /> Talk through your request with our team
                                 </span>
                             ) : step.key === 'ocular_visit' ? (
-                                ocularVisitMeta(project.venue, ocularVisit)
+                                ocularVisitMeta(project.venue, project.venueMap, ocularVisit)
                             ) : step.key === 'design' ? (
                                 <span className="inline-flex items-center gap-1.5">
                                     <Palette className="size-4 shrink-0" /> Design and final quotation, prepared by our team
@@ -223,7 +224,7 @@ export default function ProjectFolder({
                             ) : step.key === 'installation' ? (
                                 <>
                                     <span className="inline-flex items-center gap-1.5">
-                                        <MapPin className="size-4 shrink-0" /> {project.venue}
+                                        <MapPin className="size-4 shrink-0" /> <VenueLink venue={project.venue} mapUrl={project.venueMap} />
                                     </span>
                                     <span className="inline-flex items-center gap-1.5">
                                         <Truck className="size-4 shrink-0" /> We set up at your venue
@@ -532,7 +533,7 @@ function StepIcon({ step, number }: { step: Step; number: number }) {
 
 /** Title of the selected step, with its state and summary. */
 /** "SM Fairview · My own property · About 2 hours" next to the ocular visit's title (before booking: "Face to face" in place of whose venue). */
-function ocularVisitMeta(venue: string, info: OcularVisitInfo | undefined): ReactNode {
+function ocularVisitMeta(venue: string, mapUrl: string | null | undefined, info: OcularVisitInfo | undefined): ReactNode {
     if (!info) return undefined;
     const visit = info.current ?? info.history.find((s) => s.status === 'completed') ?? null;
     const own = visit?.venueOwnership === 'own_property';
@@ -540,7 +541,7 @@ function ocularVisitMeta(venue: string, info: OcularVisitInfo | undefined): Reac
     return (
         <>
             <span className="inline-flex items-center gap-1.5">
-                <MapPin className="size-4 shrink-0" /> {venue}
+                <MapPin className="size-4 shrink-0" /> <VenueLink venue={venue} mapUrl={mapUrl} />
             </span>
             {visit?.venueOwnership && (
                 <span className="inline-flex items-center gap-1.5">

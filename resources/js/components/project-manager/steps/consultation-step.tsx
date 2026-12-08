@@ -32,6 +32,7 @@ import type { StepProps } from '@/components/project-manager/steps/step-ui';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { Consultation, RequestChanges } from '@/data/project-manager/project-requests';
 import type { ClosedBooking, ConsultationBooking, Project } from '@/data/project-manager/projects';
+import VenueLink from '@/components/venue-link';
 
 /*
  * Project Manager > Projects > Consultation.
@@ -254,10 +255,11 @@ function ModeLine({ mode, place }: { mode: 'online' | 'face_to_face' | null | un
 function BookedCard({ project, booking, onRecord, children }: { project: Project; booking: ConsultationBooking | null; onRecord: () => void; children: ReactNode }) {
     // Recording opens at the start time. The server checks it too.
     const opensAt = booking ? new Date(booking.recordFrom) : null;
-    const canRecord = !opensAt || Date.now() >= opensAt.getTime();
+    const started = !opensAt || Date.now() >= opensAt.getTime();
+    const canRecord = started || booking!.recordEarly;
 
     const days = booking ? daysBetween(todayISO(), booking.date) : 0;
-    const relative = !booking ? null : days < 0 || (days === 0 && canRecord) ? 'Started' : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
+    const relative = !booking ? null : days < 0 || (days === 0 && started) ? 'Started' : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
 
     return (
         <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
@@ -402,7 +404,7 @@ function HeldCard({ project: p, consultation: c, onDecide, canDecide, children }
             <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-black/10 px-4 py-3.5 sm:grid-cols-4 sm:px-5">
                 <Fact label="Ocular visit" value={c.decision === 'Do not proceed' ? '—' : c.ocularVisit.required ? 'Required' : 'Not required'} />
                 <Fact label={custom ? 'Dates' : 'Event'} value={eventValue} note={<Requested changes={changes} keys={custom ? ['date'] : ['date', 'time']} />} wide />
-                <Fact label="Venue" value={p.venue} note={<Requested changes={changes} keys={['venue']} />} />
+                <Fact label="Venue" value={<VenueLink venue={p.venue} mapUrl={p.venueMap} />} note={<Requested changes={changes} keys={['venue']} />} />
                 {p.guests !== null && <Fact label="Guests" value={String(p.guests)} note={<Requested changes={changes} keys={['guests']} />} />}
                 <Fact label="Budget" value={p.budget} note={<Requested changes={changes} keys={['budget']} />} />
             </div>
@@ -440,7 +442,7 @@ function HeldCard({ project: p, consultation: c, onDecide, canDecide, children }
     );
 }
 
-function Fact({ label, value, note, wide = false }: { label: string; value: string; note?: ReactNode; wide?: boolean }) {
+function Fact({ label, value, note, wide = false }: { label: string; value: ReactNode; note?: ReactNode; wide?: boolean }) {
     return (
         <div className={cx('min-w-0', wide && 'col-span-2')}>
             <p className="text-xs text-ink-soft">{label}</p>

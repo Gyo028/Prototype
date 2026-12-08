@@ -34,6 +34,7 @@ import type { StepProps } from '@/components/project-manager/steps/step-ui';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { waitingReason } from '@/data/project-manager/projects';
 import type { BookingDocument, ClosedBooking, OcularBooking, Project, SiteAssessment } from '@/data/project-manager/projects';
+import VenueLink from '@/components/venue-link';
 
 /*
  * Project Manager > Projects > Ocular Visit > the visit and its site assessment, laid out
@@ -189,7 +190,7 @@ function Tile({ date, tone, icon, caption }: { date?: string; tone: Tone; icon?:
 }
 
 /** The venue; older bookings also say whose venue it was (no longer asked). */
-function VenueLine({ ownership, venue }: { ownership: string | null | undefined; venue: string }) {
+function VenueLine({ ownership, venue, mapUrl }: { ownership: string | null | undefined; venue: string; mapUrl?: string | null }) {
     const Icon = ownership === 'own_property' ? Home : ownership === 'third_party' ? Building2 : MapPin;
     const label = ownership === 'own_property' ? "Customer's own property · " : ownership === 'third_party' ? 'Rented venue · ' : '';
     return (
@@ -197,7 +198,7 @@ function VenueLine({ ownership, venue }: { ownership: string | null | undefined;
             <Icon className="mt-0.5 size-4 shrink-0" />
             <span className="min-w-0 break-words">
                 {label}
-                {venue}
+                <VenueLink venue={venue} mapUrl={mapUrl} />
             </span>
         </span>
     );
@@ -258,7 +259,7 @@ function BookedCard({ project, booking, onRecord, children }: { project: Project
     const canConfirm = (pending || toCheck) && !waitingForFile;
 
     const opensAt = new Date(booking.recordFrom);
-    const canRecord = Date.now() >= opensAt.getTime();
+    const canRecord = Date.now() >= opensAt.getTime() || booking.recordEarly;
 
     const confirm = () =>
         router.patch(
@@ -286,7 +287,7 @@ function BookedCard({ project, booking, onRecord, children }: { project: Project
                         <span className="inline-flex items-center gap-1.5">
                             <Clock className="size-4" /> {formatTime(booking.startTime)} – {formatTime(booking.endTime)}
                         </span>
-                        <VenueLine ownership={booking.ownership} venue={booking.venue} />
+                        <VenueLine ownership={booking.ownership} venue={booking.venue} mapUrl={project.venueMap} />
                     </div>
                 </div>
             </div>
@@ -677,7 +678,7 @@ function HeldCard({ project, assessment: a, onUpdate, children }: { project: Pro
                                 <Clock className="size-4" /> {formatTime(a.startTime)} – {formatTime(a.endTime)}
                             </span>
                         )}
-                        {a.ownership !== undefined && <VenueLine ownership={a.ownership} venue={project.venue} />}
+                        {a.ownership !== undefined && <VenueLine ownership={a.ownership} venue={project.venue} mapUrl={project.venueMap} />}
                         <span>
                             Recorded by {a.recordedBy}, {formatDateTime(a.recordedAt)}
                         </span>

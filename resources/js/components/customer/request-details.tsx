@@ -674,7 +674,7 @@ export function Block({ title, children }: { title: string | null; children: Rea
 }
 
 /** Label/value pairs, two columns (one on phones). An optional third item is a note under the value. */
-export function Pairs({ rows, columns = 2 }: { rows: ([string, string] | [string, string, string | null])[]; columns?: 2 | 3 | 4 }) {
+export function Pairs({ rows, columns = 2 }: { rows: ([string, ReactNode] | [string, ReactNode, string | null])[]; columns?: 2 | 3 | 4 }) {
     return (
         <dl
             className={cx(

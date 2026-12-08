@@ -123,6 +123,7 @@ class RequestController extends Controller
             'startTime' => $r->event_start_time ? substr($r->event_start_time, 0, 5) : null,
             'endTime' => $r->event_end_time ? substr($r->event_end_time, 0, 5) : null,
             'venue' => $r->venue,
+            'venueMap' => $r->venueMapUrl(),
             'guests' => $r->guest_count,
             'budgetMin' => (float) $r->budget_min,
             'budgetMax' => $r->budget_max === null ? null : (float) $r->budget_max,

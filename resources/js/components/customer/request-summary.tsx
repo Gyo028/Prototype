@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { budgetLabel, formatDate, formatTime, formatWhen, peso, requestedNote } from '@/components/customer/project-types';
 import type { RequestDetail, RequestLayout } from '@/components/customer/project-types';
 import { Description, LayoutAndQuotation, Pairs, RequestFiles, spanDays } from '@/components/customer/request-details';
+import VenueLink from '@/components/venue-link';
 
 /*
  * Customer > My Projects > Project Details > View full request.
@@ -83,7 +84,7 @@ export default function RequestSummary({ request: r, layout, isProject }: Props)
                 <Section title="Venue and budget">
                     <Pairs
                         rows={[
-                            [custom ? 'Venue or mall location' : 'Venue', r.venue, requestedNote(r, 'venue')],
+                            [custom ? 'Venue or mall location' : 'Venue', <VenueLink venue={r.venue} mapUrl={r.venueMap} />, requestedNote(r, 'venue')],
                             [r.exactBudget ? 'Budget' : 'Budget range', budgetLabel(r.budgetMin, r.budgetMax), requestedNote(r, 'budget')],
                             ['Reservation fee', peso(r.reservationFee)],
                         ]}

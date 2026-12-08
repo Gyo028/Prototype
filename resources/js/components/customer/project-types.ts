@@ -27,6 +27,7 @@ export type ProjectListItem = {
     startTime: string | null;
     endTime: string | null;
     venue: string;
+    venueMap?: string | null; // Google Maps link
     requestStatus: 'pending' | 'approved' | 'rejected';
     requestDate: string;
     status: ProjectStatusInfo | null;
@@ -194,6 +195,7 @@ export type ProjectDetail = {
     startTime: string | null;
     endTime: string | null;
     venue: string;
+    venueMap?: string | null; // Google Maps link
     guests: number | null;
     budgetMin: number;
     budgetMax: number | null;
@@ -378,6 +380,7 @@ export type RequestDetail = {
     startTime: string | null;
     endTime: string | null;
     venue: string;
+    venueMap?: string | null; // Google Maps link
     guests: number | null;
     budgetMin: number;
     budgetMax: number | null;

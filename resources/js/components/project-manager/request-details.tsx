@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Pill, cx } from '@/components/dashboard/ui';
 import type { PillTone } from '@/components/dashboard/ui';
 import type { Consultation, ProjectRequest, RequestStatus } from '@/data/project-manager/project-requests';
+import VenueLink from '@/components/venue-link';
 
 /*
  * Pieces shared by the Service Requests and Projects pages.
@@ -102,7 +103,7 @@ export function RequestDetails({ request: r, tabbed = false }: { request: Projec
                     <Detail label="Budget">{r.budget}</Detail>
                     <div className="col-span-2">
                         <Detail label="Venue">
-                            {r.venue}
+                            <VenueLink venue={r.venue} mapUrl={r.venueMap} />
                             {r.venueSetting && ` (${r.venueSetting})`}
                         </Detail>
                     </div>

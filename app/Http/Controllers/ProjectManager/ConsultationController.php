@@ -14,6 +14,7 @@ use App\Services\ConsultationDeadlines;
 use App\Services\ConsultationScheduler;
 use App\Services\ProjectNotices;
 use App\Services\ReservationFees;
+use App\Support\DemoMode;
 use App\Support\EventTimes;
 use Carbon\CarbonInterface;
 use Closure;
@@ -239,9 +240,13 @@ class ConsultationController extends Controller
         return $serviceRequest->isCustom() ? (bool) ($data['ocularVisitRequired'] ?? false) : true;
     }
 
-    /** Recording waits for the booked consultation's start time (Philippine time). */
+    /** Recording waits for the booked consultation's start time (Philippine time), unless demo mode is on. */
     private static function ensureStarted(ProjectSchedule $booked): void
     {
+        if (DemoMode::isOn()) {
+            return;
+        }
+
         $start = Carbon::parse($booked->start_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE);
 
         if ($start->isFuture()) {

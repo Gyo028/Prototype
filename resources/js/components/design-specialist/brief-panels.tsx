@@ -7,6 +7,7 @@ import { Block, Description, LayoutAndQuotation, Pairs, RequestFiles } from '@/c
 import { Pill } from '@/components/dashboard/ui';
 import type { PillTone } from '@/components/dashboard/ui';
 import type { ConsultationData, OcularVisitData, OutcomeFile, RequestDetailsData } from '@/components/design-specialist/types';
+import VenueLink from '@/components/venue-link';
 
 /*
  * Design Specialist > project > Brief: everything needed to make the design, in
@@ -52,14 +53,14 @@ export function RequestDetailsPanel({ data }: { data: RequestDetailsData }) {
     const r = data.request;
     const custom = r.requestType === 'custom';
 
-    const rows: [string, string, string | null][] = [
+    const rows: [string, ReactNode, string | null][] = [
         [custom ? 'Project' : 'Event type', custom ? (r.projectTitle ?? r.title) : (r.eventType ?? '—'), null],
         [custom ? 'Dates' : 'Date and time', formatWhen(r), custom ? requestedNote(r, 'date') : requestedNote(r, 'date', 'time')],
-        ['Venue', r.venue, requestedNote(r, 'venue')],
-        ...(r.guests ? ([['Guests', String(r.guests), requestedNote(r, 'guests')]] as [string, string, string | null][]) : []),
+        ['Venue', <VenueLink venue={r.venue} mapUrl={r.venueMap} />, requestedNote(r, 'venue')],
+        ...(r.guests ? ([['Guests', String(r.guests), requestedNote(r, 'guests')]] as [string, ReactNode, string | null][]) : []),
         ['Budget', budgetLabel(r.budgetMin, r.budgetMax), requestedNote(r, 'budget')],
         ...(!custom
-            ? ([['Services', r.services.length ? r.services.map((s) => s.name).join(', ') : 'None', null]] as [string, string, string | null][])
+            ? ([['Services', r.services.length ? r.services.map((s) => s.name).join(', ') : 'None', null]] as [string, ReactNode, string | null][])
             : []),
     ];
 

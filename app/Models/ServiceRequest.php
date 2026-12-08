@@ -83,6 +83,37 @@ class ServiceRequest extends Model
         'reviewed_at',
     ];
 
+    /** A venue changed by hand no longer matches the place picked from the suggestions. */
+    protected static function booted(): void
+    {
+        static::saving(function (ServiceRequest $r) {
+            if ($r->exists && $r->isDirty('venue') && ! $r->isDirty('venue_place_id')) {
+                $r->venue_place_id = null;
+                $r->venue_latitude = null;
+                $r->venue_longitude = null;
+            }
+        });
+    }
+
+    /**
+     * A Google Maps link for the venue: the picked place (coordinates and place id)
+     * when the customer chose it from the suggestions, otherwise a search for the
+     * venue as typed. Null when there is no venue.
+     */
+    public function venueMapUrl(): ?string
+    {
+        $venue = trim((string) $this->venue);
+        if ($venue === '') {
+            return null;
+        }
+
+        $query = $this->venue_latitude !== null && $this->venue_longitude !== null
+            ? ['query' => $this->venue_latitude.','.$this->venue_longitude, 'query_place_id' => $this->venue_place_id]
+            : ['query' => $venue];
+
+        return 'https://www.google.com/maps/search/?'.http_build_query(['api' => 1] + array_filter($query), '', '&', PHP_QUERY_RFC3986);
+    }
+
     protected function casts(): array
     {
         return [

@@ -14,6 +14,7 @@ use App\Models\ServiceRequest;
 use App\Models\SiteAccessDocument;
 use App\Models\User;
 use App\Services\OcularVisitScheduler;
+use App\Support\DemoMode;
 use Database\Seeders\ServiceAssetSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
@@ -182,6 +183,20 @@ test('the assessment cannot be recorded before the visit', function () {
     saSave($this, ['report' => saReport()])->assertSessionHasErrors('visit');
 
     expect($this->visit->refresh()->outcome)->toBeNull();
+});
+
+test('with demo mode on, the assessment can be recorded before the visit', function () {
+    DemoMode::set(true);
+    $this->visit->update([
+        'start_datetime' => now()->addDays(3)->toDateString().' 09:00:00',
+        'end_datetime' => now()->addDays(3)->toDateString().' 11:00:00',
+    ]);
+
+    expect(saPageProject($this)['ocularBooking']['recordEarly'])->toBeTrue();
+
+    saSave($this, ['report' => saReport()])->assertSessionHasNoErrors();
+
+    expect($this->visit->refresh()->outcome)->not->toBeNull();
 });
 
 test('updating keeps the report, removes an unticked photo and adds a new one', function () {

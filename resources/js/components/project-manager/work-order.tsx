@@ -8,6 +8,7 @@ import { PROJECTS_URL } from '@/components/project-manager/steps/step-ui';
 import type { StepProps } from '@/components/project-manager/steps/step-ui';
 import { workOrderProblems } from '@/data/project-manager/execution';
 import type { PhaseKey, SetUpHead, WorkOrder } from '@/data/project-manager/execution';
+import VenueLink from '@/components/venue-link';
 
 /*
  * Backlog #33: email the work order to the assigned Fabrication / Installation Head.
@@ -120,7 +121,9 @@ export default function WorkOrderPanel({ project, usingSample, managerName, onSa
                             {project.eventType} · {formatDate(project.eventDate)}
                         </Detail>
                         <Detail label="Customer">{project.customer.name}</Detail>
-                        <Detail label="Venue">{project.venue}</Detail>
+                        <Detail label="Venue">
+                            <VenueLink venue={project.venue} mapUrl={project.venueMap} />
+                        </Detail>
                     </div>
 
                     <div>

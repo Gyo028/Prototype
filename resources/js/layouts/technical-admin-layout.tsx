@@ -1,4 +1,4 @@
-import { Bell, Contact, Globe, House, Package, Users } from 'lucide-react';
+import { Bell, Contact, FlaskConical, Globe, House, Package, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import AppShell from '@/components/dashboard/app-shell';
 import type { ShellItem } from '@/components/dashboard/app-shell';
@@ -9,6 +9,7 @@ export const technicalAdminItems: ShellItem[] = [
     { title: 'Website Content', href: '/technical-admin/website-content', icon: Globe },
     { title: 'Services and Assets', href: '/technical-admin/services-assets', icon: Package },
     { title: 'Employee Records', href: '/technical-admin/employees', icon: Contact },
+    { title: 'Demo Mode', href: '/technical-admin/demo-mode', icon: FlaskConical },
     { title: 'Notifications', href: '/technical-admin/notifications', icon: Bell },
 ];
 
