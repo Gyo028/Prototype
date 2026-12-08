@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Actions\Fortify\CreateNewUser;
 use App\Enums\Role;
 use App\Http\Controllers\Controller;
+use App\Http\Responses\LoginResponse;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,7 +22,8 @@ use Throwable;
  * "Continue with Google" on the login and register pages (Laravel Socialite).
  *
  * Google confirms the email, and the account is found by that email (no Google id is kept):
- *  - a customer account: signed in, and marked verified if it was not yet;
+ *  - a customer account: signed in. One not verified yet is marked verified, and its password
+ *    is replaced (whoever registered it may not own the email);
  *  - a staff account: refused; staff log in with their email and password;
  *  - no account: a customer account is made right away, already verified, with the name and
  *    email from Google (continuing with Google agrees to the terms), and signed in. The
@@ -149,15 +151,22 @@ class GoogleController extends Controller
             return $this->fail('This account is disabled. Please contact us.');
         }
 
-        // Google has confirmed the email.
+        // Google has confirmed the email. An account that was never verified may have been
+        // registered by someone else with this email and a password they know; that password
+        // is replaced with a random one, so only the email's owner gets in (they can set a
+        // password through "Forgot password?").
         if (! $user->hasVerifiedEmail()) {
-            $user->markEmailAsVerified();
+            $user->forceFill([
+                'password' => Str::password(40),
+                'remember_token' => null,
+                'email_verified_at' => now(),
+            ])->save();
         }
 
         Auth::login($user, remember: true);
         $request->session()->regenerate();
 
-        return redirect()->intended(route(Role::Customer->homeRoute()));
+        return LoginResponse::redirectFor($request, $user, route(Role::Customer->homeRoute()));
     }
 
     private function fail(string $message): RedirectResponse

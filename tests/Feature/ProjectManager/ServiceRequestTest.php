@@ -11,7 +11,6 @@ use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
 use App\Models\User;
 use Database\Seeders\ServiceAssetSeeder;
-use App\Mail\NoticeMail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -289,11 +288,40 @@ test('the customer is emailed the decision', function () {
 
     $approved = pmRequest($this->customer);
     $this->actingAs($this->pm)->patch(route('project-manager.service-requests.approve', $approved), ['remarks' => ''])->assertSessionHasNoErrors();
-    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->hasTo('andrea@example.com') && $m->heading === 'Your service request was approved');
+    $project = Project::query()->where('service_request_id', $approved->service_request_id)->firstOrFail();
+    Mail::assertSent(App\Mail\RequestDecisionMail::class, fn (App\Mail\RequestDecisionMail $m) => $m->hasTo('andrea@example.com')
+        && $m->approved
+        && $m->rows[0] === ['Project', $project->project_code]
+        && $m->buttonUrl === route('customer.projects.show', $project));
 
     $rejected = pmRequest($this->customer);
     $this->actingAs($this->pm)->patch(route('project-manager.service-requests.reject', $rejected), ['remarks' => 'Fully booked.'])->assertSessionHasNoErrors();
-    Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Your service request was rejected' && $m->details['Remarks'] === 'Fully booked.');
+    Mail::assertSent(App\Mail\RequestDecisionMail::class, fn (App\Mail\RequestDecisionMail $m) => ! $m->approved
+        && $m->remarks === 'Fully booked.'
+        && $m->buttonUrl === route('customer.new-request'));
+});
+
+test('the decision email reads well: first name, headings and our team', function () {
+    $approved = new App\Mail\RequestDecisionMail(
+        approved: true, firstName: 'Bea', requestCode: 'REQ-S-26-0023',
+        rows: [['Project', 'PRJ-S-26-0019'], ['Request', 'REQ-S-26-0023']],
+        buttonText: 'Book my consultation', buttonUrl: 'http://localhost/customer/projects/19',
+    );
+    $approved->assertHasSubject('Your request has been approved · REQ-S-26-0023');
+    $approved->assertSeeInHtml('Your request has been approved');
+    $approved->assertSeeInHtml('Hi Bea,');
+    $approved->assertSeeInHtml('our team reviewed your request and approved it');
+    $approved->assertSeeInHtml('PRJ-S-26-0019');
+    $approved->assertSeeInHtml('Book my consultation');
+
+    $rejected = new App\Mail\RequestDecisionMail(
+        approved: false, firstName: 'Bea', requestCode: 'REQ-S-26-0024',
+        rows: [['Request', 'REQ-S-26-0024']],
+        buttonText: 'Send a new request', buttonUrl: 'http://localhost/customer/new-request', remarks: 'Fully booked.',
+    );
+    $rejected->assertSeeInHtml('Remarks from our team');
+    $rejected->assertSeeInHtml('Fully booked.');
+    $rejected->assertDontSeeInHtml('Book my consultation');
 });
 
 test('the calendar shows the milestones of approved projects and hides cancelled ones', function () {

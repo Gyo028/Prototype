@@ -26,3 +26,22 @@ Artisan::command('schedules:remind-deadlines', function (App\Services\DeadlineRe
 })->purpose('Email the Heads whose fabrication / installation is due in 2 days');
 
 Illuminate\Support\Facades\Schedule::command('schedules:remind-deadlines')->dailyAt('08:00')->timezone('Asia/Manila');
+// The consultation booking week (ConsultationDeadlines): a reminder 2 days before it ends,
+// and projects with nothing booked by then are cancelled.
+Artisan::command('consultations:remind', function (App\Services\ConsultationDeadlines $deadlines) {
+    $this->info($deadlines->remind().' consultation reminder(s) sent.');
+})->purpose('Remind customers to book their consultation 2 days before their booking week ends');
+
+Artisan::command('consultations:cancel-unbooked', function (App\Services\ConsultationDeadlines $deadlines) {
+    $this->info($deadlines->cancelUnbooked().' project(s) cancelled with no consultation booked.');
+})->purpose('Cancel projects with no consultation booked within a week of approval');
+
+Illuminate\Support\Facades\Schedule::command('consultations:cancel-unbooked')->dailyAt('00:15')->timezone('Asia/Manila');
+Illuminate\Support\Facades\Schedule::command('consultations:remind')->dailyAt('08:05')->timezone('Asia/Manila');
+
+// The evening before each consultation, the customer and the Project Manager are reminded (ConsultationReminders).
+Artisan::command('consultations:remind-tomorrow', function (App\Services\ConsultationReminders $reminders) {
+    $this->info($reminders->sendForTomorrow().' consultation(s) tomorrow: reminders sent.');
+})->purpose("Remind the customer and the Project Manager of tomorrow's consultations");
+
+Illuminate\Support\Facades\Schedule::command('consultations:remind-tomorrow')->dailyAt('18:00')->timezone('Asia/Manila');

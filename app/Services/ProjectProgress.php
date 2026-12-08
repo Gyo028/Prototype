@@ -425,12 +425,17 @@ class ProjectProgress
 
         if ($project->status->status_name === ProjectStatus::CANCELLED) {
             $bill = $project->reservationFee;
+            // Why the consultation step stopped it (ConsultationDeadlines), kept on the event's schedule.
+            $remark = $schedules->firstWhere('schedule_type', ProjectSchedule::TYPE_EVENT)?->remarks;
 
             return $action(
                 'This project was cancelled',
-                $bill?->status === Billing::STATUS_OVERDUE
-                    ? 'The reservation fee was not paid by '.$this->day($bill->due_date, true).'. Contact us if you would like to start a new request.'
-                    : 'Contact us if you would like to start a new request.',
+                match (true) {
+                    $bill?->status === Billing::STATUS_OVERDUE => 'The reservation fee was not paid by '.$this->day($bill->due_date, true).'. Contact us if you would like to start a new request.',
+                    $remark === ConsultationDeadlines::UNBOOKED_REMARK => 'No consultation was booked within a week of approval. Send a new request if you would still like us to style your event.',
+                    $remark === ConsultationDeadlines::NO_SHOW_REMARK => 'You were not able to attend your consultation. Send a new request if you would still like us to style your event.',
+                    default => 'Contact us if you would like to start a new request.',
+                },
             );
         }
 
@@ -454,7 +459,14 @@ class ProjectProgress
                     return $action('Waiting for your consultation outcome', 'Our Project Manager is recording the results of your consultation.');
                 }
 
-                return $action('Book your consultation', 'Pick a date and time to meet our Project Manager.', true, 'Book now');
+                $bookBy = app(ConsultationScheduler::class)->latestDate($project);
+
+                return $action(
+                    'Book your consultation',
+                    'Pick a date and time to meet our team by '.$bookBy->format('D, M j').', or this project will be cancelled.',
+                    true,
+                    'Book now',
+                );
 
             case 'ocular_visit':
                 if ($this->feeOutstanding($project)) {

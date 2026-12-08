@@ -10,6 +10,8 @@ use App\Models\EventType;
 use App\Models\LayoutAsset;
 use App\Models\Service;
 use App\Models\ServiceRequest;
+use App\Models\ServiceRequestFile;
+use App\Models\ServiceRequestService;
 use App\Services\PreliminaryLayouts;
 use App\Services\RequestDates;
 use App\Services\VenuePlaces;
@@ -191,15 +193,22 @@ class ServiceRequestController extends Controller
                     $layouts->save($serviceRequest, $theme, $items, $servicesTotal);
                 }
 
+                $fileRows = [];
                 foreach ($request->file('files', []) as $file) {
                     // Like every customer file: customers/{customer}/requests/{request}/…
                     $path = $file->store("customers/{$customer->customer_id}/requests/{$serviceRequest->service_request_id}");
                     $storedPaths[] = $path;
 
-                    $serviceRequest->files()->create([
+                    $fileRows[] = [
+                        'service_request_id' => $serviceRequest->service_request_id,
                         'file_name' => Str::limit($file->getClientOriginalName(), 255, ''),
                         'file_path' => $path,
-                    ]);
+                    ];
+                }
+
+                // All the files' rows in one insert.
+                if ($fileRows !== []) {
+                    ServiceRequestFile::query()->insert($fileRows);
                 }
             });
         } catch (Throwable $e) {
@@ -229,6 +238,7 @@ class ServiceRequestController extends Controller
     private function saveServices(ServiceRequest $serviceRequest, array $serviceIds, int $guests): float
     {
         $total = 0.0;
+        $rows = [];
 
         $baseFee = Service::query()->where('service_name', Service::BASE_FEE_NAME)->firstOrFail();
         $addOns = Service::query()->whereIn('service_id', $serviceIds)->orderBy('service_id')->get();
@@ -240,13 +250,17 @@ class ServiceRequestController extends Controller
             $subtotal = round((float) $service->price * $quantity, 2);
             $total += $subtotal;
 
-            $serviceRequest->services()->create([
+            $rows[] = [
+                'service_request_id' => $serviceRequest->service_request_id,
                 'service_id' => $service->service_id,
                 'quantity' => $quantity,
                 'unit_price' => $service->price,
                 'subtotal' => $subtotal,
-            ]);
+            ];
         }
+
+        // All the services in one insert.
+        ServiceRequestService::query()->insert($rows);
 
         return $total;
     }

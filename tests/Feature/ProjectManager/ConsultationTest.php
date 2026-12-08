@@ -504,3 +504,14 @@ test('a face-to-face consultation gets no meeting link', function () {
 
     Mail::assertNothingSent();
 });
+test('"Customer did not attend" cancels the project and asks the customer to send a new request', function () {
+    Mail::fake();
+
+    csSave($this, ['outcome' => 'Customer did not attend', 'summary' => 'Nobody joined the call.'])->assertSessionHasNoErrors();
+
+    expect($this->booking->fresh()->schedule_status)->toBe(ProjectSchedule::STATUS_CANCELLED)
+        ->and($this->project->fresh()->current_status_id)->toBe(ProjectStatus::idFor(ProjectStatus::CANCELLED));
+
+    Mail::assertSent(App\Mail\CustomerNoticeMail::class, fn (App\Mail\CustomerNoticeMail $m) => $m->heading === 'Your project was cancelled'
+        && $m->buttonUrl === route('customer.new-request'));
+});

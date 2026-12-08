@@ -267,14 +267,15 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
                 <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
                     <BookingGuide
                         steps={[
-                            { title: 'Pick a date and time', hint: `Mon–Sat, at least ${rules.leadDays} days ahead`, done: !!slot.date && !!slot.time },
-                            { title: 'Tell us whose venue it is', hint: 'Your own, or rented', done: !!ownership },
+                            { title: 'Pick a date and time', short: 'Date', hint: `Mon–Sat, ${rules.leadDays}+ days ahead`, done: !!slot.date && !!slot.time },
+                            { title: 'Tell us whose venue it is', short: 'Venue', hint: 'Your own, or rented', done: !!ownership },
                             {
                                 title: 'Add site access documents',
+                                short: 'Papers',
                                 hint: ownership === 'own_property' ? 'Not needed for your own property' : 'Rented venues only · optional now',
                                 done: ownership === 'own_property' || (ownership === 'third_party' && !!files.authorizationLetter && !!files.venuePermit),
                             },
-                            { title: 'Book', hint: 'Check your booking below', done: false },
+                            { title: 'Book', short: 'Book', hint: 'Check your booking below', done: false },
                         ]}
                     />
 

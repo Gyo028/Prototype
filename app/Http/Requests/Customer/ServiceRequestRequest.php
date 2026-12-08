@@ -118,9 +118,12 @@ class ServiceRequestRequest extends FormRequest
             'serviceIds.*' => [
                 'integer', 'distinct',
                 // Active add-on services only: the Event Styling fee is added automatically.
-                Rule::exists('services', 'service_id')->where(
-                    fn ($query) => $query->where('status', 'active')->where('service_name', '!=', Service::BASE_FEE_NAME)
-                ),
+                // One query for the whole list (addOnIds()), not one per ticked service.
+                function (string $attribute, mixed $value, Closure $fail) {
+                    if (! in_array((int) $value, $this->addOnIds(), true)) {
+                        $fail('Choose only services from the list.');
+                    }
+                },
             ],
 
             // The preliminary layout.
@@ -184,6 +187,24 @@ class ServiceRequestRequest extends FormRequest
         };
     }
 
+    /** @var list<int>|null */
+    private ?array $addOnIds = null;
+
+    /**
+     * The ids of the active add-on services (not the Event Styling fee), read once.
+     *
+     * @return list<int>
+     */
+    private function addOnIds(): array
+    {
+        return $this->addOnIds ??= Service::query()
+            ->where('status', 'active')
+            ->where('service_name', '!=', Service::BASE_FEE_NAME)
+            ->pluck('service_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+    }
+
     /** @return array<string, string> */
     public function messages(): array
     {
@@ -221,7 +242,6 @@ class ServiceRequestRequest extends FormRequest
             'guests.min' => 'Enter the expected number of guests.',
             'guests.max' => 'Enter a valid number of guests.',
             'serviceIds.array' => 'Choose only services from the list.',
-            'serviceIds.*.exists' => 'Choose only services from the list.',
             'themeId.exists' => 'Choose one of the design themes for your event type.',
             'themeId.integer' => 'Choose one of the design themes for your event type.',
             'assetIds.*.integer' => 'Choose only design assets from the list.',

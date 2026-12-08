@@ -16,8 +16,9 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 /*
  * Customer books, reschedules and cancels a consultation.
- * "Today" is fixed at Monday, Nov 16, 2026 (Manila), so the earliest
- * bookable day is Monday, Nov 23. Nov 29 is a Sunday.
+ * "Today" is fixed at Monday, Nov 16, 2026 (Manila), and the request was approved that
+ * morning, so the booking week runs from Tuesday, Nov 17 to Monday, Nov 23.
+ * Nov 22 is a Sunday.
  */
 
 beforeEach(function () {
@@ -72,6 +73,7 @@ function csProject(Customer $customer, string $status = ProjectStatus::CONSULTAT
         'budget_min' => 250000,
         'budget_max' => 500000,
         'request_status' => ServiceRequest::STATUS_APPROVED,
+        'reviewed_at' => '2026-11-16 09:00',
     ]);
 
     $project = Project::create([
@@ -141,7 +143,7 @@ test('a customer cannot open someone else\'s project', function () {
     $this->actingAs($otherUser)->post(csUrl($this->project), csBook())->assertNotFound();
 });
 
-test('the folder offers Monday to Saturday slots from 7 days ahead, without taken ones', function () {
+test('the folder offers Monday to Saturday slots within the booking week, without taken ones', function () {
     // Another customer's consultation takes Nov 23, 10:00.
     [, $other] = csCustomer();
     csProject($other)->schedules()->create([
@@ -156,13 +158,14 @@ test('the folder offers Monday to Saturday slots from 7 days ahead, without take
             ->component('customer/project-show')
             ->where('consultation.canBook', true)
             ->where('consultation.officeAddress', fn (string $address) => str_starts_with($address, "GR3AT A's office, "))
-            ->where('rules.earliestDate', '2026-11-23')
-            ->where('rules.latestDate', '2027-01-15')
-            ->missing('availableSlots.2026-11-22') // too soon
-            ->missing('availableSlots.2026-11-29') // Sunday
+            ->where('rules.earliestDate', '2026-11-17')
+            ->where('rules.latestDate', '2026-11-23')
+            ->where('rules.bookBy', '2026-11-23')
+            ->missing('availableSlots.2026-11-16') // today
+            ->missing('availableSlots.2026-11-22') // Sunday
             ->where('availableSlots.2026-11-23', ['09:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'])
-            ->has('availableSlots.2026-11-24', 8)
-            ->missing('availableSlots.2027-01-16')); // event day
+            ->has('availableSlots.2026-11-21', 8)
+            ->missing('availableSlots.2026-11-24')); // after the booking week
 });
 
 /* ---------------- Booking ---------------- */
@@ -186,11 +189,11 @@ test('a booking must follow the slot rules', function (array $data, string $fiel
 
     expect(csConsultations($this->project))->toHaveCount(0);
 })->with([
-    'less than 7 days ahead' => [['date' => '2026-11-20'], 'time'],
-    'a Sunday' => [['date' => '2026-11-29'], 'time'],
+    'today' => [['date' => '2026-11-16'], 'time'],
+    'a Sunday' => [['date' => '2026-11-22'], 'time'],
     'before 9 AM' => [['time' => '08:00'], 'time'],
     'at 5 PM' => [['time' => '17:00'], 'time'],
-    'on the event date' => [['date' => '2027-01-16'], 'time'],
+    'after the booking week' => [['date' => '2026-11-24'], 'time'],
     'no meeting mode' => [['meetingMode' => ''], 'meetingMode'],
     'an unknown meeting mode' => [['meetingMode' => 'phone'], 'meetingMode'],
     'no date' => [['date' => ''], 'date'],
@@ -211,7 +214,7 @@ test('rescheduling can change the meeting place', function () {
 
     $this->actingAs($this->user)
         ->patch(csUrl($this->project, 'reschedule'), csBook([
-            'date' => '2026-11-25',
+            'date' => '2026-11-21',
             'meetingMode' => 'face_to_face',
             'meetingPlace' => "GR3AT A's office, Altezza, Deparo, Caloocan City, Philippines",
             'reason' => 'Closer to the office.',
@@ -256,11 +259,11 @@ test('rescheduling needs a reason and keeps the old booking as cancelled', funct
     $this->actingAs($this->user)->post(csUrl($this->project), csBook());
 
     $this->actingAs($this->user)
-        ->patch(csUrl($this->project, 'reschedule'), csBook(['date' => '2026-11-25', 'time' => '14:00']))
+        ->patch(csUrl($this->project, 'reschedule'), csBook(['date' => '2026-11-21', 'time' => '14:00']))
         ->assertSessionHasErrors('reason');
 
     $this->actingAs($this->user)
-        ->patch(csUrl($this->project, 'reschedule'), csBook(['date' => '2026-11-25', 'time' => '14:00', 'reason' => 'Out of town that day.']))
+        ->patch(csUrl($this->project, 'reschedule'), csBook(['date' => '2026-11-21', 'time' => '14:00', 'reason' => 'Out of town that day.']))
         ->assertSessionHasNoErrors();
 
     [$old, $new] = csConsultations($this->project)->all();
@@ -269,7 +272,7 @@ test('rescheduling needs a reason and keeps the old booking as cancelled', funct
         ->and($old->remarks)->toBe('Rescheduled: Out of town that day.')
         ->and($old->changed_by)->toBe($this->user->id)
         ->and($new->schedule_status)->toBe(ProjectSchedule::STATUS_CONFIRMED)
-        ->and($new->start_datetime->format('Y-m-d H:i'))->toBe('2026-11-25 14:00');
+        ->and($new->start_datetime->format('Y-m-d H:i'))->toBe('2026-11-21 14:00');
 });
 
 test('cancelling needs a reason, and a new consultation can be booked afterwards', function () {
@@ -303,4 +306,107 @@ test('nothing to reschedule or cancel without a booking', function () {
     $this->actingAs($this->user)
         ->patch(csUrl($this->project, 'cancel'), ['reason' => 'Changed my mind.'])
         ->assertSessionHasErrors('consultation');
+});
+
+/* ---------------- The booking week ---------------- */
+
+test('rescheduling must stay within the booking week', function () {
+    $this->actingAs($this->user)->post(csUrl($this->project), csBook())->assertSessionHasNoErrors();
+
+    $this->actingAs($this->user)
+        ->patch(csUrl($this->project, 'reschedule'), csBook(['date' => '2026-11-24', 'reason' => 'Busy that week.']))
+        ->assertSessionHasErrors('time');
+});
+
+test('booking closes once the booking week is over', function () {
+    Carbon::setTestNow(Carbon::parse('2026-11-24 10:00', 'Asia/Manila'));
+
+    $this->actingAs($this->user)->post(csUrl($this->project), csBook(['date' => '2026-11-25']))->assertSessionHasErrors('consultation');
+    expect(csConsultations($this->project))->toHaveCount(0);
+});
+
+test("a slot taken by another Project Manager's appointment is still free", function () {
+    [, $other] = csCustomer();
+    $otherPm = Employee::create([
+        'position_id' => EmployeePosition::where('position_name', 'Project Manager')->value('position_id'),
+        'first_name' => 'Lea',
+        'last_name' => 'Cruz',
+        'contact_number' => '09181113333',
+        'email' => 'lea@example.com',
+    ]);
+    $otherProject = csProject($other);
+    $otherProject->update(['project_manager_id' => $otherPm->employee_id]);
+    $otherProject->schedules()->create([
+        'schedule_type' => ProjectSchedule::TYPE_CONSULTATION,
+        'start_datetime' => '2026-11-23 09:00',
+        'end_datetime' => '2026-11-23 10:00',
+        'schedule_status' => ProjectSchedule::STATUS_CONFIRMED,
+    ]);
+
+    $this->actingAs($this->user)->post(csUrl($this->project), csBook())->assertSessionHasNoErrors();
+});
+
+test('an unbooked project is reminded 2 days before the week ends, then cancelled after it', function () {
+    Illuminate\Support\Facades\Mail::fake();
+    $this->user->forceFill(['email' => 'andrea@example.com'])->save();
+    $deadlines = app(App\Services\ConsultationDeadlines::class);
+
+    // Nov 21: the week ends on Nov 23.
+    Carbon::setTestNow(Carbon::parse('2026-11-21 08:00', 'Asia/Manila'));
+    expect($deadlines->remind())->toBe(1)
+        ->and($deadlines->cancelUnbooked())->toBe(0);
+    Illuminate\Support\Facades\Mail::assertSent(App\Mail\CustomerNoticeMail::class, fn ($m) => $m->hasTo('andrea@example.com') && $m->badge === 'Reminder');
+
+    // Nov 23, the last day: not cancelled yet.
+    Carbon::setTestNow(Carbon::parse('2026-11-23 23:00', 'Asia/Manila'));
+    expect($deadlines->cancelUnbooked())->toBe(0);
+
+    // Nov 24: cancelled, and the customer is asked to send a new request.
+    Carbon::setTestNow(Carbon::parse('2026-11-24 00:15', 'Asia/Manila'));
+    expect($deadlines->cancelUnbooked())->toBe(1)
+        ->and($this->project->fresh()->current_status_id)->toBe(ProjectStatus::idFor(ProjectStatus::CANCELLED));
+    Illuminate\Support\Facades\Mail::assertSent(App\Mail\CustomerNoticeMail::class, fn ($m) => $m->heading === 'Your project was cancelled' && $m->buttonUrl === route('customer.new-request'));
+});
+
+test('a booked project is neither reminded nor cancelled', function () {
+    Illuminate\Support\Facades\Mail::fake();
+    $this->actingAs($this->user)->post(csUrl($this->project), csBook())->assertSessionHasNoErrors();
+    $deadlines = app(App\Services\ConsultationDeadlines::class);
+
+    Carbon::setTestNow(Carbon::parse('2026-11-21 08:00', 'Asia/Manila'));
+    expect($deadlines->remind())->toBe(0);
+
+    Carbon::setTestNow(Carbon::parse('2026-11-24 00:15', 'Asia/Manila'));
+    expect($deadlines->cancelUnbooked())->toBe(0)
+        ->and($this->project->fresh()->current_status_id)->toBe(ProjectStatus::idFor(ProjectStatus::CONSULTATION));
+});
+
+test("the evening before, the customer is reminded of tomorrow's consultation", function () {
+    Illuminate\Support\Facades\Mail::fake();
+    $this->user->forceFill(['email' => 'andrea@example.com'])->save();
+    $this->actingAs($this->user)
+        ->post(csUrl($this->project), csBook(['meetingMode' => 'face_to_face', 'meetingPlace' => 'Café Lorenzo, Quezon City']))
+        ->assertSessionHasNoErrors(); // Nov 23, 9:00 AM
+    $reminders = app(App\Services\ConsultationReminders::class);
+
+    // Two days before: nothing yet.
+    Carbon::setTestNow(Carbon::parse('2026-11-21 18:00', 'Asia/Manila'));
+    expect($reminders->sendForTomorrow())->toBe(0);
+
+    // The evening before.
+    Carbon::setTestNow(Carbon::parse('2026-11-22 18:00', 'Asia/Manila'));
+    expect($reminders->sendForTomorrow())->toBe(1);
+    Illuminate\Support\Facades\Mail::assertSent(App\Mail\CustomerNoticeMail::class, fn (App\Mail\CustomerNoticeMail $m) => $m->hasTo('andrea@example.com')
+        && $m->heading === 'Your consultation is tomorrow'
+        && in_array(['Place', 'Café Lorenzo, Quezon City'], $m->rows, true)
+        && in_array(['Time', '9:00 AM – 10:00 AM'], $m->rows, true));
+});
+
+test('a cancelled consultation gets no reminder', function () {
+    Illuminate\Support\Facades\Mail::fake();
+    $this->actingAs($this->user)->post(csUrl($this->project), csBook());
+    $this->actingAs($this->user)->patch(csUrl($this->project, 'cancel'), ['reason' => 'Still deciding.'])->assertSessionHasNoErrors();
+
+    Carbon::setTestNow(Carbon::parse('2026-11-22 18:00', 'Asia/Manila'));
+    expect(app(App\Services\ConsultationReminders::class)->sendForTomorrow())->toBe(0);
 });

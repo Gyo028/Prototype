@@ -10,6 +10,7 @@ use App\Models\Project;
 use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Models\ServiceRequest;
+use App\Services\ConsultationDeadlines;
 use App\Services\ConsultationScheduler;
 use App\Services\ProjectNotices;
 use App\Services\ReservationFees;
@@ -39,8 +40,10 @@ use Illuminate\Validation\ValidationException;
  *      Proceed         → the reservation fee bill is issued
  *      On hold         → the customer is still deciding; see decide()
  *      Do not proceed  → the project is cancelled (a reason is required)
- *  - Rescheduled / Customer did not attend: the booking is closed with the PM's note as
- *    its remarks, and the customer books a new consultation.
+ *  - Rescheduled: the booking is closed with the PM's note as its remarks, and the customer
+ *    books again within the same booking week (ConsultationScheduler).
+ *  - Customer did not attend: the booking is closed and the project is cancelled; the
+ *    customer is emailed to send a new request (ConsultationDeadlines).
  *
  * decide() records the final decision of a project that was put on hold.
  */
@@ -102,6 +105,12 @@ class ConsultationController extends Controller
                 'remarks' => Str::limit(($data['outcome'] === 'Rescheduled' ? 'Rescheduled: ' : 'Customer did not attend: ').$summary, 255, ''),
                 'changed_by' => $request->user()->id,
             ]);
+
+            // A no-show cancels the project; the customer is asked to send a new request.
+            // Rescheduled: the customer books again within the same booking week.
+            if ($data['outcome'] === 'Customer did not attend') {
+                app(ConsultationDeadlines::class)->cancelNoShow($project);
+            }
 
             return back();
         }

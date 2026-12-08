@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\ProjectManager;
 
 use App\Http\Controllers\Controller;
-use App\Mail\NoticeMail;
+use App\Mail\RequestDecisionMail;
 use App\Http\Controllers\Customer\ProjectController as CustomerProjectController;
 use App\Http\Controllers\Customer\RequestController as CustomerRequestController;
 use App\Models\Employee;
@@ -17,6 +17,7 @@ use App\Services\ProjectManagerLists;
 use App\Services\ProjectNotices;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -155,33 +156,57 @@ class ServiceRequestController extends Controller
     }
 
     /**
-     * Emails the customer the decision. Approved: prompts them to book a consultation.
-     * Rejected: includes the remarks.
+     * Emails the customer the decision (RequestDecisionMail). Approved: the new project and
+     * a button to book the consultation. Rejected: our team's remarks and a button to send
+     * a new request.
      */
     private static function notifyDecision(ServiceRequest $serviceRequest, bool $approved): void
     {
-        $serviceRequest->loadMissing(['customer.user', 'eventType']);
-        $event = $serviceRequest->isCustom() ? (string) $serviceRequest->project_title : ($serviceRequest->eventType?->event_type_name ?? 'Event');
+        $serviceRequest->loadMissing(['customer.user', 'eventType', 'project']);
+        $custom = $serviceRequest->isCustom();
+        $project = $serviceRequest->project;
 
-        $details = [
-            'Request' => (string) $serviceRequest->request_code,
-            'Event' => $event.' · '.$serviceRequest->start_date->format('M j, Y'),
-            'Decision' => $approved ? 'Approved' : 'Rejected',
-        ];
-        if ($serviceRequest->pm_remarks) {
-            $details['Remarks'] = $serviceRequest->pm_remarks;
+        $rows = [];
+        if ($approved && $project?->project_code) {
+            $rows[] = ['Project', (string) $project->project_code];
+        }
+        $rows[] = ['Request', (string) $serviceRequest->request_code];
+        $rows[] = $custom
+            ? ['Project title', (string) $serviceRequest->project_title]
+            : ['Event', $serviceRequest->eventType?->event_type_name ?? 'Event'];
+
+        if ($custom) {
+            $end = $serviceRequest->end_date ?? $serviceRequest->start_date;
+            $rows[] = ['Target dates', $serviceRequest->start_date->isSameDay($end)
+                ? $serviceRequest->start_date->format('D, M j, Y')
+                : $serviceRequest->start_date->format('M j').' to '.$end->format('M j, Y')];
+        } else {
+            $time = fn (?string $t) => $t ? Carbon::createFromFormat('H:i', substr($t, 0, 5))->format('g:i A') : null;
+            $from = $time($serviceRequest->event_start_time);
+            $to = $time($serviceRequest->event_end_time);
+            $rows[] = ['Date and time', $serviceRequest->start_date->format('D, M j, Y').($from && $to ? " · {$from} to {$to}" : '')];
         }
 
-        ProjectNotices::send($serviceRequest->customer?->user?->email, new NoticeMail(
-            subjectLine: 'Your service request was '.($approved ? 'approved' : 'rejected')." · {$serviceRequest->request_code}",
-            heading: $approved ? 'Your service request was approved' : 'Your service request was rejected',
-            greeting: 'Hi '.($serviceRequest->customer?->full_name ?? 'there').',',
-            lines: [$approved
-                ? 'Good news! Your request is now a project. Please log in and book your consultation appointment.'
-                : 'We are sorry, we cannot take this request. Please see the remarks below.'],
-            details: $details,
+        $rows[] = ['Venue', (string) $serviceRequest->venue];
+        if (! $custom && $serviceRequest->guest_count) {
+            $rows[] = ['Guests', number_format((int) $serviceRequest->guest_count)];
+        }
+
+        $first = trim((string) $serviceRequest->customer?->first_name);
+
+        ProjectNotices::send($serviceRequest->customer?->user?->email, new RequestDecisionMail(
+            approved: $approved,
+            firstName: $first !== '' ? $first : 'there',
+            requestCode: (string) $serviceRequest->request_code,
+            rows: $rows,
+            buttonText: $approved ? 'Book my consultation' : 'Send a new request',
+            buttonUrl: $approved && $project
+                ? route('customer.projects.show', $project)
+                : route('customer.new-request'),
+            remarks: $approved ? null : $serviceRequest->pm_remarks,
         ));
     }
+
     /** Shows a reference file in the browser, or downloads it with ?download=1. */
     public function file(Request $request, ServiceRequest $serviceRequest, ServiceRequestFile $file): StreamedResponse
     {

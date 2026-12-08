@@ -120,6 +120,9 @@ test('the general holidays follow their rules each year, plus the proclaimed one
 test('the consultation calendar is closed on holidays', function () {
     ddToday('2026-12-05');
     $project = ddProject($this, '2027-03-05');
+    // Approved Dec 23: the consultation booking week runs Dec 24 to 30.
+    $project->serviceRequest->update(['reviewed_at' => '2026-12-23 09:00']);
+    $project->unsetRelation('serviceRequest');
     $scheduler = app(ConsultationScheduler::class);
 
     $slots = $scheduler->availableSlots($project);

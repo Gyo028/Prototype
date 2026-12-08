@@ -206,6 +206,8 @@ test('an ocular visit also blocks the consultation slots it covers', function ()
     ovVisit($this->project, '2026-11-24', '09:00', '11:00');
     $consulting = ovProject(ovCustomer()[1], ProjectStatus::CONSULTATION, null);
     $consulting->update(['customer_proceed_decision' => null]);
+    // Approved Nov 20: its consultation booking week runs Nov 21 to 27.
+    $consulting->serviceRequest->update(['reviewed_at' => '2026-11-20 09:00']);
 
     customerProjectPage($this->actingAs(User::find($consulting->serviceRequest->customer->user_id)), $consulting)
         ->assertInertia(fn (Assert $page) => $page

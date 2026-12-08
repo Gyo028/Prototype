@@ -206,16 +206,32 @@ export default function ConsultationPanel({ projectId, consultation, availableSl
                 <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
                     <BookingGuide
                         steps={[
-                            { title: 'Pick a date', hint: `Mon–Sat, at least ${rules.leadDays} days ahead`, done: !!slot.date },
-                            { title: 'Pick a time', hint: `About ${durationText(rules.slotMinutes)}`, done: !!slot.time },
+                            {
+                                title: 'Pick a date',
+                                short: 'Date',
+                                hint: rules.bookBy ? `Mon–Sat, by ${formatDate(rules.bookBy)}` : `Mon–Sat, ${rules.leadDays}+ days ahead`,
+                                done: !!slot.date,
+                            },
+                            { title: 'Pick a time', short: 'Time', hint: durationText(rules.slotMinutes), done: !!slot.time },
                             {
                                 title: 'Choose how to meet',
-                                hint: 'Online, or face to face',
+                                short: 'Meet',
+                                hint: 'Online or in person',
                                 done: slot.meetingMode === 'online' || (slot.meetingMode === 'face_to_face' && !!slot.meetingPlace.trim()),
                             },
-                            { title: 'Book', hint: 'Confirmed right away', done: false },
+                            { title: 'Book', short: 'Book', hint: 'Confirmed right away', done: false },
                         ]}
                     />
+
+                    {/* The booking week: past its last day the project is cancelled (ConsultationDeadlines). */}
+                    {rules.bookBy && (
+                        <p className="flex items-start gap-2 border-b border-amber-300/60 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 sm:px-5">
+                            <CalendarClock className="mt-0.5 size-4 shrink-0" />
+                            <span>
+                                Book by <strong>{formatDate(rules.bookBy)}</strong>, within a week of approval, or this project will be cancelled.
+                            </span>
+                        </p>
+                    )}
 
                     <div className="p-4 sm:p-5">
                         <SlotPicker

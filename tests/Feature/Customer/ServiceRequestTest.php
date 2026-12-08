@@ -581,3 +581,35 @@ test('the full-screen layout view opens for customers', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('customer/layout-view'));
 });
+
+test('a request saves its services, layout items and files in one insert each', function () {
+    Illuminate\Support\Facades\Storage::fake();
+    $addOns = Service::query()->where('status', 'active')->where('service_name', '!=', Service::BASE_FEE_NAME)->limit(3)->pluck('service_id')->all();
+
+    Illuminate\Support\Facades\DB::enableQueryLog();
+    $this->actingAs($this->user)
+        ->post(route('customer.new-request.store'), srStandard([
+            'serviceIds' => $addOns,
+            'files' => [
+                Illuminate\Http\UploadedFile::fake()->image('one.jpg'),
+                Illuminate\Http\UploadedFile::fake()->image('two.jpg'),
+            ],
+        ]))
+        ->assertSessionHasNoErrors();
+
+    $inserts = fn (string $table) => collect(Illuminate\Support\Facades\DB::getQueryLog())
+        ->filter(fn (array $q) => str_starts_with($q['query'], "insert into \"{$table}\""))
+        ->count();
+    expect($inserts('service_request_services'))->toBe(1)
+        ->and($inserts('preliminary_layout_items'))->toBeLessThanOrEqual(1)
+        ->and($inserts('service_request_files'))->toBe(1);
+
+    // The add-on check is one query, not one per service.
+    $checks = collect(Illuminate\Support\Facades\DB::getQueryLog())
+        ->filter(fn (array $q) => str_contains($q['query'], 'from "services"') && str_contains($q['query'], 'count(*)'));
+    expect($checks)->toBeEmpty();
+
+    $request = ServiceRequest::query()->latest('service_request_id')->firstOrFail();
+    expect($request->services()->count())->toBe(count($addOns) + 1)
+        ->and($request->files()->count())->toBe(2);
+});

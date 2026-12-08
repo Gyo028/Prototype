@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import DatePicker from '@/components/customer/date-picker';
+import VenueInput from '@/components/customer/venue-input';
 import { MEETING_MODES, addDaysISO, formatLongDate, formatTime, fromISO, isSunday, meetingModeLabel } from '@/components/customer/project-types';
 import type { AppointmentRules, AppointmentSchedule, MeetingMode } from '@/components/customer/project-types';
 import { Field, Pill, cx, inputClass, textareaClass } from '@/components/dashboard/ui';
@@ -73,20 +74,23 @@ export function SlotPicker({
     aside?: ReactNode;
 }) {
     const Noun = noun[0].toUpperCase() + noun.slice(1);
+    // The consultation's booking week: the last day to book.
+    const bookBy = rules.bookBy ?? null;
     const lastEnd = formatTime(addMinutes(rules.slotTimes[rules.slotTimes.length - 1] ?? '16:00', rules.slotMinutes));
     const firstStart = formatTime(rules.slotTimes[0] ?? '09:00');
 
-    // Fully booked days (every slot taken), and Sundays and holidays with their reason.
+    // Fully booked days (every slot taken), Sundays, and holidays (their own colour), with their reason.
     // Days after the latest one are greyed by the calendar itself (maxDate).
-    const { bookedDates, unavailableDates } = useMemo(() => {
+    const { bookedDates, unavailableDates, holidayDates } = useMemo(() => {
         const booked: string[] = [];
         const out: Record<string, string> = {};
+        const closed: Record<string, string> = {};
         for (let d = rules.earliestDate; d <= rules.latestDate; d = addDaysISO(d, 1)) {
-            if (isSunday(d)) out[d] = `${Noun}s are held Monday to Saturday.`;
-            else if (rules.holidays?.[d]) out[d] = `Closed for ${rules.holidays[d]}.`;
+            if (rules.holidays?.[d]) closed[d] = `Closed for ${rules.holidays[d]}.`;
+            else if (isSunday(d)) out[d] = `${Noun}s are held Monday to Saturday.`;
             else if (!availableSlots[d]) booked.push(d);
         }
-        return { bookedDates: booked, unavailableDates: out };
+        return { bookedDates: booked, unavailableDates: out, holidayDates: closed };
     }, [availableSlots, rules, Noun]);
 
     const open = slot.date ? (availableSlots[slot.date] ?? []) : [];
@@ -103,12 +107,17 @@ export function SlotPicker({
                     onChange={(date) => setSlot({ ...slot, date, time: '' })}
                     minDate={rules.earliestDate}
                     maxDate={rules.latestDate}
-                    afterMaxText={`The ${noun} must be before your event date.`}
+                    afterMaxText={bookBy ? `Please book by ${formatLongDate(bookBy)}, within a week of approval.` : `The ${noun} must be before your event date.`}
                     disabledDates={bookedDates}
                     bookedText="All time slots on this day are taken."
                     unavailableDates={unavailableDates}
-                    tooSoonText={`Please book at least ${rules.leadDays} days ahead.`}
-                    hint={`Monday to Saturday except holidays, ${firstStart} – ${lastEnd}. Book at least ${rules.leadDays} days ahead and before your event date.`}
+                    holidayDates={holidayDates}
+                    tooSoonText={bookBy ? 'Please pick a day from tomorrow on.' : `Please book at least ${rules.leadDays} days ahead.`}
+                    hint={
+                        bookBy
+                            ? `Monday to Saturday except holidays, ${firstStart} – ${lastEnd}. Book by ${formatLongDate(bookBy)}, within a week of approval.`
+                            : `Monday to Saturday except holidays, ${firstStart} – ${lastEnd}. Book at least ${rules.leadDays} days ahead and before your event date.`
+                    }
                     hasError={!!errors.date}
                 />
             </Field>
@@ -211,21 +220,36 @@ export function SlotPicker({
                                 </span>
                             </button>
                         )}
-                        <input
-                            id={`${noun}-place`}
-                            className={inputClass}
-                            disabled={atOffice}
-                            maxLength={placeMax}
-                            placeholder={
-                                atOffice
-                                    ? 'Unselect the office to type another place'
-                                    : officeAddress
-                                      ? 'Or another place, e.g. Café Lorenzo, SM Fairview, Quezon City'
-                                      : 'Café Lorenzo, SM Fairview, Quezon City'
-                            }
-                            value={atOffice ? '' : slot.meetingPlace}
-                            onChange={(e) => setSlot({ ...slot, meetingPlace: e.target.value })}
-                        />
+                        {rules.placeSearch && !atOffice ? (
+                            // Google place suggestions, like the event venue (VenuePlaces).
+                            <VenueInput
+                                id={`${noun}-place`}
+                                endpoint="/customer/venues"
+                                enabled
+                                hint={false}
+                                placeholder={officeAddress ? 'Or another place: start typing, e.g. Café Lorenzo' : 'Start typing, e.g. Café Lorenzo'}
+                                value={slot.meetingPlace}
+                                location={null}
+                                onChange={(place) => setSlot({ ...slot, meetingPlace: place.slice(0, placeMax ?? 255) })}
+                                hasError={!!errors.meetingPlace}
+                            />
+                        ) : (
+                            <input
+                                id={`${noun}-place`}
+                                className={inputClass}
+                                disabled={atOffice}
+                                maxLength={placeMax}
+                                placeholder={
+                                    atOffice
+                                        ? 'Unselect the office to type another place'
+                                        : officeAddress
+                                          ? 'Or another place, e.g. Café Lorenzo, SM Fairview, Quezon City'
+                                          : 'Café Lorenzo, SM Fairview, Quezon City'
+                                }
+                                value={atOffice ? '' : slot.meetingPlace}
+                                onChange={(e) => setSlot({ ...slot, meetingPlace: e.target.value })}
+                            />
+                        )}
                         <span className="text-[11px] text-ink-soft">For another place, like a restaurant or a cafe, include the address.</span>
                     </Field>
                 )}

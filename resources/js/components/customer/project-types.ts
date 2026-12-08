@@ -117,6 +117,10 @@ export type AppointmentRules = {
     reasonMax: number;
     /** Closed general holidays in the window: { '2026-12-25': 'Christmas Day' }. */
     holidays?: Record<string, string>;
+    /** The last day to book, when the appointment has a booking week (the consultation). */
+    bookBy?: string | null;
+    /** Face to face: Google place suggestions for where to meet. */
+    placeSearch?: boolean;
 };
 
 export type ConsultationRules = AppointmentRules;

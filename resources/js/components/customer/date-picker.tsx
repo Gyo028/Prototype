@@ -72,6 +72,8 @@ type Props = {
     disabledDates?: string[];
     /** Days that can't be picked for other reasons, shown grey with this reason as the tooltip (e.g. Sundays, fully booked days). */
     unavailableDates?: Record<string, string>;
+    /** Holidays that can't be picked: their own colour, with the name as the tooltip (e.g. "Closed for Christmas Day."). */
+    holidayDates?: Record<string, string>;
     /** Replaces the tooltip of the booked days ("This date is already booked."). */
     bookedText?: string;
     /** Replaces the "too soon" tooltip, which by default talks about the request lead time. */
@@ -92,6 +94,9 @@ const PREVIEW_END_BG = 'rgba(201, 160, 19, 0.45)';
 // Booked days: a muted rose.
 const BOOKED_BG = '#F6DADA';
 const BOOKED_TEXT = '#9B3B3B';
+// Holidays: a soft violet, so they stand apart from booked and other closed days.
+const HOLIDAY_BG = '#EEE8FB';
+const HOLIDAY_TEXT = '#6B4FBB';
 // Every other day that can't be picked (past, too soon, outside the run): grey.
 const GREY_BG = '#EEEEEE';
 const GREY_TEXT = '#A3A3A3';
@@ -146,6 +151,7 @@ export default function DatePicker({
     leadMonths = 1,
     disabledDates = [],
     unavailableDates,
+    holidayDates,
     bookedText,
     tooSoonText,
     hasError,
@@ -288,8 +294,9 @@ export default function DatePicker({
                         const tooLate = !past && !booked && !tooSoon && max !== null && startOfDay(d) > max;
                         // While picking the last day, days before the earliest or after the latest allowed one are out.
                         const outOfRun = !past && !booked && !tooSoon && picking && iso > value && (iso < firstEnd || (!!lastEnd && iso > lastEnd));
-                        const otherReason = !past && !booked && !tooSoon && !tooLate ? unavailableDates?.[iso] : undefined;
-                        const unavailable = past || booked || tooSoon || tooLate || outOfRun || !!otherReason;
+                        const holiday = !past && !booked && !tooSoon && !tooLate ? holidayDates?.[iso] : undefined;
+                        const otherReason = !past && !booked && !tooSoon && !tooLate && !holiday ? unavailableDates?.[iso] : undefined;
+                        const unavailable = past || booked || tooSoon || tooLate || outOfRun || !!holiday || !!otherReason;
 
                         // Why the day can't be picked, shown in the tooltip, in this order: passed, booked,
                         // too soon, another reason, outside the allowed run. A day of another month that can
@@ -303,7 +310,9 @@ export default function DatePicker({
                                 ? (tooSoonText ?? `Requests need at least ${leadText}' notice.`)
                                 : tooLate
                                   ? (afterMaxText ?? 'This date is too far ahead.')
-                                  : otherReason
+                                  : holiday
+                                    ? holiday
+                                    : otherReason
                                   ? otherReason
                                   : outOfRun
                                     ? runText
@@ -330,10 +339,22 @@ export default function DatePicker({
                                 ? RUN_BG
                                 : booked
                                   ? BOOKED_BG
-                                  : unavailable
-                                    ? GREY_BG
+                                  : holiday
+                                    ? HOLIDAY_BG
+                                    : unavailable
+                                      ? GREY_BG
+                                      : undefined;
+                        const textColor = highlighted
+                            ? undefined
+                            : booked
+                              ? BOOKED_TEXT
+                              : holiday
+                                ? HOLIDAY_TEXT
+                                : unavailable
+                                  ? GREY_TEXT
+                                  : outside
+                                    ? OTHER_MONTH_TEXT
                                     : undefined;
-                        const textColor = highlighted ? undefined : booked ? BOOKED_TEXT : unavailable ? GREY_TEXT : outside ? OTHER_MONTH_TEXT : undefined;
 
                         return (
                             <GridCell
@@ -401,6 +422,11 @@ export default function DatePicker({
                 <span className="flex items-center gap-1.5">
                     <span className="inline-block size-2.5 rounded-full bg-white" style={{ border: `1px solid ${OTHER_MONTH_TEXT}` }} /> Other month (tap to pick)
                 </span>
+                {holidayDates && Object.keys(holidayDates).length > 0 && (
+                    <span className="flex items-center gap-1.5">
+                        <span className="inline-block size-2.5 rounded-full" style={{ backgroundColor: HOLIDAY_BG, border: `1px solid ${HOLIDAY_TEXT}80` }} /> Holiday
+                    </span>
+                )}
                 {disabledSet.size > 0 && (
                     <span className="flex items-center gap-1.5">
                         <span className="inline-block size-2.5 rounded-full" style={{ backgroundColor: BOOKED_BG, border: `1px solid ${BOOKED_TEXT}40` }} /> Booked

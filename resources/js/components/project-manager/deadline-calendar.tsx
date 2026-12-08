@@ -52,14 +52,16 @@ export default function DeadlineCalendar({ value, onChange, calendar, loading, r
     const days = revision ? 2 : 3;
 
     // Sundays and holidays, with their reason, between the first and the last day allowed.
-    const closed = useMemo(() => {
+    // Holidays get their own colour in the calendar (holidayDates).
+    const { closed, holidays } = useMemo(() => {
         const out: Record<string, string> = {};
-        if (!calendar || !min) return out;
+        const off: Record<string, string> = {};
+        if (!calendar || !min) return { closed: out, holidays: off };
         for (let d = min; d <= calendar.latest; d = addDaysISO(d, 1)) {
-            if (isSunday(d)) out[d] = 'No deadlines on Sundays.';
-            else if (calendar.holidays[d]) out[d] = `Closed for ${calendar.holidays[d]}.`;
+            if (calendar.holidays[d]) off[d] = `Closed for ${calendar.holidays[d]}.`;
+            else if (isSunday(d)) out[d] = 'No deadlines on Sundays.';
         }
-        return out;
+        return { closed: out, holidays: off };
     }, [calendar, min]);
 
     // Their other deadlines: "Also due: PRJ-S-26-0012, PRJ-C-26-0003"
@@ -89,6 +91,7 @@ export default function DeadlineCalendar({ value, onChange, calendar, loading, r
                 maxDate={calendar.latest}
                 disabledDates={[]}
                 unavailableDates={closed}
+                holidayDates={holidays}
                 tooSoonText={`Give the Design Specialist at least ${days} days.`}
                 afterMaxText={`The deadline must be before the event (${formatDate(eventDate)}).`}
                 markers={markers}

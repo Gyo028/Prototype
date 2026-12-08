@@ -85,6 +85,32 @@ test('a customer is signed in by their Google email, whatever its letter case, a
     expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
 });
 
+test("an account registered by someone else with this email loses that person's password", function () {
+    // Registered with the owner's email and the other person's password, never verified.
+    $user = gsCustomer('owner@example.com', verified: false);
+    $user->forceFill(['password' => 'their-password'])->save();
+    gsGoogle('owner@example.com');
+
+    $this->get('/auth/google/callback?code=abc')->assertRedirect(route('customer.dashboard'));
+    $this->assertAuthenticatedAs($user);
+    expect(Illuminate\Support\Facades\Hash::check('their-password', $user->fresh()->password))->toBeFalse();
+
+    // That password no longer logs in.
+    $this->post(route('logout'));
+    $this->post(route('login.store'), ['email' => 'owner@example.com', 'password' => 'their-password'])->assertSessionHasErrors();
+    $this->assertGuest();
+});
+
+test('a verified account keeps its password when signing in with Google', function () {
+    $user = gsCustomer('verified@example.com');
+    $user->forceFill(['password' => 'my-password'])->save();
+    gsGoogle('verified@example.com');
+
+    $this->get('/auth/google/callback?code=abc');
+
+    expect(Illuminate\Support\Facades\Hash::check('my-password', $user->fresh()->password))->toBeTrue();
+});
+
 test('a staff account is refused and must use its password', function () {
     User::factory()->create(['email' => 'pm@example.com', 'role' => Role::ProjectManager]);
     gsGoogle('pm@example.com');

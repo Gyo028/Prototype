@@ -12,6 +12,7 @@ use App\Models\ProjectSchedule;
 use App\Models\Project;
 use App\Models\User;
 use Carbon\CarbonInterface;
+use Illuminate\Mail\Mailable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -32,7 +33,7 @@ class ProjectNotices
         return self::send($project->serviceRequest?->customer?->user?->email, $mail);
     }
 
-    public static function send(?string $email, NoticeMail $mail): bool
+    public static function send(?string $email, Mailable $mail): bool
     {
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return false;

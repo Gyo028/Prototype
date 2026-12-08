@@ -21,8 +21,8 @@ use Illuminate\Support\Facades\Mail;
 
 /*
  * Emails to the staff member responsible when a customer does something
- * (App\Services\StaffNotifier). "Today" is Monday, Nov 16, 2026 (Manila), so
- * the earliest consultation day is Monday, Nov 23.
+ * (App\Services\StaffNotifier). "Today" is Monday, Nov 16, 2026 (Manila), the day the
+ * request was approved, so its consultation booking week runs to Monday, Nov 23.
  */
 
 beforeEach(function () {
@@ -103,10 +103,25 @@ test('booking a consultation emails the project\'s Project Manager only', functi
     Mail::assertNotQueued(CustomerActionMail::class, fn (CustomerActionMail $m) => $m->hasTo($otherPm->email));
 });
 
+test("the evening before, the Project Manager is reminded with the customer's number", function () {
+    $this->actingAs($this->customerUser)
+        ->post("/customer/projects/{$this->project->project_id}/consultation", ['date' => '2026-11-23', 'time' => '09:00', 'meetingMode' => 'online'])
+        ->assertSessionHasNoErrors();
+
+    Carbon::setTestNow(Carbon::parse('2026-11-22 18:00', 'Asia/Manila'));
+    expect(app(App\Services\ConsultationReminders::class)->sendForTomorrow())->toBe(1);
+
+    Mail::assertQueued(CustomerActionMail::class, fn (CustomerActionMail $m) => $m->hasTo($this->pmUser->email)
+        && str_starts_with($m->subjectLine, 'Consultation tomorrow, 9:00 AM · ')
+        && $m->heading === 'Consultation with Andrea tomorrow'
+        && in_array(['Meeting link', 'Not sent yet'], $m->rows, true)
+        && in_array(["Customer's number", $this->customer->contact_number], $m->rows, true));
+});
+
 test('rescheduling and cancelling include the old date and the customer\'s reason', function () {
     $url = "/customer/projects/{$this->project->project_id}/consultation";
     $this->actingAs($this->customerUser)->post($url, ['date' => '2026-11-23', 'time' => '09:00', 'meetingMode' => 'online']);
-    $this->actingAs($this->customerUser)->patch("{$url}/reschedule", ['date' => '2026-11-25', 'time' => '14:00', 'meetingMode' => 'online', 'reason' => 'Out of town that day'])
+    $this->actingAs($this->customerUser)->patch("{$url}/reschedule", ['date' => '2026-11-21', 'time' => '14:00', 'meetingMode' => 'online', 'reason' => 'Out of town that day'])
         ->assertSessionHasNoErrors();
     $this->actingAs($this->customerUser)->patch("{$url}/cancel", ['reason' => 'We need to talk as a family first'])
         ->assertSessionHasNoErrors();

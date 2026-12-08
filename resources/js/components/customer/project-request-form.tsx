@@ -1086,7 +1086,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                                     disabledDates={dates.fullDays}
                                     bookedText="Fully booked"
                                     tooSoonText="Too soon: events start at least 2 weeks from today."
-                                    unavailableDates={holidayTips}
+                                    holidayDates={holidayTips}
                                     hint="Regular holidays and fully booked days can't be picked. Sundays are open."
                                     hasError={!!errors.eventDate}
                                 />

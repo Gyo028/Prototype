@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Project;
 use App\Models\ProjectSchedule;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
 /**
@@ -14,8 +15,9 @@ use Illuminate\Support\Carbon;
  *  - Monday to Saturday, from 9:00 AM; every slot ends by 5:00 PM. Closed on the
  *    general holidays (Holidays).
  *  - At least 7 days from today, and before the event date (custom: the first day).
- *  - A slot is taken when any active consultation or ocular visit (any project)
- *    overlaps it, since the Project Manager attends both.
+ *  - A slot is taken when an active consultation or ocular visit overlaps it, since the
+ *    Project Manager attends both (scopeBusy(): any project here, the same Project
+ *    Manager's projects for the consultation).
  *  - Booked = confirmed right away (no Project Manager approval).
  *  - The customer can change a booking, with a reason, until the day before it.
  *
@@ -58,7 +60,8 @@ abstract class AppointmentScheduler
         return Carbon::now(self::TIMEZONE)->startOfDay();
     }
 
-    public function earliestDate(): Carbon
+    /** The first day the appointment can be on. The project is optional here; subclasses may use it. */
+    public function earliestDate(?Project $project = null): Carbon
     {
         return $this->today()->addDays(static::LEAD_DAYS);
     }
@@ -67,10 +70,30 @@ abstract class AppointmentScheduler
     public function latestDate(Project $project): Carbon
     {
         $eventStart = Carbon::parse($project->serviceRequest->start_date->toDateString(), self::TIMEZONE);
-        $windowEnd = $this->earliestDate()->addDays(self::MAX_WINDOW_DAYS);
+        $windowEnd = $this->earliestDate($project)->addDays(self::MAX_WINDOW_DAYS);
 
         return $eventStart->subDay()->min($windowEnd);
     }
+
+    /** Shown for a day before earliestDate(). */
+    protected function tooEarlyMessage(Project $project): string
+    {
+        return 'Please book at least '.static::LEAD_DAYS.' days ahead.';
+    }
+
+    /** Shown for a day after latestDate(). */
+    protected function tooLateMessage(Project $project): string
+    {
+        return 'The '.static::NOUN.' must be before your event date.';
+    }
+
+    /**
+     * Narrows the bookings that take a slot. Here: every active consultation and ocular
+     * visit, of any project. ConsultationScheduler keeps only its Project Manager's.
+     *
+     * @param  Builder<ProjectSchedule>  $query
+     */
+    protected function scopeBusy(Builder $query, Project $project): void {}
 
     /** Start times offered each open day, e.g. ['09:00', '10:00', ... '16:00'] for 1-hour slots. */
     public function slotTimes(): array
@@ -133,12 +156,12 @@ abstract class AppointmentScheduler
             return "We're closed on {$holiday}. Please pick another day.";
         }
 
-        if ($day->lt($this->earliestDate())) {
-            return 'Please book at least '.static::LEAD_DAYS.' days ahead.';
+        if ($day->lt($this->earliestDate($project))) {
+            return $this->tooEarlyMessage($project);
         }
 
         if ($day->gt($this->latestDate($project))) {
-            return 'The '.static::NOUN.' must be before your event date.';
+            return $this->tooLateMessage($project);
         }
 
         if (! in_array($time, $this->slotTimes(), true)) {
@@ -147,7 +170,7 @@ abstract class AppointmentScheduler
 
         [$start, $end] = $this->slotBounds($date, $time);
 
-        if ($this->overlapping($start, $end, $ignore)) {
+        if ($this->overlapping($project, $start, $end, $ignore)) {
             return 'This time slot was just taken. Please pick another one.';
         }
 
@@ -162,7 +185,7 @@ abstract class AppointmentScheduler
      */
     public function availableSlots(Project $project): array
     {
-        $from = $this->earliestDate();
+        $from = $this->earliestDate($project);
         $to = $this->latestDate($project);
 
         if ($from->gt($to)) {
@@ -170,6 +193,7 @@ abstract class AppointmentScheduler
         }
 
         $busy = ProjectSchedule::query()
+            ->tap(fn (Builder $q) => $this->scopeBusy($q, $project))
             ->whereIn('schedule_type', self::SLOT_TYPES)
             ->whereIn('schedule_status', ProjectSchedule::ACTIVE_STATUSES)
             ->where('start_datetime', '<', $to->copy()->addDay()->toDateString())
@@ -210,20 +234,23 @@ abstract class AppointmentScheduler
     public function rules(Project $project): array
     {
         return [
-            'earliestDate' => $this->earliestDate()->toDateString(),
+            'earliestDate' => $this->earliestDate($project)->toDateString(),
             'latestDate' => $this->latestDate($project)->toDateString(),
+            // The last day to book, when the appointment has its own booking week (ConsultationScheduler).
+            'bookBy' => null,
             'leadDays' => static::LEAD_DAYS,
             'changeCutoffDays' => self::CHANGE_CUTOFF_DAYS,
             'slotTimes' => $this->slotTimes(),
             'slotMinutes' => static::SLOT_MINUTES,
             // Closed days in the window, shown with their name: ['2026-12-25' => 'Christmas Day']
-            'holidays' => (object) Holidays::between($this->earliestDate(), $this->latestDate($project)),
+            'holidays' => (object) Holidays::between($this->earliestDate($project), $this->latestDate($project)),
         ];
     }
 
-    private function overlapping(CarbonInterface $start, CarbonInterface $end, ?int $ignore): bool
+    private function overlapping(Project $project, CarbonInterface $start, CarbonInterface $end, ?int $ignore): bool
     {
         return ProjectSchedule::query()
+            ->tap(fn (Builder $q) => $this->scopeBusy($q, $project))
             ->whereIn('schedule_type', self::SLOT_TYPES)
             ->whereIn('schedule_status', ProjectSchedule::ACTIVE_STATUSES)
             ->when($ignore !== null, fn ($q) => $q->where('schedule_id', '!=', $ignore))

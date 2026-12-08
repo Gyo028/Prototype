@@ -122,6 +122,26 @@ class StaffNotifier
         ]);
     }
 
+    /** The evening before (ConsultationReminders): who, when and how, with the customer's number. */
+    public function consultationTomorrow(Project $project, ProjectSchedule $s): void
+    {
+        $project->loadMissing('serviceRequest.customer');
+        $contact = (string) $project->serviceRequest->customer?->contact_number;
+
+        $this->toProjectManager($project, [
+            'subject' => 'Consultation tomorrow, '.$s->start_datetime->format('g:i A'),
+            'kicker' => 'Reminder · Consultation',
+            'heading' => 'Consultation with %s tomorrow',
+            'intro' => 'this is a reminder of tomorrow\'s consultation for %s.',
+            'rows' => array_values(array_filter([
+                ...$this->meetingRows($s),
+                $s->meeting_mode === ProjectSchedule::MODE_ONLINE ? ['Meeting link', $s->meeting_link ?: 'Not sent yet'] : null,
+                $contact !== '' ? ['Customer\'s number', $contact] : null,
+            ])),
+            'button' => 'Open the project',
+        ]);
+    }
+
     public function ocularVisitBooked(Project $project, ProjectSchedule $s, int $documentsUploaded): void
     {
         $thirdParty = $s->venue_ownership === ProjectSchedule::VENUE_THIRD_PARTY;

@@ -204,7 +204,7 @@ export default function ProjectFolder({
                         meta={
                             step.key === 'consultation' ? (
                                 <span className="inline-flex items-center gap-1.5">
-                                    <MessagesSquare className="size-4 shrink-0" /> Talk through your event with our Project Manager
+                                    <MessagesSquare className="size-4 shrink-0" /> Talk through your request with our team
                                 </span>
                             ) : step.key === 'ocular_visit' ? (
                                 ocularVisitMeta(project.venue, ocularVisit)
