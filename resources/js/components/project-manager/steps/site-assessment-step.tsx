@@ -14,6 +14,7 @@ import {
     History,
     Home,
     Loader2,
+    MapPin,
     Pencil,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -187,14 +188,16 @@ function Tile({ date, tone, icon, caption }: { date?: string; tone: Tone; icon?:
     );
 }
 
+/** The venue; older bookings also say whose venue it was (no longer asked). */
 function VenueLine({ ownership, venue }: { ownership: string | null | undefined; venue: string }) {
-    const own = ownership === 'own_property';
-    const Icon = own ? Home : Building2;
+    const Icon = ownership === 'own_property' ? Home : ownership === 'third_party' ? Building2 : MapPin;
+    const label = ownership === 'own_property' ? "Customer's own property · " : ownership === 'third_party' ? 'Rented venue · ' : '';
     return (
         <span className="inline-flex min-w-0 items-start gap-1.5">
             <Icon className="mt-0.5 size-4 shrink-0" />
             <span className="min-w-0 break-words">
-                {own ? "Customer's own property" : 'Rented venue'} · {venue}
+                {label}
+                {venue}
             </span>
         </span>
     );
@@ -240,29 +243,33 @@ const DOC_STATUS = {
 } as const;
 
 function BookedCard({ project, booking, onRecord, children }: { project: Project; booking: OcularBooking; onRecord: () => void; children: ReactNode }) {
-    const [reuploading, setReuploading] = useState(false);
+    const [requesting, setRequesting] = useState(false);
     const [rescheduling, setRescheduling] = useState(false);
     const [confirming, setConfirming] = useState(false);
 
     const pending = booking.status === 'pending';
     const docs = booking.documents;
-    const thirdParty = booking.ownership === 'third_party';
     const toCheck = docs.some((d) => d.file?.status === 'submitted');
-    const canConfirm = docs.length > 0 && docs.every((d) => d.file && d.file.status !== 'rejected') && toCheck;
+    // Asked for by our team: a missing document, or a file that was not accepted.
+    const waitingForFile = docs.some((d) => d.requested !== null || d.file?.status === 'rejected');
+    // What can still be asked for: anything not already waiting for the customer.
+    const canRequest = docs.some((d) => d.requested === null && d.file?.status !== 'rejected');
+    // Every booking waits for the PM; a confirmed visit can also have new files to check.
+    const canConfirm = (pending || toCheck) && !waitingForFile;
 
     const opensAt = new Date(booking.recordFrom);
     const canRecord = Date.now() >= opensAt.getTime();
 
     const confirm = () =>
         router.patch(
-            `${PROJECTS_URL}/${project.id}/site-access-documents/confirm`,
+            `${PROJECTS_URL}/${project.id}/ocular-visit/confirm`,
             {},
             {
                 preserveScroll: true,
                 onStart: () => setConfirming(true),
                 onFinish: () => setConfirming(false),
-                onSuccess: () => toast.success('Documents confirmed. The visit is confirmed and the customer was emailed.'),
-                onError: (err) => toast.error(err.documents ?? 'The documents could not be confirmed.'),
+                onSuccess: () => toast.success(pending ? 'Visit confirmed. The customer was emailed.' : 'Documents confirmed.'),
+                onError: (err) => toast.error(err.documents ?? 'The visit could not be confirmed.'),
             },
         );
 
@@ -273,7 +280,7 @@ function BookedCard({ project, booking, onRecord, children }: { project: Project
                 <div className="min-w-0 flex-1 px-4 py-3.5">
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-bold text-ink sm:text-lg">
                         Ocular visit booked
-                        <Pill tone={pending ? 'yellow' : 'green'}>{pending ? 'Waiting for documents' : 'Confirmed'}</Pill>
+                        <Pill tone={pending ? 'yellow' : 'green'}>{pending ? 'Waiting for your review' : 'Confirmed'}</Pill>
                     </p>
                     <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-1 text-sm text-ink-soft">
                         <span className="inline-flex items-center gap-1.5">
@@ -284,47 +291,46 @@ function BookedCard({ project, booking, onRecord, children }: { project: Project
                 </div>
             </div>
 
-            {thirdParty && (
-                <>
-                    <div className="border-t border-black/10 px-4 py-4 sm:px-5">
-                        <h3 className="mb-2.5 text-xs font-bold tracking-wide text-ink-soft uppercase">Site access documents</h3>
-                        {/* Side by side from tablets up. */}
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            {docs.map((d) => (
-                                <DocumentCard key={d.type} doc={d} />
-                            ))}
-                        </div>
+            {/* Site access documents (optional), then confirming the visit. */}
+            <div className="border-t border-black/10 px-4 py-4 sm:px-5">
+                <h3 className="mb-2.5 text-xs font-bold tracking-wide text-ink-soft uppercase">Site access documents (optional)</h3>
+                {/* Side by side from tablets up. */}
+                <div className="grid gap-3 sm:grid-cols-2">
+                    {docs.map((d) => (
+                        <DocumentCard key={d.type} doc={d} />
+                    ))}
+                </div>
+            </div>
+            {(toCheck || pending || waitingForFile) && (
+                <div className="flex flex-col gap-3 border-t border-black/10 bg-[#fcfcfc] px-4 py-3 sm:flex-row sm:items-center sm:px-5">
+                    <p className="flex-1 text-sm text-ink-soft">
+                        {waitingForFile
+                            ? 'Waiting for the customer to upload the documents you asked for. The visit is confirmed once they are in.'
+                            : pending
+                              ? toCheck
+                                  ? 'Check the date and the documents sent, then confirm the visit. Move it if the date does not work.'
+                                  : 'Check the date, then confirm the visit. Move it if the date does not work.'
+                              : 'New files to check: confirm them, or ask for a new upload.'}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 sm:flex">
+                        <button
+                            type="button"
+                            onClick={() => setRequesting(true)}
+                            disabled={!canRequest || confirming}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400 bg-white px-3 py-2 text-sm font-bold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            <FileUp className="size-4" /> Request documents
+                        </button>
+                        <button
+                            type="button"
+                            onClick={confirm}
+                            disabled={!canConfirm || confirming}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gold px-3 py-2 text-sm font-bold text-white hover:bg-gold-dark disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            {confirming ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} {pending ? 'Confirm visit' : 'Confirm documents'}
+                        </button>
                     </div>
-                    {(toCheck || pending) && (
-                        <div className="flex flex-col gap-3 border-t border-black/10 bg-[#fcfcfc] px-4 py-3 sm:flex-row sm:items-center sm:px-5">
-                            <p className="flex-1 text-sm text-ink-soft">
-                                {canConfirm
-                                    ? 'Both documents in? Confirm them to confirm the visit, or ask for a new upload.'
-                                    : docs.some((d) => d.file?.status === 'rejected')
-                                      ? 'Waiting for the customer to upload the new file.'
-                                      : 'Waiting for the customer to upload both documents.'}
-                            </p>
-                            <div className="grid grid-cols-2 gap-2 sm:flex">
-                                <button
-                                    type="button"
-                                    onClick={() => setReuploading(true)}
-                                    disabled={!toCheck || confirming}
-                                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-400 bg-white px-3 py-2 text-sm font-bold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    <FileUp className="size-4" /> Request re-upload
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={confirm}
-                                    disabled={!canConfirm || confirming}
-                                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gold px-3 py-2 text-sm font-bold text-white hover:bg-gold-dark disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                    {confirming ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} Confirm documents
-                                </button>
-                            </div>
-                        </div>
-                    )}
-                </>
+                </div>
             )}
 
             <div className="flex flex-col gap-3 border-t border-black/10 bg-[#fcfcfc] px-4 py-3 sm:flex-row sm:items-center sm:px-5">
@@ -353,7 +359,7 @@ function BookedCard({ project, booking, onRecord, children }: { project: Project
             </div>
             {children}
 
-            {thirdParty && <ReuploadDialog open={reuploading} onOpenChange={setReuploading} projectId={project.id} docs={docs} />}
+            <RequestDocumentsDialog open={requesting} onOpenChange={setRequesting} projectId={project.id} docs={docs} />
             <RescheduleDialog open={rescheduling} onOpenChange={setRescheduling} projectId={project.id} booking={booking} />
         </section>
     );
@@ -364,10 +370,22 @@ function DocumentCard({ doc }: { doc: BookingDocument }) {
 
     if (!f) {
         return (
-            <div className="flex min-h-36 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-black/20 p-4 text-center">
+            <div
+                className={cx(
+                    'flex min-h-36 flex-col items-center justify-center gap-1 rounded-xl border border-dashed p-4 text-center',
+                    doc.requested !== null ? 'border-red-300 bg-red-50/40' : 'border-black/20',
+                )}
+            >
                 <FileText className="size-6 text-ink-soft" />
                 <p className="text-sm font-bold text-ink">{doc.label}</p>
-                <Pill tone="yellow">Waiting for customer</Pill>
+                {doc.requested !== null ? (
+                    <>
+                        <Pill tone="red">Requested · waiting for customer</Pill>
+                        {doc.requested && <p className="text-xs break-words text-red-700">Reason: {doc.requested}</p>}
+                    </>
+                ) : (
+                    <Pill tone="gray">Not sent (optional)</Pill>
+                )}
             </div>
         );
     }
@@ -400,26 +418,27 @@ function DocumentCard({ doc }: { doc: BookingDocument }) {
     );
 }
 
-/* ---------------- Request re-upload ---------------- */
+/* ---------------- Request documents ---------------- */
 
-function ReuploadDialog({ open, onOpenChange, projectId, docs }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: number; docs: BookingDocument[] }) {
+function RequestDocumentsDialog({ open, onOpenChange, projectId, docs }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: number; docs: BookingDocument[] }) {
     const [picked, setPicked] = useState<string[]>([]);
     const [reason, setReason] = useState('');
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
-    const choices = docs.filter((d) => d.file?.status === 'submitted');
+    // Missing or sent, but not already asked for.
+    const choices = docs.filter((d) => d.requested === null && d.file?.status !== 'rejected');
 
     const toggle = (type: string) => setPicked((list) => (list.includes(type) ? list.filter((t) => t !== type) : [...list, type]));
 
     const submit = () => {
         const e: Record<string, string> = {};
-        if (picked.length === 0) e.types = 'Pick the file or files that need replacing.';
+        if (picked.length === 0) e.types = 'Pick the document or documents you need.';
         if (!reason.trim()) e.reason = 'Give the reason. The customer will read it.';
         setErrors(e);
         if (Object.keys(e).length) return;
 
         router.patch(
-            `${PROJECTS_URL}/${projectId}/site-access-documents/reupload`,
+            `${PROJECTS_URL}/${projectId}/site-access-documents/request`,
             { types: picked, reason: reason.trim() },
             {
                 preserveScroll: true,
@@ -429,7 +448,7 @@ function ReuploadDialog({ open, onOpenChange, projectId, docs }: { open: boolean
                     onOpenChange(false);
                     setPicked([]);
                     setReason('');
-                    toast.success('Request sent. The customer was emailed the reason.');
+                    toast.success('Request sent. The customer was emailed.');
                 },
                 onError: (err) => setErrors(err as Record<string, string>),
             },
@@ -440,13 +459,16 @@ function ReuploadDialog({ open, onOpenChange, projectId, docs }: { open: boolean
         <Dialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
             <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
                 <DialogHeader className="border-b border-black/10 px-5 py-4 pr-12 text-left">
-                    <DialogTitle>Request a new upload</DialogTitle>
-                    <DialogDescription>The customer is emailed your reason. The visit stays pending until the new files are confirmed.</DialogDescription>
+                    <DialogTitle>Request documents</DialogTitle>
+                    <DialogDescription>
+                        Ask for a document the customer hasn't sent, or a new file for a wrong one. The customer is emailed your reason, and the
+                        visit can't be confirmed until they send it.
+                    </DialogDescription>
                 </DialogHeader>
                 <div className="grid gap-4 px-5 py-4">
                     <div>
                         <p className="mb-2 text-sm text-ink">
-                            Which needs replacing? <span className="text-red-600">*</span>
+                            Which do you need? <span className="text-red-600">*</span>
                         </p>
                         {/* Side by side; a picked file turns red. */}
                         <div className="grid gap-2 sm:grid-cols-2">
@@ -474,7 +496,7 @@ function ReuploadDialog({ open, onOpenChange, projectId, docs }: { open: boolean
                                         </span>
                                         <span className="min-w-0">
                                             <span className="block text-sm font-bold text-ink">{d.label}</span>
-                                            <span className="block truncate text-xs text-ink-soft">{d.file?.name}</span>
+                                            <span className="block truncate text-xs text-ink-soft">{d.file ? `Replace ${d.file.name}` : 'Not sent yet'}</span>
                                         </span>
                                     </button>
                                 );
@@ -483,15 +505,15 @@ function ReuploadDialog({ open, onOpenChange, projectId, docs }: { open: boolean
                         {errors.types && <p className="mt-1.5 text-xs text-red-600">{errors.types}</p>}
                     </div>
                     <div>
-                        <label htmlFor="reupload-reason" className="mb-1 block text-sm font-semibold text-ink">
+                        <label htmlFor="request-reason" className="mb-1 block text-sm font-semibold text-ink">
                             Reason for the customer <span className="text-red-600">*</span>
                         </label>
                         <textarea
-                            id="reupload-reason"
+                            id="request-reason"
                             maxLength={255}
                             value={reason}
                             onChange={(e) => setReason(e.target.value)}
-                            placeholder="e.g. The permit is for a different date. Please upload the permit for Dec 18."
+                            placeholder="e.g. SMX needs a venue permit for outside contractors. Please upload it by Dec 16."
                             className={cx(textareaClass, 'min-h-20', errors.reason && 'border-red-500')}
                         />
                         {errors.reason && <p className="mt-1 text-xs text-red-600">{errors.reason}</p>}

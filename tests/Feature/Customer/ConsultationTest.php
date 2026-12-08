@@ -227,7 +227,7 @@ test('rescheduling can change the meeting place', function () {
         ->and($new->meeting_place)->toBe("GR3AT A's office, Altezza, Deparo, Caloocan City, Philippines");
 });
 
-test('a slot taken by another project\'s ocular visit cannot be booked', function () {
+test("an ocular visit at the same hour doesn't take the consultation slot (a different team)", function () {
     [, $other] = csCustomer();
     csProject($other)->schedules()->create([
         'schedule_type' => ProjectSchedule::TYPE_OCULAR_VISIT,
@@ -236,8 +236,7 @@ test('a slot taken by another project\'s ocular visit cannot be booked', functio
         'schedule_status' => ProjectSchedule::STATUS_CONFIRMED,
     ]);
 
-    $this->actingAs($this->user)->post(csUrl($this->project), csBook(['time' => '10:00']))->assertSessionHasErrors('time');
-    $this->actingAs($this->user)->post(csUrl($this->project), csBook(['time' => '11:00']))->assertSessionHasNoErrors();
+    $this->actingAs($this->user)->post(csUrl($this->project), csBook(['time' => '10:00']))->assertSessionHasNoErrors();
 });
 
 test('only one consultation can be booked at a time', function () {

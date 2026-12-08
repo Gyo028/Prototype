@@ -210,7 +210,7 @@ export default function ProjectFolder({
                                 ocularVisitMeta(project.venue, ocularVisit)
                             ) : step.key === 'design' ? (
                                 <span className="inline-flex items-center gap-1.5">
-                                    <Palette className="size-4 shrink-0" /> Design and final quotation, prepared by our Design Specialist
+                                    <Palette className="size-4 shrink-0" /> Design and final quotation, prepared by our team
                                 </span>
                             ) : step.key === 'contract' ? (
                                 <span className="inline-flex items-center gap-1.5">

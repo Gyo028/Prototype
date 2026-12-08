@@ -32,9 +32,9 @@ import { LATEST_END, durationLabel, eventTimeProblem, toMinutes } from '@/lib/ev
  * next instruction beside the step's button. Event details: the event (type, venue,
  * guests, budget) on the left, the date and time on the right.
  *
- * Event dates: from 2 weeks to 1 year ahead, not a regular holiday and not a fully
+ * Event dates: from 1 month to 1 year ahead, not a regular holiday and not a fully
  * booked day; the server sends these limits (RequestDates) so the calendar and the
- * server agree. A custom project's dates are a target (1 month to 1 year ahead): no
+ * server agree. A custom project's dates are a target (2 weeks to 1 year ahead): no
  * day is closed and no other project's dates show; the Project Manager decides. An event may run past midnight, ending by 2:00 AM.
  * The browser checks the same rules as the server (ServiceRequestRequest),
  * and the server's messages are shown on the matching fields if it disagrees.
@@ -191,7 +191,8 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
     const limits = {
         ...catalog.limits,
         maxProjectDays: catalog.limits.maxProjectDays ?? 30,
-        customLeadMonths: catalog.limits.customLeadMonths ?? 1,
+        standardLeadText: catalog.limits.standardLeadText ?? '1 month',
+        customLeadText: catalog.limits.customLeadText ?? '2 weeks',
     };
 
     const [step, setStep] = useState<Step>('type');
@@ -239,7 +240,8 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
     /** Why a day can't be the standard event date, or ''. */
     const closedReason = (day: string) =>
         dates.holidays[day] ? `${longDate(day)} is a holiday (${dates.holidays[day]}). Pick another date.` : fullDays.has(day) ? `${longDate(day)} is fully booked. Pick another date.` : '';
-    const customLeadText = plural(limits.customLeadMonths, 'month');
+    const customLeadText = limits.customLeadText;
+    const standardLeadText = limits.standardLeadText;
     const budgets = requestType ? budgetRanges[requestType] : [];
     /** The budget as the customer chose it: a range label, or the exact amount ("₱180,000"). */
     const budgetText = form.budget === EXACT ? (Number(form.budgetExact) > 0 ? peso(Number(form.budgetExact)) : '') : form.budget;
@@ -342,7 +344,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
         } else {
             if (!form.eventTypeId) e.eventTypeId = 'Choose an event type.';
             if (!form.eventDate) e.eventDate = 'Choose the event date.';
-            else if (form.eventDate < minEventDate) e.eventDate = 'The event date must be at least 2 weeks from today.';
+            else if (form.eventDate < minEventDate) e.eventDate = `The event date must be at least ${standardLeadText} from today.`;
             else if (form.eventDate > dates.standard.latest) e.eventDate = 'The event date can be up to 1 year from today.';
             else if (closedReason(form.eventDate)) e.eventDate = closedReason(form.eventDate);
             if (!form.eventStartTime) e.eventTime = 'Choose the start time.';
@@ -857,7 +859,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                         <DialogDescription>
                             {isCustom
                                 ? 'Check the details before sending. Our team will contact you to schedule the consultation.'
-                                : 'Check the details before sending. Our Project Manager reviews it, then you can book your consultation.'}
+                                : 'Check the details before sending. Our team reviews it, then you can book your consultation.'}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -870,7 +872,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                                 <p className="text-lg font-bold text-gold-dark tabular-nums">{peso(quote.total)}</p>
                             </div>
                             {quote.toBePriced > 0 && (
-                                <p className="text-[11px] text-ink-soft">+ {plural(quote.toBePriced, 'item')} to be priced by our Project Manager</p>
+                                <p className="text-[11px] text-ink-soft">+ {plural(quote.toBePriced, 'item')} to be priced by our team</p>
                             )}
                             <BudgetLine status={budgetStatus(quote.total, budgetText)} className="mt-2" />
                         </div>
@@ -909,7 +911,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                     <DialogHeader className="items-center text-center sm:text-center">
                         <DialogTitle className="text-xl">Request submitted</DialogTitle>
                         <DialogDescription>
-                            {sent?.code} was sent to our Project Manager. We'll let you know once it's reviewed
+                            {sent?.code} was sent to our team. We'll let you know once it's reviewed
                             {isCustom ? ', then our team will contact you about the consultation.' : ', then you can book your consultation.'}
                         </DialogDescription>
                     </DialogHeader>
@@ -1001,7 +1003,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
             ),
             footer: footerBar(
                 <>
-                    Tap <b>Submit</b>, check the summary, then <b>Confirm</b>. Our Project Manager reviews it, then you can book your consultation.
+                    Tap <b>Submit</b>, check the summary, then <b>Confirm</b>. Our team reviews it, then you can book your consultation.
                 </>,
                 <GoldButton className="shrink-0 px-8 py-2.5" onClick={() => setReviewOpen(true)} disabled={submitting || profileMissing}>
                     Submit
@@ -1072,7 +1074,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                     <div className="flex flex-col gap-5 border-t border-black/10 p-5 sm:p-6 lg:border-t-0">
                         <SectionTitle
                             title="Pick your event date"
-                            text={`At least 2 weeks from today, up to ${longDate(dates.standard.latest)}. Holidays and fully booked days are closed.`}
+                            text={`At least ${standardLeadText} from today, up to ${longDate(dates.standard.latest)}. Holidays and fully booked days are closed.`}
                         />
                         <Field label="Event Date" htmlFor="pr-date" required error={errors.eventDate}>
                             <div data-error={errors.eventDate ? '' : undefined}>
@@ -1085,7 +1087,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                                     afterMaxText="Requests can be made up to 1 year ahead."
                                     disabledDates={dates.fullDays}
                                     bookedText="Fully booked"
-                                    tooSoonText="Too soon: events start at least 2 weeks from today."
+                                    tooSoonText={`Too soon: events start at least ${standardLeadText} from today.`}
                                     holidayDates={holidayTips}
                                     hint="Regular holidays and fully booked days can't be picked. Sundays are open."
                                     hasError={!!errors.eventDate}
@@ -1244,7 +1246,6 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                                         minDate={minCustomDate}
                                         maxDate={dates.custom.latest}
                                         afterMaxText="Requests can be made up to 1 year ahead."
-                                        leadMonths={limits.customLeadMonths}
                                         tooSoonText={`Too soon: custom projects start at least ${customLeadText} from today.`}
                                         disabledDates={[]} // a target date: no day is closed, the Project Manager decides
                                         hint={`Pick your target day, from ${longDate(minCustomDate)} to ${longDate(dates.custom.latest)}. Our team confirms the schedule when reviewing.`}
@@ -1264,7 +1265,6 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                                         minDate={minCustomDate}
                                         maxDate={dates.custom.latest}
                                         afterMaxText="Requests can be made up to 1 year ahead."
-                                        leadMonths={limits.customLeadMonths}
                                         tooSoonText={`Too soon: custom projects start at least ${customLeadText} from today.`}
                                         disabledDates={[]} // a target date: no day is closed, the Project Manager decides
                                         minDays={2}

@@ -20,7 +20,8 @@ class SiteAccessDocumentController extends Controller
     public function show(Request $request, Project $project, SiteAccessDocument $document): StreamedResponse
     {
         abort_unless((int) $document->project_id === (int) $project->project_id, 404);
-        abort_unless(Storage::exists($document->file_path), 404);
+        // A request from our team has no file yet.
+        abort_unless($document->file_path !== null && Storage::exists($document->file_path), 404);
 
         return $request->boolean('download') || ! $document->isViewable()
             ? Storage::download($document->file_path, $document->file_name)

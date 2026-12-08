@@ -365,11 +365,11 @@ test('changed event details keep what the customer requested', function () {
             ->where('request.changes.guests.from', '150'));
 });
 
-test('an agreed date must be at least two weeks after the consultation and not in the past', function () {
-    csSave($this, csPayload(['eventDate' => now()->addDays(10)->toDateString()]))->assertSessionHasErrors('eventDate');
+test('an agreed date must be at least 1 month after the consultation and not in the past', function () {
+    csSave($this, csPayload(['eventDate' => now()->addDays(20)->toDateString()]))->assertSessionHasErrors('eventDate');
     csSave($this, csPayload(['eventDate' => now()->subDay()->toDateString()]))->assertSessionHasErrors('eventDate');
 
-    csSave($this, csPayload(['eventDate' => now()->addDays(16)->toDateString()]))->assertSessionHasNoErrors();
+    csSave($this, csPayload(['eventDate' => now()->addMonthsNoOverflow(1)->addDays(2)->toDateString()]))->assertSessionHasNoErrors();
 });
 
 test('a standard event must still run the minimum hours', function () {

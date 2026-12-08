@@ -208,7 +208,7 @@ function HeaderBand({ request: r, isProject }: { request: RequestDetail; isProje
                 ) : pending ? (
                     <>
                         <p className="font-bold text-ink">Waiting for review</p>
-                        <p className="text-sm text-ink-soft">Our Project Manager is reviewing your request. You'll be notified once there's a decision.</p>
+                        <p className="text-sm text-ink-soft">Our team is reviewing your request. You'll be notified once there's a decision.</p>
                     </>
                 ) : (
                     <>

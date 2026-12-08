@@ -34,8 +34,9 @@ const NOT_HELD_LABELS: Record<NotHeldReason, string> = {
 
 const DECISION_LABELS: Record<ProjectDecision, string> = { Proceed: 'Proceed', 'On hold': 'On hold', 'Do not proceed': "Don't proceed" };
 
-/** Agreed dates are at least this many days after the consultation (same as the server). */
-export const MIN_DAYS_AFTER_CONSULTATION = 14;
+/** Agreed dates are at least 1 month after the consultation, custom projects 2 weeks (same as the server). */
+export const MIN_MONTHS_AFTER_CONSULTATION = 1;
+export const MIN_DAYS_AFTER_CONSULTATION_CUSTOM = 14;
 export const NOTES_FILE_MAX_MB = 10;
 const NOTES_FILE_TYPES = ['pdf', 'docx'];
 const RESERVATION_FEE_RATE = 0.1;
@@ -85,10 +86,21 @@ function addDays(iso: string, days: number) {
 /** Today in the Philippines as 'YYYY-MM-DD'. */
 const todayISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
 
-/** The earliest agreed date: two weeks after the consultation, and not in the past. */
-export function earliestEventDate(consultationDate: string | undefined) {
+/** 'YYYY-MM-DD' plus n months, or that month's last day when it is shorter (Jan 31 + 1 month = Feb 28), like the server. */
+function addMonths(iso: string, months: number) {
+    const [y, m, d] = iso.split('-').map(Number);
+    const last = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(y, m - 1 + months, Math.min(d, last))).toISOString().slice(0, 10);
+}
+
+/** The earliest agreed date: 1 month after the consultation (custom: 2 weeks), and not in the past. */
+export function earliestEventDate(consultationDate: string | undefined, custom = false) {
     const today = todayISO();
-    const after = consultationDate ? addDays(consultationDate, MIN_DAYS_AFTER_CONSULTATION) : today;
+    const after = !consultationDate
+        ? today
+        : custom
+          ? addDays(consultationDate, MIN_DAYS_AFTER_CONSULTATION_CUSTOM)
+          : addMonths(consultationDate, MIN_MONTHS_AFTER_CONSULTATION);
     return after > today ? after : today;
 }
 
@@ -153,7 +165,7 @@ function validate(v: ConsultationValues, p: Project, earliest: string, file: Fil
     if (!v.detailsChanged) return e;
 
     if (!v.eventDate) e.eventDate = custom ? 'Enter the start date.' : 'Enter the event date.';
-    else if (v.eventDate < earliest) e.eventDate = `Pick ${formatDate(earliest)} or later (at least 2 weeks after the consultation).`;
+    else if (v.eventDate < earliest) e.eventDate = `Pick ${formatDate(earliest)} or later (at least ${custom ? '2 weeks' : '1 month'} after the consultation).`;
     if (custom) {
         if (!v.endDate) e.endDate = 'Enter the end date.';
         else if (v.eventDate && v.endDate < v.eventDate) e.endDate = 'The end date cannot be before the start date.';
@@ -256,7 +268,7 @@ type Props = {
 export default function ConsultationForm({ project: p, consultationDate, heading, saving, serverErrors, onCancel, onSave }: Props) {
     const custom = p.requestType === 'custom';
     const budgets = custom ? BUDGET_RANGES.slice(1) : BUDGET_RANGES; // custom projects start at ₱50,000
-    const earliest = earliestEventDate(consultationDate);
+    const earliest = earliestEventDate(consultationDate, custom);
     const existingFile = p.consultation?.notesFile ?? null;
 
     const [values, setValues] = useState<ConsultationValues>(() => initialValues(p));
@@ -665,7 +677,7 @@ function EditDetails({
                     </>
                 )}
             </div>
-            <p className="-mt-1 text-xs text-ink-soft">Earliest date: {formatDate(earliest)}, two weeks after the consultation.</p>
+            <p className="-mt-1 text-xs text-ink-soft">Earliest date: {formatDate(earliest)}, {custom ? '2 weeks' : '1 month'} after the consultation.</p>
 
             <div className="grid gap-3 sm:grid-cols-3">
                 <Field label={custom ? 'Venue or mall location' : 'Venue'} htmlFor="c-venue" required error={errors.venue} className={p.guests === null ? 'sm:col-span-3' : 'sm:col-span-2'}>

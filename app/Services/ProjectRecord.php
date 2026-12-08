@@ -167,7 +167,7 @@ class ProjectRecord
             ['Date', $this->day($s->start_datetime, true)],
             ['Time', $s->start_datetime->format('g:i A').' – '.$s->end_datetime->format('g:i A')],
             $ownership ? ['Venue', $ownership] : null,
-            ['Status', $held ? 'Visited' : ($s->schedule_status === ProjectSchedule::STATUS_PENDING ? 'Pending document review' : 'Booked')],
+            ['Status', $held ? 'Visited' : ($s->schedule_status === ProjectSchedule::STATUS_PENDING ? 'Waiting for our team to confirm' : 'Confirmed')],
             $outcome ? ['Site assessment', 'Recorded '.$this->day($outcome->recorded_at, true)] : null,
         ]))];
 

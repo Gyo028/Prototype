@@ -53,6 +53,8 @@ export type SiteAssessment = {
 export type BookingDocument = {
     type: 'authorization_letter' | 'venue_permit';
     label: string;
+    /** Asked for by our team and not sent yet: the reason (else null). */
+    requested: string | null;
     file: {
         id: number;
         name: string;

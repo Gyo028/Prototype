@@ -48,10 +48,10 @@ export type CatalogAsset = {
 };
 
 export type RequestLimits = {
-    /** A standard event date must be at least this many days (2 weeks) from today. */
-    minLeadDays: number;
-    /** A custom project must start at least this many months from today. */
-    customLeadMonths: number;
+    /** How far ahead a standard event must be, e.g. "1 month". */
+    standardLeadText: string;
+    /** How far ahead a custom project must start, e.g. "2 weeks". */
+    customLeadText: string;
     minEventHours: number;
     /** The lowest exact budget per request type (₱10,000 standard, ₱50,000 custom). */
     minExactBudget: Record<RequestType, number>;

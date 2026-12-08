@@ -10,7 +10,6 @@ import {
     FileCheck2,
     FileText,
     FileUp,
-    Home,
     Image as ImageIcon,
     Info,
     Palette,
@@ -22,7 +21,7 @@ import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Block, BlockHeader, BookingGuide, EMPTY_SLOT, HistoryFold, Notice, ReasonField, SlotPicker, Tip, addMinutes } from '@/components/customer/appointment-parts';
 import type { AppointmentErrors, AppointmentSlot } from '@/components/customer/appointment-parts';
-import { VENUE_OWNERSHIPS, addDaysISO, formatDate, formatLongDate, formatTime, fromISO } from '@/components/customer/project-types';
+import { addDaysISO, formatDate, formatLongDate, formatTime, fromISO } from '@/components/customer/project-types';
 import type {
     AppointmentSchedule,
     OcularVisitInfo,
@@ -30,7 +29,6 @@ import type {
     SiteAccessDocument,
     SiteAccessFile,
     SiteAssessment,
-    VenueOwnership,
 } from '@/components/customer/project-types';
 import { Field, GoldButton, OutlineButton, Pill, cx } from '@/components/dashboard/ui';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -41,13 +39,9 @@ import PhotoViewer from '@/components/customer/photo-viewer';
  *
  * Only when the consultation said a site visit is needed, after the
  * reservation fee is verified. The customer picks a date and a 2-hour slot;
- * the visit is face to face at their venue and is confirmed right away.
- *
- * The customer also says whose venue it is:
- *  - own property: no documents; the visit is confirmed right away
- *  - rented or third-party venue: the authorization letter and venue permit
- *    (optional when booking, PDF/JPG/PNG up to 5 MB each). The visit stays
- *    pending until the Project Manager approves both.
+ * the visit is face to face at their venue. They can add the authorization
+ * letter and the venue permit (optional, PDF/JPG/PNG up to 5 MB each). Every
+ * booking is pending until our team checks the date and confirms it.
  * The customer can upload or replace the documents, and reschedule with a
  * reason, until the day before. There is no cancel: the visit is needed
  * before the design can start.
@@ -56,7 +50,7 @@ import PhotoViewer from '@/components/customer/photo-viewer';
  * report and venue photos are shown here.
  *
  * Layout: each state is one edge-to-edge card.
- *  - booking: 4-step guide, calendar left / time, venue and documents right, summary bar with Book
+ *  - booking: 3-step guide, calendar left / time and documents right, summary bar with Book
  *  - booked: date tile, time with its status, "Site access documents" button (pop-up with the
  *    requirements and, for a rented venue, each file); then "Before the visit" (with Reschedule)
  *    beside "After the visit"
@@ -70,7 +64,7 @@ type Props = {
     ocularVisit: OcularVisitInfo;
 };
 
-type Errors = AppointmentErrors & Partial<Record<'venueOwnership' | 'authorizationLetter' | 'venuePermit' | 'documents', string>>;
+type Errors = AppointmentErrors & Partial<Record<'authorizationLetter' | 'venuePermit' | 'documents', string>>;
 
 /** The booking form's two optional files, by request field. */
 const BOOKING_FILES = [
@@ -101,10 +95,10 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
     const held = history.find((s) => s.status === 'completed') ?? null;
     const earlier = history.filter((s) => s !== held);
     const visit = current ?? held;
-    const thirdParty = visit?.venueOwnership === 'third_party';
+    // A document our team asked for: missing, or a file that was not accepted.
+    const askedForDocuments = documents.some((d) => d.requested !== null || d.current?.status === 'rejected');
 
     const [slot, setSlot] = useState<AppointmentSlot>(EMPTY_SLOT);
-    const [ownership, setOwnership] = useState<VenueOwnership | ''>('');
     const [files, setFiles] = useState<Record<BookingFileField, File | null>>({ authorizationLetter: null, venuePermit: null });
     const [errors, setErrors] = useState<Errors>({});
     const [saving, setSaving] = useState(false);
@@ -133,7 +127,6 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
                 }
                 toast.success(done);
                 setSlot(EMPTY_SLOT);
-                setOwnership('');
                 setFiles({ authorizationLetter: null, venuePermit: null });
                 setReason('');
                 setRescheduling(false);
@@ -146,25 +139,15 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
 
     const book = () => {
         const e = checkSlot();
-        if (!ownership) e.venueOwnership = 'Tell us whose venue it is.';
         setErrors(e);
         if (Object.keys(e).length > 0) return;
 
-        const data: Record<string, string | File> = { date: slot.date, time: slot.time, venueOwnership: ownership };
-        if (ownership === 'third_party') {
-            for (const { field } of BOOKING_FILES) {
-                const f = files[field];
-                if (f) data[field] = f;
-            }
+        const data: Record<string, string | File> = { date: slot.date, time: slot.time };
+        for (const { field } of BOOKING_FILES) {
+            const f = files[field];
+            if (f) data[field] = f;
         }
-        send(
-            'post',
-            base,
-            data,
-            ownership === 'own_property'
-                ? 'Your ocular visit is booked.'
-                : 'Your ocular visit is booked. It will be confirmed once your documents are approved.',
-        );
+        send('post', base, data, "Your ocular visit is booked. We'll email you once our team confirms it.");
     };
 
     const pickBookingFile = (field: BookingFileField, label: string, file: File | undefined | null) => {
@@ -207,28 +190,21 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
                                 </Pill>
                             </>
                         }
-                        line={
-                            current.status === 'pending'
-                                ? 'Confirmed once your site access documents are approved'
-                                : thirdParty
-                                  ? 'Site access documents approved'
-                                  : 'No site access documents needed'
-                        }
+                        line={current.status === 'pending' ? 'Waiting for our team to confirm the date' : 'Confirmed by our team'}
                         onDocuments={() => setDocsOpen(true)}
                     />
                     <div className="grid grid-cols-1 divide-y divide-black/10 border-t border-black/10 md:grid-cols-2 md:divide-x md:divide-y-0">
                         <div className="p-4">
                             <h4 className="font-bold text-ink">Before the visit</h4>
                             <ul className="mt-2 grid gap-2 text-sm text-ink">
-                                {thirdParty && current.status === 'pending' && (
-                                    <Tip icon={FileUp}>
-                                        Upload your{' '}
-                                        <button type="button" onClick={() => setDocsOpen(true)} className="font-bold text-gold-dark hover:underline">
-                                            site access documents
-                                        </button>{' '}
-                                        by {formatDate(addDaysISO(current.date, -rules.changeCutoffDays))}.
-                                    </Tip>
-                                )}
+                                <Tip icon={FileUp}>
+                                    {askedForDocuments ? 'Our team asked for your' : 'Renting the venue? Add the'}{' '}
+                                    <button type="button" onClick={() => setDocsOpen(true)} className="font-bold text-gold-dark hover:underline">
+                                        site access documents
+                                    </button>{' '}
+                                    by {formatDate(addDaysISO(current.date, -rules.changeCutoffDays))}
+                                    {askedForDocuments ? '.' : ' (optional).'}
+                                </Tip>
                                 <Tip icon={DoorOpen}>Make sure someone can let our team in.</Tip>
                                 <Tip icon={Building2}>Let the venue know we are coming.</Tip>
                             </ul>
@@ -249,7 +225,7 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
                         <div className="p-4">
                             <h4 className="font-bold text-ink">After the visit</h4>
                             <ul className="mt-2 grid gap-2 text-sm text-ink">
-                                <Tip icon={Ruler}>Our Project Manager measures and checks your venue.</Tip>
+                                <Tip icon={Ruler}>Our team measures and checks your venue.</Tip>
                                 <Tip icon={ImageIcon}>The site assessment report and venue photos appear here.</Tip>
                                 <Tip icon={Palette}>Then we start on your design proposal.</Tip>
                             </ul>
@@ -267,17 +243,32 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
                 <section className="overflow-hidden rounded-xl border border-black/10 bg-white">
                     <BookingGuide
                         steps={[
-                            { title: 'Pick a date and time', short: 'Date', hint: `Mon–Sat, ${rules.leadDays}+ days ahead`, done: !!slot.date && !!slot.time },
-                            { title: 'Tell us whose venue it is', short: 'Venue', hint: 'Your own, or rented', done: !!ownership },
+                            {
+                                title: 'Pick a date and time',
+                                short: 'Date',
+                                hint: rules.bookBy ? `Mon–Sat, by ${formatDate(rules.bookBy)}` : `Mon–Sat, ${rules.leadDays}+ days ahead`,
+                                done: !!slot.date && !!slot.time,
+                            },
                             {
                                 title: 'Add site access documents',
                                 short: 'Papers',
-                                hint: ownership === 'own_property' ? 'Not needed for your own property' : 'Rented venues only · optional now',
-                                done: ownership === 'own_property' || (ownership === 'third_party' && !!files.authorizationLetter && !!files.venuePermit),
+                                hint: 'Optional',
+                                done: !!files.authorizationLetter && !!files.venuePermit,
                             },
-                            { title: 'Book', short: 'Book', hint: 'Check your booking below', done: false },
+                            { title: 'Book', short: 'Book', hint: 'Our team confirms it', done: false },
                         ]}
                     />
+
+                    {/* The booking window: past its last day the project is cancelled (OcularVisitDeadlines). */}
+                    {rules.bookBy && (
+                        <p className="flex items-start gap-2 border-b border-amber-300/60 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 sm:px-5">
+                            <CalendarClock className="mt-0.5 size-4 shrink-0" />
+                            <span>
+                                Book by <strong>{formatDate(rules.bookBy)}</strong>
+                                {rules.bookByText ? `, ${rules.bookByText}` : ''}, or this project will be cancelled. The reservation fee is not refundable.
+                            </span>
+                        </p>
+                    )}
 
                     <div className="p-4 sm:p-5">
                         <SlotPicker
@@ -290,61 +281,31 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
                             labelPrefix="1 · "
                             aside={
                                 <>
-                                    <Field label="2 · Whose venue is it?" required error={errors.venueOwnership}>
-                                        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Venue ownership">
-                                            {VENUE_OWNERSHIPS.map((o) => {
-                                                const selected = ownership === o.value;
-                                                const Icon = o.value === 'own_property' ? Home : Building2;
-                                                return (
-                                                    <button
-                                                        key={o.value}
-                                                        type="button"
-                                                        role="radio"
-                                                        aria-checked={selected}
-                                                        onClick={() => {
-                                                            setOwnership(o.value);
-                                                            setErrors((e) => ({ ...e, venueOwnership: undefined }));
-                                                        }}
-                                                        className={cx(
-                                                            'flex items-start gap-3 rounded-xl border p-3 text-left transition',
-                                                            selected ? 'border-gold bg-gold/10' : 'border-black/15 bg-white hover:border-gold',
-                                                        )}
-                                                    >
-                                                        <Icon className={cx('mt-0.5 size-5 shrink-0', selected ? 'text-gold-dark' : 'text-ink-soft')} />
-                                                        <span>
-                                                            <span className="block text-sm font-bold text-ink">{o.label}</span>
-                                                            <span className="block text-xs text-ink-soft">{o.hint}</span>
-                                                        </span>
-                                                    </button>
-                                                );
-                                            })}
+                                    {/* Optional for everyone: useful for a rented venue. */}
+                                    <div className="grid gap-2">
+                                        <div>
+                                            <p className="text-sm font-semibold text-ink">
+                                                2 · Site access documents <span className="font-normal text-ink-soft">(optional)</span>
+                                            </p>
+                                            <p className="text-xs text-ink-soft">
+                                                Renting the venue? Add the authorization letter and the venue permit, so our team can inspect it even
+                                                without you. You can also add them later, until {rules.changeCutoffDays} day before the visit.
+                                            </p>
                                         </div>
-                                    </Field>
-
-                                    {ownership === 'third_party' && (
-                                        <div className="grid gap-2">
-                                            <div>
-                                                <p className="text-sm font-semibold text-ink">3 · Site access documents</p>
-                                                <p className="text-xs text-ink-soft">
-                                                    So our team can inspect the venue even without you. Optional now: add them until{' '}
-                                                    {rules.changeCutoffDays} day before the visit. Your visit is confirmed once both are approved.
-                                                </p>
-                                            </div>
-                                            <div className="grid gap-3 sm:grid-cols-2">
-                                                {BOOKING_FILES.map((d) => (
-                                                    <FilePicker
-                                                        key={d.field}
-                                                        label={d.label}
-                                                        hint={d.hint}
-                                                        file={files[d.field]}
-                                                        error={errors[d.field]}
-                                                        maxMb={documentRules.maxMb}
-                                                        onPick={(f) => pickBookingFile(d.field, d.label, f)}
-                                                    />
-                                                ))}
-                                            </div>
+                                        <div className="grid gap-3 sm:grid-cols-2">
+                                            {BOOKING_FILES.map((d) => (
+                                                <FilePicker
+                                                    key={d.field}
+                                                    label={d.label}
+                                                    hint={d.hint}
+                                                    file={files[d.field]}
+                                                    error={errors[d.field]}
+                                                    maxMb={documentRules.maxMb}
+                                                    onPick={(f) => pickBookingFile(d.field, d.label, f)}
+                                                />
+                                            ))}
                                         </div>
-                                    )}
+                                    </div>
 
                                     {/* The visit tips fill the bottom of the column, level with the calendar. */}
                                     <p className="mt-auto flex items-start gap-2 rounded-lg bg-black/[0.03] p-3 text-xs text-ink-soft">
@@ -363,13 +324,11 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
                     {/* 4 · What the customer picked, with the Book button. */}
                     <div className="flex flex-col gap-3 border-t border-gold/40 bg-gold/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                         <div className="min-w-0">
-                            <p className="text-[11px] font-bold tracking-wide text-gold-dark uppercase">4 · Your booking</p>
-                            <p className="text-sm font-bold text-ink">
-                                {bookingSummary(slot, rules.slotMinutes, ownership) ?? 'No date, time or venue picked yet'}
-                            </p>
-                            {(errors.date || errors.time || errors.venueOwnership) && (
+                            <p className="text-[11px] font-bold tracking-wide text-gold-dark uppercase">3 · Your booking</p>
+                            <p className="text-sm font-bold text-ink">{bookingSummary(slot, rules.slotMinutes) ?? 'No date or time picked yet'}</p>
+                            {(errors.date || errors.time) && (
                                 <p className="mt-0.5 text-xs text-red-700" role="alert">
-                                    {[errors.date, errors.time, errors.venueOwnership].filter(Boolean).join(' ')}
+                                    {[errors.date, errors.time].filter(Boolean).join(' ')}
                                 </p>
                             )}
                         </div>
@@ -422,7 +381,6 @@ export default function OcularVisitPanel({ projectId, venue, ocularVisit }: Prop
                     onOpenChange={setDocsOpen}
                     projectId={projectId}
                     venue={venue}
-                    thirdParty={thirdParty}
                     documents={documents}
                     canUpload={ocularVisit.canUploadDocuments}
                     rules={documentRules}
@@ -594,12 +552,11 @@ function FileRow({ file }: { file: OutcomeFile }) {
     );
 }
 
-/** "Saturday, December 12, 2026 · 9:00 AM – 11:00 AM · My own property", or null when nothing is picked. */
-function bookingSummary(slot: { date: string; time: string }, slotMinutes: number, ownership: VenueOwnership | ''): string | null {
+/** "Saturday, December 12, 2026 · 9:00 AM – 11:00 AM", or null when nothing is picked. */
+function bookingSummary(slot: { date: string; time: string }, slotMinutes: number): string | null {
     const parts: string[] = [];
     if (slot.date) parts.push(formatLongDate(slot.date));
     if (slot.time) parts.push(`${formatTime(slot.time)} – ${formatTime(addMinutes(slot.time, slotMinutes))}`);
-    if (ownership) parts.push(VENUE_OWNERSHIPS.find((o) => o.value === ownership)?.label ?? '');
     return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -662,16 +619,14 @@ function FilePicker({
 }
 
 /**
- * "Site access documents" pop-up, opened from the visit card: what we need and why,
- * then (rented or third-party venue) each document with its status, upload or replace.
- * Own property: the requirements only, with a note that they aren't needed.
+ * "Site access documents" pop-up, opened from the visit card: what they are and why
+ * (optional, mostly for a rented venue), then each document with its status, upload or replace.
  */
 function DocumentsDialog({
     open,
     onOpenChange,
     projectId,
     venue,
-    thirdParty,
     documents,
     canUpload,
     rules,
@@ -681,7 +636,6 @@ function DocumentsDialog({
     onOpenChange: (open: boolean) => void;
     projectId: number;
     venue: string;
-    thirdParty: boolean;
     documents: SiteAccessDocument[];
     canUpload: boolean;
     rules: OcularVisitInfo['documentRules'];
@@ -709,7 +663,7 @@ function DocumentsDialog({
                         setErrors((e) => ({ ...e, [doc.type]: serverErrors.documents ?? serverErrors.file }));
                         return;
                     }
-                    toast.success(`${doc.label} uploaded. Our Project Manager will review it.`);
+                    toast.success(`${doc.label} uploaded. Our team will review it.`);
                 },
                 onError: (serverErrors) =>
                     setErrors((e) => ({ ...e, [doc.type]: (serverErrors as Record<string, string>).file ?? (serverErrors as Record<string, string>).documents })),
@@ -724,14 +678,12 @@ function DocumentsDialog({
                 <DialogHeader>
                     <DialogTitle>Site access documents</DialogTitle>
                     <DialogDescription>
-                        {thirdParty
-                            ? `Needed because ${venue} is a rented or third-party venue, so our team can inspect it even without you.`
-                            : `Not needed: you told us ${venue} is your own property.`}
+                        Optional. If {venue} is rented or managed by someone else, these let our team inspect it even without you.
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="rounded-lg border border-gold/40 bg-gold/10 p-3 text-sm">
-                    <p className="font-bold text-ink">What we need for a rented or third-party venue</p>
+                    <p className="font-bold text-ink">For a rented or third-party venue</p>
                     <ol className="mt-1 grid gap-1">
                         {BOOKING_FILES.map((d, i) => (
                             <li key={d.field} className="flex gap-2">
@@ -744,27 +696,23 @@ function DocumentsDialog({
                         ))}
                     </ol>
                     <p className="mt-2 text-xs text-ink-soft">
-                        {thirdParty
-                            ? `PDF, JPG or PNG, up to ${rules.maxMb} MB each. Upload or replace until ${cutoff}. Your visit is confirmed once both are approved; without them it may be moved.`
-                            : 'If the venue is actually rented, please contact our Project Manager so we can ask for these before the visit.'}
+                        PDF, JPG or PNG, up to {rules.maxMb} MB each. Upload or replace until {cutoff}. Our team checks them when confirming your visit.
                     </p>
                 </div>
 
-                {thirdParty && (
-                    <ul className="grid gap-3">
-                        {documents.map((doc) => (
-                            <DocumentRow
-                                key={doc.type}
-                                doc={doc}
-                                canUpload={canUpload}
-                                uploading={uploading === doc.type}
-                                error={errors[doc.type]}
-                                maxMb={rules.maxMb}
-                                onUpload={(f) => upload(doc, f)}
-                            />
-                        ))}
-                    </ul>
-                )}
+                <ul className="grid gap-3">
+                    {documents.map((doc) => (
+                        <DocumentRow
+                            key={doc.type}
+                            doc={doc}
+                            canUpload={canUpload}
+                            uploading={uploading === doc.type}
+                            error={errors[doc.type]}
+                            maxMb={rules.maxMb}
+                            onUpload={(f) => upload(doc, f)}
+                        />
+                    ))}
+                </ul>
 
                 <DialogFooter>
                     <OutlineButton onClick={() => onOpenChange(false)}>Close</OutlineButton>
@@ -797,8 +745,20 @@ function DocumentRow({
         <li className="rounded-xl border border-black/10 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-ink">{doc.label}</span>
-                {c ? <Pill tone={DOC_STATUS[c.status].tone}>{DOC_STATUS[c.status].label}</Pill> : <Pill tone="gray">Not uploaded</Pill>}
+                {c ? (
+                    <Pill tone={DOC_STATUS[c.status].tone}>{DOC_STATUS[c.status].label}</Pill>
+                ) : doc.requested !== null ? (
+                    <Pill tone="red">Requested by our team</Pill>
+                ) : (
+                    <Pill tone="gray">Not uploaded</Pill>
+                )}
             </div>
+
+            {!c && doc.requested !== null && (
+                <Notice tone="error" className="mt-2">
+                    {doc.requested ? `${doc.requested} ` : ''}Please upload it so we can confirm your visit.
+                </Notice>
+            )}
 
             {c && (
                 <div className="mt-2">

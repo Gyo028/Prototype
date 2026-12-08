@@ -45,3 +45,20 @@ Artisan::command('consultations:remind-tomorrow', function (App\Services\Consult
 })->purpose("Remind the customer and the Project Manager of tomorrow's consultations");
 
 Illuminate\Support\Facades\Schedule::command('consultations:remind-tomorrow')->dailyAt('18:00')->timezone('Asia/Manila');
+
+// The ocular visit booking window (OcularVisitDeadlines) and the evening-before reminders (OcularVisitReminders).
+Artisan::command('ocular-visits:remind', function (App\Services\OcularVisitDeadlines $deadlines) {
+    $this->info($deadlines->remind().' ocular visit booking reminder(s) sent.');
+})->purpose('Remind customers to book their ocular visit 2 days before their booking window ends');
+
+Artisan::command('ocular-visits:cancel-unbooked', function (App\Services\OcularVisitDeadlines $deadlines) {
+    $this->info($deadlines->cancelUnbooked().' project(s) cancelled with no ocular visit booked.');
+})->purpose('Cancel projects with no ocular visit booked within 2 weeks of the reservation fee');
+
+Artisan::command('ocular-visits:remind-tomorrow', function (App\Services\OcularVisitReminders $reminders) {
+    $this->info($reminders->sendForTomorrow().' ocular visit(s) tomorrow: reminders sent.');
+})->purpose("Remind the customer and the Project Manager of tomorrow's ocular visits");
+
+Illuminate\Support\Facades\Schedule::command('ocular-visits:cancel-unbooked')->dailyAt('00:20')->timezone('Asia/Manila');
+Illuminate\Support\Facades\Schedule::command('ocular-visits:remind')->dailyAt('08:10')->timezone('Asia/Manila');
+Illuminate\Support\Facades\Schedule::command('ocular-visits:remind-tomorrow')->dailyAt('18:05')->timezone('Asia/Manila');

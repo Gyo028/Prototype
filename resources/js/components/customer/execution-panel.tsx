@@ -49,7 +49,7 @@ export default function ExecutionPanel({ kind, execution }: Props) {
                 <div>
                     <p className="font-bold text-ink">Dates to be set</p>
                     <p className="text-sm text-ink-soft">
-                        Our Project Manager sets the start and target dates soon. You&apos;ll see them here, with photos once it&apos;s done.
+                        Our team sets the start and target dates soon. You&apos;ll see them here, with photos once it&apos;s done.
                     </p>
                 </div>
             </section>

@@ -19,13 +19,13 @@ use Illuminate\Validation\ValidationException;
 /**
  * Project Manager > Projects > Ocular Visit: the booked visit.
  *
- *  - confirmDocuments  both site access documents are right: they are approved and the
- *                      pending visit is confirmed
- *  - requestReupload   one or both are wrong: the picked files go back to the customer
- *                      with the reason (the others count as approved); the visit stays
- *                      pending until the new files are confirmed
- *  - reschedule        moves the visit to a free slot, with a reason (for example when the
- *                      documents have not arrived); the old booking stays in the history
+ *  - confirm           every booking waits for this: the date is fine, any site access
+ *                      documents waiting to be checked are approved, and the visit is confirmed
+ *  - requestDocuments  asks for documents, sent or not: a missing one is requested, a sent
+ *                      one goes back with the reason (the others count as approved); the
+ *                      visit can't be confirmed until the customer sends them
+ *  - reschedule        moves the visit to another free slot, with a reason; the new date is
+ *                      confirmed (our team picked it); the old booking stays in the history
  *
  * The customer is emailed each change.
  */
@@ -38,75 +38,83 @@ class OcularVisitController extends Controller
         private readonly SiteAccessDocuments $documents,
     ) {}
 
-    public function confirmDocuments(Request $request, Project $project): RedirectResponse
+    /**
+     * Confirms the booked visit: the date is fine, and any files waiting to be checked are
+     * approved. A visit already confirmed just has its new files approved.
+     */
+    public function confirm(Request $request, Project $project): RedirectResponse
     {
-        $visit = $this->thirdPartyVisit($project);
-        $current = collect($this->documents->current($project));
+        $visit = $this->bookedVisit($project);
+        $current = collect($this->documents->current($project))->filter();
 
-        if ($current->contains(null)) {
-            throw ValidationException::withMessages(['documents' => 'Both documents must be uploaded before they can be confirmed.']);
+        if ($current->contains(fn (SiteAccessDocument $d) => $d->awaitsCustomer())) {
+            throw ValidationException::withMessages(['documents' => 'You asked for a document. Wait for the customer to upload it before confirming.']);
         }
 
-        if ($current->contains(fn (SiteAccessDocument $d) => $d->status === SiteAccessDocument::STATUS_REJECTED)) {
-            throw ValidationException::withMessages(['documents' => 'A new file was requested. Wait for the customer to upload it.']);
-        }
+        $wasPending = $visit->schedule_status === ProjectSchedule::STATUS_PENDING;
 
-        DB::transaction(function () use ($current, $request) {
+        DB::transaction(function () use ($current, $request, $visit, $wasPending) {
             foreach ($current as $document) {
                 if ($document->status === SiteAccessDocument::STATUS_SUBMITTED) {
                     $this->review($document, true, $request);
                 }
             }
+
+            if ($wasPending) {
+                $visit->update(['schedule_status' => ProjectSchedule::STATUS_CONFIRMED, 'changed_by' => $request->user()->id]);
+            }
         });
 
-        $confirmed = $this->documents->confirmIfReady($project);
-        if ($confirmed) {
+        if ($wasPending) {
             ProjectNotices::ocularVisitConfirmed($project, $visit->refresh());
         }
 
         return back();
     }
 
-    public function requestReupload(Request $request, Project $project): RedirectResponse
+    /**
+     * Asks the customer for documents: a missing one is requested, a file waiting to be
+     * checked goes back with the reason (the files not picked count as right). The visit
+     * can't be confirmed until the customer sends what was asked for.
+     */
+    public function requestDocuments(Request $request, Project $project): RedirectResponse
     {
-        $this->thirdPartyVisit($project);
+        $this->bookedVisit($project);
 
         $data = $request->validate([
             'types' => ['required', 'array', 'min:1'],
             'types.*' => ['string', Rule::in(array_keys(SiteAccessDocument::TYPES))],
             'reason' => ['required', 'string', 'max:255'],
         ], [
-            'types.required' => 'Pick the file or files that need replacing.',
-            'types.min' => 'Pick the file or files that need replacing.',
+            'types.required' => 'Pick the document or documents you need.',
+            'types.min' => 'Pick the document or documents you need.',
             'reason.required' => 'Give the reason. The customer will read it.',
         ]);
 
         $reason = trim($data['reason']);
         $current = $this->documents->current($project);
-        $labels = [];
 
         foreach ($data['types'] as $type) {
-            if (($current[$type] ?? null)?->status !== SiteAccessDocument::STATUS_SUBMITTED) {
-                throw ValidationException::withMessages(['types' => 'Only a file that is waiting to be checked can be sent back.']);
+            if (($current[$type] ?? null)?->awaitsCustomer()) {
+                throw ValidationException::withMessages(['types' => 'You already asked for this document. Wait for the customer to send it.']);
             }
         }
 
-        DB::transaction(function () use ($current, $data, $reason, $request, &$labels) {
+        DB::transaction(function () use ($project, $current, $data, $reason, $request) {
+            foreach ($data['types'] as $type) {
+                $this->documents->request($project, $type, $reason, $request->user());
+            }
+
+            // A file not picked that is waiting to be checked counts as right.
             foreach ($current as $type => $document) {
-                $picked = in_array($type, $data['types'], true);
-
-                if ($picked) {
-                    $labels[] = SiteAccessDocument::TYPES[$type];
-                }
-
-                // A picked file goes back with the reason; a file not picked counts as right.
-                if ($document !== null && $document->status === SiteAccessDocument::STATUS_SUBMITTED) {
-                    $this->review($document, ! $picked, $request, $picked ? $reason : null);
+                if (! in_array($type, $data['types'], true) && $document?->status === SiteAccessDocument::STATUS_SUBMITTED) {
+                    $this->review($document, true, $request);
                 }
             }
         });
 
-        ProjectNotices::documentsReuploadRequested($project, $labels, $reason);
+        $labels = array_map(fn (string $type) => SiteAccessDocument::TYPES[$type], $data['types']);
+        ProjectNotices::documentsRequested($project, $labels, $reason);
 
         return back();
     }
@@ -133,7 +141,8 @@ class OcularVisitController extends Controller
         $reason = trim($data['reason']);
 
         $new = DB::transaction(function () use ($request, $project, $current, $data, $reason) {
-            if ($problem = $this->scheduler->slotProblem($project, $data['date'], $data['time'], $current->schedule_id)) {
+            // Our team can move it past the customer's booking window, up to 2 weeks before the event.
+            if ($problem = $this->scheduler->forStaff()->slotProblem($project, $data['date'], $data['time'], $current->schedule_id)) {
                 throw ValidationException::withMessages(['time' => $problem]);
             }
 
@@ -144,15 +153,15 @@ class OcularVisitController extends Controller
             ]);
 
             [$start, $end] = $this->scheduler->slotBounds($data['date'], $data['time']);
-            $ownership = $current->venue_ownership ?? ProjectSchedule::VENUE_OWN_PROPERTY;
 
+            // Our team picked the new date, so it is confirmed.
             return $project->schedules()->create([
                 'schedule_type' => ProjectSchedule::TYPE_OCULAR_VISIT,
                 'start_datetime' => $start,
                 'end_datetime' => $end,
-                'schedule_status' => $this->documents->visitStatusFor($project->unsetRelation('siteAccessDocuments'), $ownership),
+                'schedule_status' => ProjectSchedule::STATUS_CONFIRMED,
                 'meeting_mode' => ProjectSchedule::MODE_FACE_TO_FACE,
-                'venue_ownership' => $ownership,
+                'venue_ownership' => $current->venue_ownership,
                 'changed_by' => $request->user()->id,
             ]);
         });
@@ -162,13 +171,13 @@ class OcularVisitController extends Controller
         return back();
     }
 
-    /** The booked visit at a third-party venue, or a message why the documents can't be handled. */
-    private function thirdPartyVisit(Project $project): ProjectSchedule
+    /** The booked visit (pending or confirmed), or a message why it can't be handled. */
+    private function bookedVisit(Project $project): ProjectSchedule
     {
         $visit = $this->scheduler->current($project);
 
-        if ($visit === null || $visit->venue_ownership !== ProjectSchedule::VENUE_THIRD_PARTY) {
-            throw ValidationException::withMessages(['documents' => 'There is no booked visit at a rented or third-party venue.']);
+        if ($visit === null) {
+            throw ValidationException::withMessages(['documents' => 'There is no booked ocular visit.']);
         }
 
         return $visit;

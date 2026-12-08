@@ -202,10 +202,10 @@ test('updating keeps the report, removes an unticked photo and adds a new one', 
     Storage::assertMissing($removed->file_path);
 });
 
-/** Moves the visit to a rented venue with both documents waiting to be checked. */
-function saThirdParty($test, bool $both = true)
+/** Puts the visit back to waiting for the Project Manager, with documents (both, or one) waiting to be checked. */
+function saPending($test, bool $both = true)
 {
-    $test->visit->update(['schedule_status' => ProjectSchedule::STATUS_PENDING, 'venue_ownership' => ProjectSchedule::VENUE_THIRD_PARTY]);
+    $test->visit->update(['schedule_status' => ProjectSchedule::STATUS_PENDING, 'venue_ownership' => null]);
 
     return collect(SiteAccessDocument::TYPES)->keys()->take($both ? 2 : 1)->map(fn (string $type) => SiteAccessDocument::create([
         'project_id' => $test->project->project_id,
@@ -229,7 +229,7 @@ function saMailed(string $subject): void
 }
 
 test('the booked visit comes with its documents side by side and when it can be recorded', function () {
-    saThirdParty($this, both: false);
+    saPending($this, both: false);
 
     $booking = saPageProject($this)['ocularBooking'];
     expect($booking['date'])->toBe(now()->subDay()->toDateString())
@@ -241,26 +241,27 @@ test('the booked visit comes with its documents side by side and when it can be 
         ->and($booking['documents'][1]['file'])->toBeNull();
 });
 
-test('a visit waiting for its documents cannot be recorded as held', function () {
-    saThirdParty($this);
+test('a visit still waiting for the Project Manager cannot be recorded as held', function () {
+    saPending($this);
 
     saSave($this, ['report' => saReport()])->assertSessionHasErrors('visit');
     expect($this->visit->refresh()->outcome)->toBeNull();
 });
 
-test('documents can be confirmed only when both are uploaded', function () {
-    $docs = saThirdParty($this, both: false);
+test('a visit can be confirmed with one document or none: they are optional', function () {
+    $docs = saPending($this, both: false);
 
-    saPatch($this, 'site-access-documents.confirm')->assertSessionHasErrors('documents');
-    expect($docs[0]->refresh()->status)->toBe(SiteAccessDocument::STATUS_SUBMITTED)
-        ->and($this->visit->refresh()->schedule_status)->toBe(ProjectSchedule::STATUS_PENDING);
-    Mail::assertNothingSent();
+    saPatch($this, 'ocular-visit.confirm')->assertSessionHasNoErrors();
+
+    expect($docs[0]->refresh()->status)->toBe(SiteAccessDocument::STATUS_APPROVED)
+        ->and($this->visit->refresh()->schedule_status)->toBe(ProjectSchedule::STATUS_CONFIRMED);
+    saMailed('Your ocular visit is confirmed');
 });
 
-test('confirming the documents approves both, confirms the visit and emails the customer', function () {
-    $docs = saThirdParty($this);
+test('confirming the visit approves the documents sent, confirms it and emails the customer', function () {
+    $docs = saPending($this);
 
-    saPatch($this, 'site-access-documents.confirm')->assertSessionHasNoErrors();
+    saPatch($this, 'ocular-visit.confirm')->assertSessionHasNoErrors();
 
     foreach ($docs as $doc) {
         expect($doc->refresh()->status)->toBe(SiteAccessDocument::STATUS_APPROVED)
@@ -270,17 +271,17 @@ test('confirming the documents approves both, confirms the visit and emails the 
     saMailed('Your ocular visit is confirmed');
 });
 
-test('a re-upload needs a file picked and a reason', function () {
-    saThirdParty($this);
+test('a document request needs a document picked and a reason', function () {
+    saPending($this);
 
-    saPatch($this, 'site-access-documents.reupload', ['types' => [], 'reason' => ''])->assertSessionHasErrors(['types', 'reason']);
+    saPatch($this, 'site-access-documents.request', ['types' => [], 'reason' => ''])->assertSessionHasErrors(['types', 'reason']);
     expect(SiteAccessDocument::where('status', SiteAccessDocument::STATUS_SUBMITTED)->count())->toBe(2);
 });
 
-test('requesting a re-upload sends back the picked file, approves the other and emails the reason', function () {
-    [$letter, $permit] = saThirdParty($this);
+test('requesting a new file sends back the picked one, approves the other and emails the reason', function () {
+    [$letter, $permit] = saPending($this);
 
-    saPatch($this, 'site-access-documents.reupload', [
+    saPatch($this, 'site-access-documents.request', [
         'types' => [SiteAccessDocument::TYPE_VENUE_PERMIT],
         'reason' => 'The permit is for a different date.',
     ])->assertSessionHasNoErrors();
@@ -289,12 +290,49 @@ test('requesting a re-upload sends back the picked file, approves the other and 
         ->and($permit->remarks)->toBe('The permit is for a different date.')
         ->and($letter->refresh()->status)->toBe(SiteAccessDocument::STATUS_APPROVED)
         ->and($this->visit->refresh()->schedule_status)->toBe(ProjectSchedule::STATUS_PENDING);
-    saMailed('Please upload your site access documents again');
+    saMailed('Please upload your site access documents');
 
-    // While the new file is awaited, nothing can be confirmed or sent back again.
-    saPatch($this, 'site-access-documents.confirm')->assertSessionHasErrors('documents');
-    saPatch($this, 'site-access-documents.reupload', ['types' => [SiteAccessDocument::TYPE_AUTHORIZATION_LETTER], 'reason' => 'Blurry.'])
+    // While the new file is awaited, the visit can't be confirmed, and the same file can't be asked for twice.
+    saPatch($this, 'ocular-visit.confirm')->assertSessionHasErrors('documents');
+    saPatch($this, 'site-access-documents.request', ['types' => [SiteAccessDocument::TYPE_VENUE_PERMIT], 'reason' => 'Still waiting.'])
         ->assertSessionHasErrors('types');
+});
+
+test('a document the customer never sent can be requested; the visit waits until it arrives', function () {
+    saPending($this, both: false); // only the authorization letter was sent
+
+    saPatch($this, 'site-access-documents.request', [
+        'types' => [SiteAccessDocument::TYPE_VENUE_PERMIT],
+        'reason' => 'SMX needs a venue permit for outside contractors.',
+    ])->assertSessionHasNoErrors();
+
+    $request = SiteAccessDocument::query()->where('document_type', SiteAccessDocument::TYPE_VENUE_PERMIT)->sole();
+    expect($request->status)->toBe(SiteAccessDocument::STATUS_REQUESTED)
+        ->and($request->file_path)->toBeNull()
+        ->and($request->remarks)->toBe('SMX needs a venue permit for outside contractors.')
+        // The letter, not picked, counts as right.
+        ->and(SiteAccessDocument::query()->where('document_type', SiteAccessDocument::TYPE_AUTHORIZATION_LETTER)->sole()->status)->toBe(SiteAccessDocument::STATUS_APPROVED);
+    saMailed('Please upload your site access documents');
+
+    $booking = saPageProject($this)['ocularBooking'];
+    expect($booking['documents'][1]['requested'])->toBe('SMX needs a venue permit for outside contractors.')
+        ->and($booking['documents'][1]['file'])->toBeNull();
+
+    // Not confirmed until it arrives.
+    saPatch($this, 'ocular-visit.confirm')->assertSessionHasErrors('documents');
+    expect($this->visit->refresh()->schedule_status)->toBe(ProjectSchedule::STATUS_PENDING);
+
+    // The customer's upload replaces the request, and the visit can be confirmed.
+    app(App\Services\SiteAccessDocuments::class)->store(
+        $this->project,
+        SiteAccessDocument::TYPE_VENUE_PERMIT,
+        Illuminate\Http\UploadedFile::fake()->create('permit.pdf', 100, 'application/pdf'),
+        $this->customerUser,
+    );
+    expect($request->refresh()->replaced_at)->not->toBeNull();
+
+    saPatch($this, 'ocular-visit.confirm')->assertSessionHasNoErrors();
+    expect($this->visit->refresh()->schedule_status)->toBe(ProjectSchedule::STATUS_CONFIRMED);
 });
 
 test('the project manager can move the visit to a free slot; the old booking stays in the history', function () {
@@ -351,13 +389,24 @@ test('a visit that did not happen is closed with the reason and the customer is 
         ->and($page['ocularHistory'])->toHaveCount(1);
 });
 
-test('a visit still waiting for its documents can be closed as not held', function () {
-    saThirdParty($this);
+test('a visit still waiting for the Project Manager can be closed as not held', function () {
+    saPending($this);
 
     saSave($this, ['held' => 'no', 'reason' => 'Customer did not attend', 'note' => 'Nobody came to the venue.'])
         ->assertSessionHasNoErrors();
 
     expect($this->visit->refresh()->schedule_status)->toBe(ProjectSchedule::STATUS_CANCELLED);
+});
+
+test('a customer who did not attend the visit has the project cancelled, and the fee is kept', function () {
+    saSave($this, ['held' => 'no', 'reason' => 'Customer did not attend', 'note' => 'Nobody came to the venue.'])
+        ->assertSessionHasNoErrors();
+
+    expect($this->visit->refresh()->schedule_status)->toBe(ProjectSchedule::STATUS_CANCELLED)
+        ->and($this->project->fresh()->current_status_id)->toBe(App\Models\ProjectStatus::idFor(App\Models\ProjectStatus::CANCELLED));
+
+    Mail::assertSent(App\Mail\CustomerNoticeMail::class, fn (App\Mail\CustomerNoticeMail $m) => $m->heading === 'Your project was cancelled'
+        && str_contains($m->intro, 'not refundable'));
 });
 
 test('closing a visit as not held needs what happened and a note', function () {

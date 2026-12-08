@@ -135,7 +135,7 @@ test('marking fabrication done needs photos, then opens installation and notifie
 
     expect(psStatus($this))->toBe(ProjectStatus::INSTALLING);
     Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Fabrication is done'
-        && $m->details['Note from your Project Manager'] === 'All set up.'
+        && $m->details['Note from our team'] === 'All set up.'
         && $m->buttonText === 'View the photos');
 });
 
@@ -171,7 +171,7 @@ test('marking installation done completes the project with the note as remarks, 
     $bill = $project->billings()->where('billing_type', Billing::TYPE_FINAL_BILLING)->sole();
     Mail::assertSent(NoticeMail::class, fn (NoticeMail $m) => $m->heading === 'Your project is completed'
         && in_array('Your final bill of ₱175,000.00 is due by Mar 7, 2027.', $m->lines, true)
-        && $m->details['Note from your Project Manager'] === 'All set up.'
+        && $m->details['Note from our team'] === 'All set up.'
         && $m->buttonText === 'Pay your final bill'
         && str_ends_with((string) $m->buttonUrl, "/customer/billing/{$bill->billing_id}"));
 });

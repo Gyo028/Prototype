@@ -181,7 +181,7 @@ const PHASES: { title: string; note: string; steps: { icon: LucideIcon; title: s
         note: 'Tell us about your event',
         steps: [
             { icon: FileText, title: 'Service request', text: 'Event details, budget and, for standard events, a decor layout.', who: ['you'] },
-            { icon: MessagesSquare, title: 'Consultation', text: 'A 1-hour meeting with our Project Manager, online or in person.', who: ['you', 'us'] },
+            { icon: MessagesSquare, title: 'Consultation', text: 'A 1-hour meeting with our team, online or in person.', who: ['you', 'us'] },
             { icon: MapPin, title: 'Ocular visit', text: 'After the reservation fee, we check the venue.', who: ['us'] },
         ],
     },

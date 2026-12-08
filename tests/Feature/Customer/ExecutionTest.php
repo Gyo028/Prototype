@@ -110,7 +110,7 @@ test('before the dates are set, the step says they will follow', function () {
         ->where('currentStep', 'fabrication')
         ->where('steps.4.note', 'Dates to follow')
         ->where('nextAction.title', 'Nothing needed from you')
-        ->where('nextAction.detail', 'Our Project Manager will set the fabrication dates soon.')
+        ->where('nextAction.detail', 'Our team will set the fabrication dates soon.')
         ->where('execution.fabrication.state', 'not_scheduled')
         ->where('execution.fabrication.schedule', null)
         ->where('execution.installation.event.venue', 'Garden Pavilion, Tagaytay'));

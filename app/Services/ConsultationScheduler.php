@@ -113,6 +113,7 @@ class ConsultationScheduler extends AppointmentScheduler
     {
         return [
             'bookBy' => $this->latestDate($project)->toDateString(),
+            'bookByText' => 'within a week of approval',
             // Face to face: Google place suggestions for where to meet, when a key is set.
             'placeSearch' => VenuePlaces::enabled(),
         ] + parent::rules($project);

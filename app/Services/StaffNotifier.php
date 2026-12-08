@@ -142,25 +142,44 @@ class StaffNotifier
         ]);
     }
 
-    public function ocularVisitBooked(Project $project, ProjectSchedule $s, int $documentsUploaded): void
+    /** The evening before (OcularVisitReminders): when, where, the documents and the customer's number. */
+    public function ocularVisitTomorrow(Project $project, ProjectSchedule $s): void
     {
-        $thirdParty = $s->venue_ownership === ProjectSchedule::VENUE_THIRD_PARTY;
+        $project->loadMissing('serviceRequest.customer');
+        $contact = (string) $project->serviceRequest->customer?->contact_number;
+        $pending = $s->schedule_status === ProjectSchedule::STATUS_PENDING;
 
         $this->toProjectManager($project, [
-            'subject' => 'Ocular visit booked',
-            'kicker' => $thirdParty ? 'Action needed · Ocular visit' : 'Ocular visit',
-            'heading' => '%s booked an ocular visit',
-            'intro' => $thirdParty
-                ? 'an ocular visit for %s is booked at a third-party venue. It stays pending until you approve the authorization letter and the venue permit.'
-                : 'an ocular visit for %s is booked and confirmed.',
+            'subject' => 'Ocular visit tomorrow, '.$s->start_datetime->format('g:i A'),
+            'kicker' => $pending ? 'Action needed · Ocular visit' : 'Reminder · Ocular visit',
+            'heading' => 'Ocular visit for %s tomorrow',
+            'intro' => $pending
+                ? 'tomorrow\'s ocular visit for %s is still waiting for your confirmation. Confirm it or move it today.'
+                : 'this is a reminder of tomorrow\'s ocular visit for %s.',
             'rows' => array_values(array_filter([
+                ['Date', $this->when($s)],
+                ['Venue', $project->serviceRequest->venue],
+                ['Status', $pending ? 'Still waiting for your confirmation' : 'Confirmed'],
+                $contact !== '' ? ['Customer\'s number', $contact] : null,
+            ])),
+            'button' => $pending ? 'Review the visit' : 'Open the project',
+        ]);
+    }
+
+    public function ocularVisitBooked(Project $project, ProjectSchedule $s, int $documentsUploaded): void
+    {
+        $this->toProjectManager($project, [
+            'subject' => 'Ocular visit booked',
+            'kicker' => 'Action needed · Ocular visit',
+            'heading' => '%s booked an ocular visit',
+            'intro' => 'an ocular visit for %s is booked and waiting for you. Check the date and any documents, then confirm the visit or move it.',
+            'rows' => [
                 ['Date', $s->start_datetime->format('D, M j, Y')],
                 ['Time', $this->time($s)],
                 ['Venue', $project->serviceRequest->venue],
-                ['Venue is', $thirdParty ? 'Third party (rented or managed)' : 'Their own property'],
-                $thirdParty ? ['Documents uploaded', "{$documentsUploaded} of 2"] : null,
-            ])),
-            'button' => $thirdParty ? 'Review the documents' : 'Open the project',
+                ['Documents uploaded', "{$documentsUploaded} of 2 (optional)"],
+            ],
+            'button' => 'Review the visit',
         ]);
     }
 
@@ -168,9 +187,9 @@ class StaffNotifier
     {
         $this->toProjectManager($project, [
             'subject' => 'Ocular visit rescheduled',
-            'kicker' => 'Ocular visit',
+            'kicker' => 'Action needed · Ocular visit',
             'heading' => '%s moved their ocular visit',
-            'intro' => 'the ocular visit for %s has a new date.',
+            'intro' => 'the ocular visit for %s has a new date. It is waiting for you: confirm it or move it.',
             'rows' => [['Was', $this->when($old)], ['Now', $this->when($new)], ['Venue', $project->serviceRequest->venue]],
             'quote' => $reason,
             'quoteLabel' => 'Their reason',

@@ -361,17 +361,17 @@ class BillingController extends Controller
             Billings::KIND_RESERVATION_FEE => [
                 'heading' => "Reservation fee · 10% of {$feeBasis}",
                 'dueNote' => 'Pay in full by the due date. If it is not paid by then, your project is cancelled and the date is released.',
-                'pendingNote' => 'Our Project Manager will check your payment. Your event date is confirmed once it is verified.',
+                'pendingNote' => 'Our team will check your payment. Your event date is confirmed once it is verified.',
             ],
             Billings::KIND_FINAL => [
                 'heading' => 'Final bill · contract price minus the reservation fee',
                 'dueNote' => 'Pay it in full any time before your project is completed. Your project can only be completed once it is paid.',
-                'pendingNote' => 'Our Project Manager will check your payment.',
+                'pendingNote' => 'Our team will check your payment.',
             ],
             default => [
                 'heading' => 'Additional charge',
                 'dueNote' => 'Pay in full by the due date.',
-                'pendingNote' => 'Our Project Manager will check your payment.',
+                'pendingNote' => 'Our team will check your payment.',
             ],
         };
     }

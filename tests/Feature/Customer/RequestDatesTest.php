@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * The request form's dates: 2 weeks (custom: 1 month) to 1 year ahead, no regular
+ * The request form's dates: 1 month (custom: 2 weeks) to 1 year ahead, no regular
  * holidays and no fully booked days (3 approved standard events) for a standard event,
  * custom dates as a target only, and events that run past midnight.
  */
@@ -98,19 +98,19 @@ test('the form gets the date limits, the holidays and the fully booked days', fu
             ->where('dates.holidays', fn ($holidays) => collect($holidays)->contains('Christmas Day')));
 });
 
-test('the earliest date is 2 weeks ahead (custom: 1 month) in Manila time', function () {
+test('the earliest date is 1 month ahead (custom: 2 weeks) in Manila time', function () {
     Carbon::setTestNow(Carbon::parse('2027-01-31 07:00', 'Asia/Manila')); // still January 30 in UTC
 
-    expect(RequestDates::earliest(ServiceRequest::TYPE_STANDARD)->toDateString())->toBe('2027-02-14')
-        // A month from January 31 is the last day of February.
-        ->and(RequestDates::earliest(ServiceRequest::TYPE_CUSTOM)->toDateString())->toBe('2027-02-28')
+    // A month from January 31 is the last day of February.
+    expect(RequestDates::earliest(ServiceRequest::TYPE_STANDARD)->toDateString())->toBe('2027-02-28')
+        ->and(RequestDates::earliest(ServiceRequest::TYPE_CUSTOM)->toDateString())->toBe('2027-02-14')
         ->and(RequestDates::latest()->toDateString())->toBe('2028-01-31');
 });
 
-test('an event date less than 2 weeks away is refused', function () {
+test('an event date less than 1 month away is refused', function () {
     $this->actingAs($this->user)
-        ->post(route('customer.new-request.store'), rdStandard(['eventDate' => RequestDates::today()->addDays(13)->toDateString()]))
-        ->assertSessionHasErrors(['eventDate' => 'The event date must be at least 2 weeks from today.']);
+        ->post(route('customer.new-request.store'), rdStandard(['eventDate' => RequestDates::earliest(ServiceRequest::TYPE_STANDARD)->subDay()->toDateString()]))
+        ->assertSessionHasErrors(['eventDate' => 'The event date must be at least 1 month from today.']);
 });
 
 test('a regular holiday cannot be the event date', function () {

@@ -125,7 +125,7 @@ export default function ContractPanel({ projectId, contract }: Props) {
                     <div className="min-w-0">
                         <p className="font-bold text-ink">You reported a problem · {day(current.correction.requestedAt)}</p>
                         <p className="break-words whitespace-pre-line text-ink">“{current.correction.note}”</p>
-                        <p className="text-ink-soft">Our Project Manager will send a corrected contract. If the contract turns out to be right, you can still sign it.</p>
+                        <p className="text-ink-soft">Our team will send a corrected contract. If the contract turns out to be right, you can still sign it.</p>
                     </div>
                 </div>
             )}
@@ -176,7 +176,7 @@ export default function ContractPanel({ projectId, contract }: Props) {
                         <div className="grid gap-3 text-sm">
                             <h3 className="font-bold text-ink">Next</h3>
                             <p className="text-ink-soft">
-                                Our Project Manager checks your signed copy. Once it is verified, work on your project starts. Your final bill is
+                                Our team checks your signed copy. Once it is verified, work on your project starts. Your final bill is
                                 ready on Billing &amp; Payments; pay it by the event day.
                             </p>
                         </div>
@@ -609,7 +609,7 @@ function ReportProblem({ projectId, max }: { projectId: number; max: number }) {
                 onFinish: () => setSaving(false),
                 onSuccess: () => {
                     close();
-                    toast.success('Sent to our Project Manager. We will email you the corrected contract.');
+                    toast.success('Sent to our team. We will email you the corrected contract.');
                 },
                 onError: (e) => setError(e.note ?? 'Your report could not be sent. Please try again.'),
             },
@@ -682,7 +682,7 @@ function ReportProblem({ projectId, max }: { projectId: number; max: number }) {
                             Cancel
                         </OutlineButton>
                         <GoldButton onClick={send} disabled={saving}>
-                            {saving ? 'Sending...' : 'Send to Project Manager'}
+                            {saving ? 'Sending...' : 'Send to our team'}
                         </GoldButton>
                     </div>
                 </div>
@@ -793,7 +793,7 @@ function EarlierVersions({ versions }: { versions: ContractVersion[] }) {
                                 {c.rejectionReason && (
                                     <p className="mt-2 text-sm">
                                         <span className="block text-xs font-semibold text-ink-soft">
-                                            Project Manager&apos;s remarks{c.reviewedAt && ` · ${formatDate(c.reviewedAt)}`}
+                                            Our team&apos;s remarks{c.reviewedAt && ` · ${formatDate(c.reviewedAt)}`}
                                         </span>
                                         <span className="whitespace-pre-line text-ink">{c.rejectionReason}</span>
                                     </p>

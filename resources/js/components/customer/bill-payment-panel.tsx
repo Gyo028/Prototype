@@ -20,6 +20,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
+import { BookingGuide } from '@/components/customer/appointment-parts';
 import { formatDate, peso, toISO } from '@/components/customer/project-types';
 import type { ReservationFeeInfo, ReservationPayment } from '@/components/customer/project-types';
 import { Field, GoldButton, OutlineButton, Pill, cx, inputClass } from '@/components/dashboard/ui';
@@ -30,7 +31,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
  * bill, additional charge). Sits edge to edge inside the bill's card, below
  * the header, like the ocular visit booking:
  *
- *  - can pay: the 3 steps across the top (scan, enter details, send), the
+ *  - can pay: the 3 steps across the top (scan, enter details, send; one row on phones), the
  *    QR Ph code with how to use it on the left and the details on the right
  *    (the receipt shown as a thumbnail), then Send payment (and Dispute bill
  *    beside it when the bill can be disputed). Send payment opens "Send this
@@ -176,11 +177,13 @@ export default function BillPaymentPanel({ payment, payUrl, onDispute, hideBlock
                         </Row>
                     )}
 
-                    <Guide
+                    {/* The same step guide as the booking pages: one row on phones too (short titles). */}
+                    <BookingGuide
+                        label="How to pay"
                         steps={[
-                            { title: 'Scan the QR Ph code', hint: 'With any bank or e-wallet app', done: anyDetail },
-                            { title: 'Enter your payment details', hint: 'Reference number, date, receipt', done: allDetails },
-                            { title: 'Send payment', hint: 'We verify it and let you know', done: false },
+                            { title: 'Scan the QR Ph code', short: 'Scan', hint: 'Any bank or e-wallet', done: anyDetail },
+                            { title: 'Enter your payment details', short: 'Details', hint: 'Ref no., date, receipt', done: allDetails },
+                            { title: 'Send payment', short: 'Send', hint: "We'll verify it", done: false },
                         ]}
                     />
 
@@ -409,36 +412,6 @@ function Row({
                 {children && <div className="mt-2">{children}</div>}
             </div>
         </section>
-    );
-}
-
-/** The 3 payment steps across the top. Finished ones turn green; the first unfinished one is gold. */
-function Guide({ steps }: { steps: { title: string; hint: string; done: boolean }[] }) {
-    const next = steps.findIndex((s) => !s.done);
-
-    return (
-        // gap-px over a grey background draws the dividers between steps on every layout.
-        <ol className="grid grid-cols-1 gap-px border-b border-black/10 bg-black/10 sm:grid-cols-3" aria-label="How to pay">
-            {steps.map((s, i) => {
-                const current = i === next;
-                return (
-                    <li key={s.title} aria-current={current ? 'step' : undefined} className="flex items-start gap-3 bg-neutral-50 px-4 py-3 sm:px-5">
-                        <span
-                            className={cx(
-                                'flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold',
-                                s.done ? 'bg-green-600 text-white' : current ? 'bg-gold text-white' : 'bg-black/10 text-ink-soft',
-                            )}
-                        >
-                            {s.done ? <Check className="size-3.5" /> : i + 1}
-                        </span>
-                        <span className="min-w-0">
-                            <span className={cx('block text-sm font-bold', s.done || current ? 'text-ink' : 'text-ink-soft')}>{s.title}</span>
-                            <span className="block text-xs text-ink-soft">{s.hint}</span>
-                        </span>
-                    </li>
-                );
-            })}
-        </ol>
     );
 }
 
@@ -686,7 +659,7 @@ function ConfirmDialog({
                         </dl>
                         <p className="flex items-start gap-2 rounded-lg bg-gold/10 p-3 text-xs text-ink-soft">
                             <Info className="mt-0.5 size-4 shrink-0 text-gold-dark" />
-                            Check that the receipt shows this amount and reference number. Our Project Manager verifies them before your bill is
+                            Check that the receipt shows this amount and reference number. Our team verifies them before your bill is
                             marked paid.
                         </p>
                     </div>

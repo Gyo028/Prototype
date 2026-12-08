@@ -74,8 +74,9 @@ export function SlotPicker({
     aside?: ReactNode;
 }) {
     const Noun = noun[0].toUpperCase() + noun.slice(1);
-    // The consultation's booking week: the last day to book.
+    // The booking window (consultation, ocular visit): the last day to book, and how it reads.
     const bookBy = rules.bookBy ?? null;
+    const bookByText = rules.bookByText ? `, ${rules.bookByText}` : '';
     const lastEnd = formatTime(addMinutes(rules.slotTimes[rules.slotTimes.length - 1] ?? '16:00', rules.slotMinutes));
     const firstStart = formatTime(rules.slotTimes[0] ?? '09:00');
 
@@ -107,7 +108,7 @@ export function SlotPicker({
                     onChange={(date) => setSlot({ ...slot, date, time: '' })}
                     minDate={rules.earliestDate}
                     maxDate={rules.latestDate}
-                    afterMaxText={bookBy ? `Please book by ${formatLongDate(bookBy)}, within a week of approval.` : `The ${noun} must be before your event date.`}
+                    afterMaxText={bookBy ? `Please book by ${formatLongDate(bookBy)}${bookByText}.` : `The ${noun} must be before your event date.`}
                     disabledDates={bookedDates}
                     bookedText="All time slots on this day are taken."
                     unavailableDates={unavailableDates}
@@ -115,7 +116,7 @@ export function SlotPicker({
                     tooSoonText={bookBy ? 'Please pick a day from tomorrow on.' : `Please book at least ${rules.leadDays} days ahead.`}
                     hint={
                         bookBy
-                            ? `Monday to Saturday except holidays, ${firstStart} – ${lastEnd}. Book by ${formatLongDate(bookBy)}, within a week of approval.`
+                            ? `Monday to Saturday except holidays, ${firstStart} – ${lastEnd}. Book by ${formatLongDate(bookBy)}${bookByText}.`
                             : `Monday to Saturday except holidays, ${firstStart} – ${lastEnd}. Book at least ${rules.leadDays} days ahead and before your event date.`
                     }
                     hasError={!!errors.date}

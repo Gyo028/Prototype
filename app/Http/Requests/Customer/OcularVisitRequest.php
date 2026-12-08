@@ -2,16 +2,14 @@
 
 namespace App\Http\Requests\Customer;
 
-use App\Models\ProjectSchedule;
 use App\Models\SiteAccessDocument;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 /**
  * Booking or rescheduling the ocular visit.
  *
- *  - book:        date, time, venueOwnership, and optionally authorizationLetter
- *                 and venuePermit (third-party venue only; PDF, JPG or PNG, up to 5 MB)
+ *  - book:        date, time, and optionally authorizationLetter and venuePermit
+ *                 (PDF, JPG or PNG, up to 5 MB)
  *  - reschedule:  date, time, reason (the venue and documents carry over)
  *
  * Always face to face, so there is no meeting mode. Whether the slot is free
@@ -47,7 +45,6 @@ class OcularVisitRequest extends FormRequest
         $file = ['nullable', 'file', 'mimes:'.implode(',', SiteAccessDocument::MIMES), 'max:'.(SiteAccessDocument::MAX_MB * 1024)];
 
         return $slot + [
-            'venueOwnership' => ['required', Rule::in([ProjectSchedule::VENUE_OWN_PROPERTY, ProjectSchedule::VENUE_THIRD_PARTY])],
             'authorizationLetter' => $file,
             'venuePermit' => $file,
         ];
@@ -59,8 +56,6 @@ class OcularVisitRequest extends FormRequest
         return [
             'date.required' => 'Pick a date.',
             'time.required' => 'Pick a time.',
-            'venueOwnership.required' => 'Tell us whose venue it is.',
-            'venueOwnership.in' => 'Tell us whose venue it is.',
             'authorizationLetter.mimes' => 'The authorization letter must be a PDF, JPG or PNG file.',
             'authorizationLetter.max' => 'The authorization letter must be '.SiteAccessDocument::MAX_MB.' MB or smaller.',
             'authorizationLetter.uploaded' => 'The authorization letter could not be uploaded. It must be '.SiteAccessDocument::MAX_MB.' MB or smaller.',

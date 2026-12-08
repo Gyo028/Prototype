@@ -38,11 +38,15 @@ class ServiceRequestRequest extends FormRequest
     /** "Other" items a customer can add to the layout. */
     public const MAX_CUSTOM_ITEMS = 20;
 
-    /** A standard event date must be at least this many days (2 weeks) from today. */
-    public const MIN_LEAD_DAYS = 14;
+    /**
+     * A standard event date must be at least this many months (1 month) from today: room for
+     * the consultation week, the reservation fee and the ocular visit, which is held at
+     * least 2 weeks before the event (OcularVisitScheduler).
+     */
+    public const MIN_STANDARD_LEAD_MONTHS = 1;
 
-    /** A custom project must start at least this many months from today. */
-    public const MIN_CUSTOM_LEAD_MONTHS = 1;
+    /** A custom project (often fabricated items only) must start at least this many days (2 weeks) from today. */
+    public const MIN_CUSTOM_LEAD_DAYS = 14;
 
     /** A standard event must run at least this long (end time minus start time). */
     public const MIN_EVENT_HOURS = 6;
@@ -231,7 +235,7 @@ class ServiceRequestRequest extends FormRequest
             'eventTypeId.exists' => 'Choose one of the listed event types.',
             'eventDate.required' => 'Choose the event date.',
             'eventDate.date_format' => 'Choose a valid event date.',
-            'eventDate.after_or_equal' => 'The event date must be at least 2 weeks from today.',
+            'eventDate.after_or_equal' => 'The event date must be at least 1 month from today.',
             'eventDate.before_or_equal' => 'The event date can be up to 1 year from today.',
             'eventStartTime.required' => 'Choose the start time.',
             'eventStartTime.date_format' => 'Choose a valid start time.',
@@ -257,7 +261,7 @@ class ServiceRequestRequest extends FormRequest
             'projectTitle.required' => 'Enter a project title.',
             'startDate.required' => 'Choose the start date.',
             'startDate.date_format' => 'Choose a valid start date.',
-            'startDate.after_or_equal' => 'The start date must be at least 1 month from today.',
+            'startDate.after_or_equal' => 'The start date must be at least 2 weeks from today.',
             'startDate.before_or_equal' => 'The start date can be up to 1 year from today.',
             'endDate.required' => 'Choose the end date.',
             'endDate.date_format' => 'Choose a valid end date.',

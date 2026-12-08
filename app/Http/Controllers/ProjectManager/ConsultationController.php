@@ -51,8 +51,14 @@ class ConsultationController extends Controller
 {
     public const OUTCOMES = ['Completed', 'Rescheduled', 'Customer did not attend'];
 
-    /** An agreed event date is at least this many days after the consultation. */
-    public const MIN_DAYS_AFTER_CONSULTATION = 14;
+    /**
+     * An agreed standard event date is at least this many months after the consultation: room
+     * for the reservation fee and the ocular visit, held at least 2 weeks before the event.
+     */
+    public const MIN_MONTHS_AFTER_CONSULTATION = 1;
+
+    /** An agreed custom project date is at least this many days after the consultation. */
+    public const MIN_DAYS_AFTER_CONSULTATION_CUSTOM = 14;
 
     public const NOTES_FILE_MAX_MB = 10;
 
@@ -274,10 +280,13 @@ class ConsultationController extends Controller
             return $rules;
         }
 
-        // The agreed date: not in the past, and at least two weeks after the consultation.
+        // The agreed date: not in the past, and at least 1 month after the consultation
+        // (custom projects: 2 weeks), like the request form.
         $today = Carbon::today(ConsultationScheduler::TIMEZONE);
-        $afterConsultation = Carbon::parse($schedule->start_datetime->toDateString(), ConsultationScheduler::TIMEZONE)
-            ->addDays(self::MIN_DAYS_AFTER_CONSULTATION);
+        $held = Carbon::parse($schedule->start_datetime->toDateString(), ConsultationScheduler::TIMEZONE);
+        $afterConsultation = $serviceRequest->isCustom()
+            ? $held->addDays(self::MIN_DAYS_AFTER_CONSULTATION_CUSTOM)
+            : $held->addMonthsNoOverflow(self::MIN_MONTHS_AFTER_CONSULTATION);
         $earliest = ($afterConsultation->greaterThan($today) ? $afterConsultation : $today)->toDateString();
         $type = $serviceRequest->request_type;
 
@@ -312,7 +321,7 @@ class ConsultationController extends Controller
             'ocularVisitRequired.required_if' => 'Specify whether an ocular visit is required.',
             'decision.required' => 'Select the customer\'s decision.',
             'decisionReason.required_if' => 'Give the reason the project will not proceed.',
-            'eventDate.after_or_equal' => 'The event date must be at least '.self::MIN_DAYS_AFTER_CONSULTATION.' days after the consultation, and not in the past.',
+            'eventDate.after_or_equal' => 'The event date must be at least 1 month after the consultation (custom projects: 2 weeks), and not in the past.',
             'endDate.after_or_equal' => 'The end date cannot be before the start date.',
             'budgetExact.required_if' => 'Enter the exact budget.',
             'budgetExact.min' => 'The exact budget is below the minimum for this type of request.',

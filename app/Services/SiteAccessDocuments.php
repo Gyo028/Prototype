@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Project;
-use App\Models\ProjectSchedule;
 use App\Models\SiteAccessDocument;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -12,19 +11,16 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * Site access documents for an ocular visit at a third-party venue:
- * the customer's authorization letter and the venue permit.
+ * Site access documents for an ocular visit: the customer's authorization letter and the
+ * venue permit.
  *
- *  - Own property: none needed; the visit is confirmed right away.
- *  - Third-party venue: optional when booking. The visit stays 'pending' until
- *    the Project Manager approves both current files, then becomes 'confirmed'.
- *  - The customer can upload or replace a file until the day before the visit.
- *    The old file is kept (replaced_at set). A new file always needs review, so a
- *    confirmed visit goes back to pending.
- *  - Missing or rejected near the date: the visit stays pending and the Project
- *    Manager reschedules it (no automatic cancel for now).
- *
- * The Project Manager side calls review() and then confirmIfReady().
+ *  - Optional for every visit: the customer uploads them when booking or later, until the
+ *    day before the visit. The old file is kept (replaced_at set).
+ *  - Every booked visit waits for the Project Manager, who reviews the date and any files
+ *    and confirms the visit (ProjectManager\OcularVisitController::confirm).
+ *  - Our team can ask for a document, sent or not (request()): a sent file goes back with
+ *    the reason; a missing one becomes a 'requested' row with no file. The visit can't be
+ *    confirmed until the customer sends what was asked for.
  */
 class SiteAccessDocuments
 {
@@ -44,14 +40,14 @@ class SiteAccessDocuments
             ->all();
     }
 
-    /** Replaced files of a type, newest first. */
+    /** Replaced files of a type, newest first (our team's requests, which have no file, are left out). */
     public function history(Project $project, string $type): Collection
     {
         $docs = $project->relationLoaded('siteAccessDocuments')
             ? $project->siteAccessDocuments
             : $project->siteAccessDocuments()->get();
 
-        return $docs->where('document_type', $type)->whereNotNull('replaced_at')->values();
+        return $docs->where('document_type', $type)->whereNotNull('replaced_at')->whereNotNull('file_path')->values();
     }
 
     public function allApproved(Project $project): bool
@@ -65,12 +61,38 @@ class SiteAccessDocuments
         return collect($this->current($project))->contains(fn (?SiteAccessDocument $d) => $d === null || $d->status === SiteAccessDocument::STATUS_REJECTED);
     }
 
-    /** The status a new or moved ocular visit starts with. */
-    public function visitStatusFor(Project $project, string $venueOwnership): string
+    /** True when our team is waiting for a file from the customer (requested, or not accepted). */
+    public function awaitsCustomer(Project $project): bool
     {
-        return $venueOwnership === ProjectSchedule::VENUE_OWN_PROPERTY || $this->allApproved($project)
-            ? ProjectSchedule::STATUS_CONFIRMED
-            : ProjectSchedule::STATUS_PENDING;
+        return collect($this->current($project))->contains(fn (?SiteAccessDocument $d) => $d?->awaitsCustomer() === true);
+    }
+
+    /**
+     * Our team asks for a document: a file waiting to be checked is sent back, a missing
+     * one is requested (a row with no file). Either way the reason goes with it.
+     */
+    public function request(Project $project, string $type, string $reason, User $by): void
+    {
+        $current = $this->current($project)[$type] ?? null;
+
+        if ($current !== null && $current->file_path !== null) {
+            $this->review($current, false, $by, $reason);
+
+            return;
+        }
+
+        $project->siteAccessDocuments()->create([
+            'document_type' => $type,
+            'file_name' => null,
+            'file_path' => null,
+            'status' => SiteAccessDocument::STATUS_REQUESTED,
+            'remarks' => $reason,
+            'uploaded_by' => null,
+            'uploaded_at' => now(),
+            'reviewed_by' => $by->id,
+            'reviewed_at' => now(),
+        ]);
+        $project->unsetRelation('siteAccessDocuments');
     }
 
     /** Why the customer can't upload a document now, or null when they can. */
@@ -82,14 +104,10 @@ class SiteAccessDocuments
             return 'Book your ocular visit first.';
         }
 
-        if ($visit->venue_ownership !== ProjectSchedule::VENUE_THIRD_PARTY) {
-            return 'No site access documents are needed for a visit at your own property.';
-        }
-
         return $this->scheduler->changeBlockedReason($project, $visit);
     }
 
-    /** Saves a new file of a type, replacing the current one, and puts the visit back to pending. */
+    /** Saves a new file of a type, replacing the current one. The Project Manager reviews it. */
     public function store(Project $project, string $type, UploadedFile $file, User $user): SiteAccessDocument
     {
         $project->loadMissing('serviceRequest');
@@ -112,13 +130,6 @@ class SiteAccessDocuments
                     'uploaded_at' => now(),
                 ]);
 
-                // A new file needs the Project Manager's review again.
-                $visit = $this->scheduler->current($project);
-
-                if ($visit?->venue_ownership === ProjectSchedule::VENUE_THIRD_PARTY && $visit->schedule_status === ProjectSchedule::STATUS_CONFIRMED) {
-                    $visit->update(['schedule_status' => ProjectSchedule::STATUS_PENDING]);
-                }
-
                 $project->unsetRelation('siteAccessDocuments');
 
                 return $document;
@@ -130,10 +141,7 @@ class SiteAccessDocuments
         }
     }
 
-    /**
-     * For the Project Manager side: approve or reject a file (a reason is
-     * required when rejecting), then confirm the visit when both are approved.
-     */
+    /** For the Project Manager side: approve or reject a file (a reason is required when rejecting). */
     public function review(SiteAccessDocument $document, bool $approve, User $reviewer, ?string $remarks = null): void
     {
         $document->update([
@@ -142,25 +150,5 @@ class SiteAccessDocuments
             'reviewed_by' => $reviewer->id,
             'reviewed_at' => now(),
         ]);
-
-        $this->confirmIfReady($document->project);
-    }
-
-    /** A pending third-party visit becomes confirmed once both current files are approved. */
-    public function confirmIfReady(Project $project): bool
-    {
-        $project->unsetRelation('siteAccessDocuments');
-        $visit = $this->scheduler->current($project);
-
-        if ($visit === null
-            || $visit->venue_ownership !== ProjectSchedule::VENUE_THIRD_PARTY
-            || $visit->schedule_status !== ProjectSchedule::STATUS_PENDING
-            || ! $this->allApproved($project)) {
-            return false;
-        }
-
-        $visit->update(['schedule_status' => ProjectSchedule::STATUS_CONFIRMED]);
-
-        return true;
     }
 }

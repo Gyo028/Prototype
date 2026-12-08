@@ -120,8 +120,9 @@ class ServiceRequestController extends Controller
             ],
 
             'limits' => [
-                'minLeadDays' => ServiceRequestRequest::MIN_LEAD_DAYS,
-                'customLeadMonths' => ServiceRequestRequest::MIN_CUSTOM_LEAD_MONTHS,
+                // How far ahead each type must be, as the form says it.
+                'standardLeadText' => '1 month',
+                'customLeadText' => '2 weeks',
                 'minEventHours' => ServiceRequestRequest::MIN_EVENT_HOURS,
                 'minExactBudget' => ServiceRequest::MIN_EXACT_BUDGET,
                 'maxProjectDays' => ServiceRequestRequest::MAX_PROJECT_DAYS,

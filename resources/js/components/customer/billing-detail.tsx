@@ -439,7 +439,7 @@ function DisputeStatus({ dispute: d, amount }: { dispute: DisputeInfo; amount: n
                         </p>
                     </div>
                 ) : (
-                    <p className="text-sm text-ink-soft">Our Project Manager is checking it.</p>
+                    <p className="text-sm text-ink-soft">Our team is checking it.</p>
                 )}
                 <div className="mt-2 rounded-lg border border-black/10 bg-white p-3 text-sm">
                     <p className="text-xs font-semibold text-ink-soft">Your dispute{d.submittedAt && ` · ${formatLongDate(d.submittedAt)}`}</p>

@@ -143,7 +143,7 @@ export default function ProfileSetupDialog({ setup, open, onOpenChange }: { setu
                                 className="h-10"
                                 autoFocus
                             />
-                            {!errors.contact_number && <p className="text-xs text-ink-soft">So our Project Manager can reach you about your requests.</p>}
+                            {!errors.contact_number && <p className="text-xs text-ink-soft">So our team can reach you about your requests.</p>}
                         </Field>
 
                         <Field id="company_name" label="Company / Organization" error={errors.company_name}>

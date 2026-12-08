@@ -14,7 +14,7 @@
 
                 <a href="{{ $meeting['link'] }}" style="display:inline-block; padding:10px 18px; background:#b8901a; color:#ffffff; text-decoration:none; border-radius:8px; font-size:14px; font-weight:bold;">Join the meeting</a>
 
-                <p style="margin:20px 0 0; font-size:13px; color:#777;">Sent by {{ $meeting['manager'] }}, Project Manager.</p>
+                <p style="margin:20px 0 0; font-size:13px; color:#777;">Sent by our team at {{ config('app.name') }}.</p>
             </td>
         </tr>
     </table>

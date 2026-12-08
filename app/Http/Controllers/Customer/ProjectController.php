@@ -617,7 +617,9 @@ class ProjectController extends Controller
             ->map(fn (?SiteAccessDocument $current, string $type) => [
                 'type' => $type,
                 'label' => SiteAccessDocument::TYPES[$type],
-                'current' => $current ? $file($current) : null,
+                // Our team's request for a file not sent yet: its reason (it has no file).
+                'requested' => $current?->isRequest() ? (string) $current->remarks : null,
+                'current' => $current && ! $current->isRequest() ? $file($current) : null,
                 'history' => $this->documents->history($project, $type)->map($file)->values()->all(),
             ])
             ->values()
@@ -645,7 +647,8 @@ class ProjectController extends Controller
             'visitDate' => $visit->start_datetime->toDateString(),
             'notes' => $outcome->notes,
             'recordedAt' => $outcome->recorded_at->toDateString(),
-            'recordedBy' => $outcome->recordedBy?->role?->label() ?? 'Project Manager',
+            // Shown to the customer as our team, not a person or a role.
+            'recordedBy' => 'Our team',
             'report' => ($report = $outcome->files->firstWhere('file_type', AppointmentOutcomeFile::TYPE_REPORT)) ? $file($report) : null,
             'photos' => $outcome->files->where('file_type', AppointmentOutcomeFile::TYPE_PHOTO)->map($file)->values(),
             'attachments' => $outcome->files->where('file_type', AppointmentOutcomeFile::TYPE_ATTACHMENT)->map($file)->values(),
@@ -676,7 +679,7 @@ class ProjectController extends Controller
         }
 
         return $r->request_status === ServiceRequest::STATUS_PENDING
-            ? ['title' => 'Waiting for review', 'detail' => 'Our Project Manager is reviewing your request.', 'actionNeeded' => false, 'button' => null, 'billId' => null]
+            ? ['title' => 'Waiting for review', 'detail' => 'Our team is reviewing your request.', 'actionNeeded' => false, 'button' => null, 'billId' => null]
             : null;
     }
 

@@ -228,7 +228,8 @@ export default function ConsultationPanel({ projectId, consultation, availableSl
                         <p className="flex items-start gap-2 border-b border-amber-300/60 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 sm:px-5">
                             <CalendarClock className="mt-0.5 size-4 shrink-0" />
                             <span>
-                                Book by <strong>{formatDate(rules.bookBy)}</strong>, within a week of approval, or this project will be cancelled.
+                                Book by <strong>{formatDate(rules.bookBy)}</strong>
+                                {rules.bookByText ? `, ${rules.bookByText}` : ''}, or this project will be cancelled.
                             </span>
                         </p>
                     )}
@@ -288,7 +289,7 @@ export default function ConsultationPanel({ projectId, consultation, availableSl
                             </>
                         ) : (
                             <>
-                                <Clock className="mt-0.5 size-4 shrink-0 text-ink-soft" /> Our Project Manager is recording the outcome of your consultation.
+                                <Clock className="mt-0.5 size-4 shrink-0 text-ink-soft" /> Our team is recording the outcome of your consultation.
                             </>
                         )}
                     </p>

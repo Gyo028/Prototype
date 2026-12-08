@@ -136,8 +136,8 @@ class ProjectController extends Controller
             'eventCalendar' => Inertia::optional(fn () => app(EventDates::class)->calendar($project)),
             // The free ocular visit slots, only when the Reschedule pop-up opens.
             'ocularSlots' => Inertia::optional(fn () => [
-                'slots' => app(OcularVisitScheduler::class)->availableSlots($project),
-                'rules' => app(OcularVisitScheduler::class)->rules($project),
+                'slots' => app(OcularVisitScheduler::class)->forStaff()->availableSlots($project),
+                'rules' => app(OcularVisitScheduler::class)->forStaff()->rules($project),
             ]),
         ]);
     }
@@ -201,7 +201,7 @@ class ProjectController extends Controller
             // Ocular Visit: the site assessment
             'ocularVisitAt' => $ocular ? self::slot($ocular) : null,
             'ocularVisitStatus' => $ocular?->schedule_status, // pending | tentative | confirmed | completed
-            'siteAccessDocuments' => $p->siteAccessDocuments->whereNull('replaced_at')->sortBy('document_type')
+            'siteAccessDocuments' => $p->siteAccessDocuments->whereNull('replaced_at')->reject(fn (SiteAccessDocument $d) => $d->isRequest())->sortBy('document_type')
                 ->map(fn (SiteAccessDocument $d) => self::document($p, $d))->values()->all(),
             'siteAssessment' => self::siteAssessment($p, $ocular),
             // The booked visit (not yet held) and the earlier bookings that were closed, newest first.
@@ -521,29 +521,30 @@ class ProjectController extends Controller
             'date' => $s->start_datetime->toDateString(),
             'startTime' => $s->start_datetime->format('H:i'),
             'endTime' => $s->end_datetime->format('H:i'),
-            'ownership' => $s->venue_ownership, // own_property | third_party
-            'status' => $s->schedule_status, // pending | confirmed
+            'ownership' => $s->venue_ownership, // own_property | third_party on older bookings, else null
+            'status' => $s->schedule_status, // pending (waiting for the PM) | confirmed
             'venue' => (string) $p->serviceRequest->venue,
             'recordFrom' => Carbon::parse($s->start_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE)->toIso8601String(),
-            'documents' => $s->venue_ownership === ProjectSchedule::VENUE_THIRD_PARTY
-                ? collect(SiteAccessDocument::TYPES)->map(function (string $label, string $type) use ($p, $current) {
-                    $d = $current->firstWhere('document_type', $type);
+            // Optional for every visit: both slots, with the file when the customer sent one.
+            'documents' => collect(SiteAccessDocument::TYPES)->map(function (string $label, string $type) use ($p, $current) {
+                $d = $current->firstWhere('document_type', $type);
 
-                    return [
-                        'type' => $type,
-                        'label' => $label,
-                        'file' => $d ? [
-                            'id' => $d->document_id,
-                            'name' => $d->file_name,
-                            'url' => "/project-manager/projects/{$p->project_id}/site-access-documents/{$d->document_id}",
-                            'isImage' => in_array(strtolower(pathinfo($d->file_name, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png', 'webp'], true),
-                            'status' => $d->status, // submitted | approved | rejected
-                            'remarks' => $d->remarks,
-                            'uploadedAt' => $d->uploaded_at?->toIso8601String(),
-                        ] : null,
-                    ];
-                })->values()->all()
-                : [],
+                return [
+                    'type' => $type,
+                    'label' => $label,
+                    // Asked for by our team and not sent yet: the reason.
+                    'requested' => $d?->isRequest() ? (string) $d->remarks : null,
+                    'file' => $d && ! $d->isRequest() ? [
+                        'id' => $d->document_id,
+                        'name' => $d->file_name,
+                        'url' => "/project-manager/projects/{$p->project_id}/site-access-documents/{$d->document_id}",
+                        'isImage' => in_array(strtolower(pathinfo($d->file_name, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png', 'webp'], true),
+                        'status' => $d->status, // submitted | approved | rejected
+                        'remarks' => $d->remarks,
+                        'uploadedAt' => $d->uploaded_at?->toIso8601String(),
+                    ] : null,
+                ];
+            })->values()->all(),
         ];
     }
 

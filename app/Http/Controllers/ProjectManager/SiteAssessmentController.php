@@ -9,6 +9,7 @@ use App\Models\Project;
 use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
 use App\Services\ConsultationScheduler;
+use App\Services\OcularVisitDeadlines;
 use App\Services\OcularVisitScheduler;
 use App\Services\ProjectNotices;
 use Illuminate\Http\RedirectResponse;
@@ -162,7 +163,13 @@ class SiteAssessmentController extends Controller
             'changed_by' => $request->user()->id,
         ]);
 
-        ProjectNotices::ocularVisitNotHeld($project, $visit, $remarks);
+        // A no-show cancels the project (the reservation fee is kept). Otherwise the customer
+        // books again within their booking window (OcularVisitScheduler).
+        if ($data['reason'] === 'Customer did not attend') {
+            app(OcularVisitDeadlines::class)->cancelNoShow($project);
+        } else {
+            ProjectNotices::ocularVisitNotHeld($project, $visit, $remarks);
+        }
 
         return back();
     }

@@ -12,12 +12,16 @@ use Illuminate\Support\Carbon;
  * Booking rules shared by the appointments the customer books themselves:
  * the consultation and the ocular visit.
  *
- *  - Monday to Saturday, from 9:00 AM; every slot ends by 5:00 PM. Closed on the
+ *  - Monday to Saturday, from 9:00 AM; every slot ends by 5:00 PM (the ocular visit:
+ *    9:00 PM, with travel time between visits, TRAVEL_MINUTES). Closed on the
  *    general holidays (Holidays).
- *  - At least 7 days from today, and before the event date (custom: the first day).
- *  - A slot is taken when an active consultation or ocular visit overlaps it, since the
- *    Project Manager attends both (scopeBusy(): any project here, the same Project
- *    Manager's projects for the consultation).
+ *  - A booking window per appointment (earliestDate(), latestDate()): by default at least
+ *    7 days from today and before the event date; the consultation and the ocular visit
+ *    each have their own booking window.
+ *  - A slot is taken when an active appointment of the same type overlaps it: the
+ *    consultations are held by the Project Managers and the ocular visits by one site
+ *    team, so the two never block each other (scopeBusy(): any project here, the same
+ *    Project Manager's projects for the consultation).
  *  - Booked = confirmed right away (no Project Manager approval).
  *  - The customer can change a booking, with a reason, until the day before it.
  *
@@ -35,6 +39,12 @@ abstract class AppointmentScheduler
     /** Every slot ends by this hour. */
     public const CLOSING_HOUR = 17;
 
+    /**
+     * Minutes kept free before and after each booking (travel between venues). A slot
+     * closer than this to another booking is taken too.
+     */
+    public const TRAVEL_MINUTES = 0;
+
     /** The customer can change the booking until this many days before it. */
     public const CHANGE_CUTOFF_DAYS = 1;
 
@@ -48,9 +58,6 @@ abstract class AppointmentScheduler
     public const NOUN = '';
 
     public const SLOT_MINUTES = 60;
-
-    /** Schedule types that use the same slots (the Project Manager attends both). */
-    private const SLOT_TYPES = [ProjectSchedule::TYPE_CONSULTATION, ProjectSchedule::TYPE_OCULAR_VISIT];
 
     /** Why a new appointment can't be booked, or null when it can. */
     abstract public function bookingBlockedReason(Project $project): ?string;
@@ -88,8 +95,8 @@ abstract class AppointmentScheduler
     }
 
     /**
-     * Narrows the bookings that take a slot. Here: every active consultation and ocular
-     * visit, of any project. ConsultationScheduler keeps only its Project Manager's.
+     * Narrows the bookings that take a slot. Here: every active appointment of this type,
+     * of any project. ConsultationScheduler keeps only its Project Manager's.
      *
      * @param  Builder<ProjectSchedule>  $query
      */
@@ -100,7 +107,7 @@ abstract class AppointmentScheduler
     {
         $times = [];
 
-        for ($minute = self::FIRST_HOUR * 60; $minute + static::SLOT_MINUTES <= self::CLOSING_HOUR * 60; $minute += static::SLOT_MINUTES) {
+        for ($minute = self::FIRST_HOUR * 60; $minute + static::SLOT_MINUTES <= static::CLOSING_HOUR * 60; $minute += static::SLOT_MINUTES) {
             $times[] = sprintf('%02d:%02d', intdiv($minute, 60), $minute % 60);
         }
 
@@ -137,7 +144,7 @@ abstract class AppointmentScheduler
         $deadline = Carbon::parse($schedule->start_datetime->toDateString(), self::TIMEZONE)->subDays(self::CHANGE_CUTOFF_DAYS);
 
         if ($this->today()->gt($deadline)) {
-            return 'Changes close 1 day before the appointment. Please contact the Project Manager.';
+            return 'Changes close 1 day before the appointment. Please contact us.';
         }
 
         return null;
@@ -194,7 +201,7 @@ abstract class AppointmentScheduler
 
         $busy = ProjectSchedule::query()
             ->tap(fn (Builder $q) => $this->scopeBusy($q, $project))
-            ->whereIn('schedule_type', self::SLOT_TYPES)
+            ->where('schedule_type', static::TYPE)
             ->whereIn('schedule_status', ProjectSchedule::ACTIVE_STATUSES)
             ->where('start_datetime', '<', $to->copy()->addDay()->toDateString())
             ->where('end_datetime', '>', $from->toDateString())
@@ -211,7 +218,9 @@ abstract class AppointmentScheduler
             $open = array_values(array_filter($this->slotTimes(), function (string $time) use ($date, $busy) {
                 [$start, $end] = $this->slotBounds($date, $time);
 
-                return $busy->doesntContain(fn (ProjectSchedule $s) => $s->start_datetime->lt($end) && $s->end_datetime->gt($start));
+                [$from, $until] = $this->withTravel($start, $end);
+
+                return $busy->doesntContain(fn (ProjectSchedule $s) => $s->start_datetime->lt($until) && $s->end_datetime->gt($from));
             }));
 
             if ($open !== []) {
@@ -238,6 +247,8 @@ abstract class AppointmentScheduler
             'latestDate' => $this->latestDate($project)->toDateString(),
             // The last day to book, when the appointment has its own booking week (ConsultationScheduler).
             'bookBy' => null,
+            // How the booking window reads after "Book by …", e.g. "within a week of approval".
+            'bookByText' => null,
             'leadDays' => static::LEAD_DAYS,
             'changeCutoffDays' => self::CHANGE_CUTOFF_DAYS,
             'slotTimes' => $this->slotTimes(),
@@ -247,11 +258,19 @@ abstract class AppointmentScheduler
         ];
     }
 
+    /** The slot widened by the travel time on both sides. @return array{0: CarbonInterface, 1: CarbonInterface} */
+    private function withTravel(CarbonInterface $start, CarbonInterface $end): array
+    {
+        return [$start->copy()->subMinutes(static::TRAVEL_MINUTES), $end->copy()->addMinutes(static::TRAVEL_MINUTES)];
+    }
+
     private function overlapping(Project $project, CarbonInterface $start, CarbonInterface $end, ?int $ignore): bool
     {
+        [$start, $end] = $this->withTravel($start, $end);
+
         return ProjectSchedule::query()
             ->tap(fn (Builder $q) => $this->scopeBusy($q, $project))
-            ->whereIn('schedule_type', self::SLOT_TYPES)
+            ->where('schedule_type', static::TYPE)
             ->whereIn('schedule_status', ProjectSchedule::ACTIVE_STATUSES)
             ->when($ignore !== null, fn ($q) => $q->where('schedule_id', '!=', $ignore))
             ->where('start_datetime', '<', $end->toDateTimeString())

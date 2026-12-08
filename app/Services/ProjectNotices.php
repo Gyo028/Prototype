@@ -273,7 +273,7 @@ class ProjectNotices
 
         $details = ['Project' => (string) $project->project_code, 'Status' => $completed ? 'Completed' : 'Installation'];
         if ($note !== null && trim($note) !== '') {
-            $details['Note from your Project Manager'] = trim($note);
+            $details['Note from our team'] = trim($note);
         }
 
         self::toCustomer($project, new NoticeMail(
@@ -415,25 +415,28 @@ class ProjectNotices
             subjectLine: "Your ocular visit is confirmed · {$project->project_code}",
             heading: 'Your ocular visit is confirmed',
             greeting: self::hi($project),
-            lines: ['We checked your authorization letter and venue permit, and your ocular visit is now confirmed.'],
+            lines: ['Our team checked your booking, and your ocular visit is now confirmed. Please make sure someone can let us in at the venue.'],
             details: ['Project' => (string) $project->project_code, 'When' => self::visitTime($visit), 'Venue' => (string) $project->serviceRequest?->venue],
         ));
     }
 
     /** One or both site access documents need to be uploaded again. @param list<string> $labels */
-    public static function documentsReuploadRequested(Project $project, array $labels, string $reason): void
+    /** Our team asked for site access documents (missing, or a file that was not accepted). */
+    public static function documentsRequested(Project $project, array $labels, string $reason): void
     {
         $project->loadMissing('serviceRequest.customer');
 
         self::toCustomer($project, new NoticeMail(
-            subjectLine: "Please upload your site access documents again · {$project->project_code}",
-            heading: 'Please upload a new file',
+            subjectLine: "Please upload your site access documents · {$project->project_code}",
+            heading: 'Please upload your site access documents',
             greeting: self::hi($project),
             lines: [
-                'We could not accept a site access document for your ocular visit. Please log in and upload a new file.',
-                'Your visit stays pending until the new file is checked.',
+                'Our team needs the documents below for your ocular visit. Please log in and upload them.',
+                'Your visit is confirmed once we have them.',
             ],
-            details: ['Project' => (string) $project->project_code, 'Upload again' => implode(' and ', $labels), 'Reason' => $reason],
+            details: ['Project' => (string) $project->project_code, 'Please upload' => implode(' and ', $labels), 'Reason' => $reason],
+            buttonText: 'Upload documents',
+            buttonUrl: route('customer.projects.show', $project),
         ));
     }
 
@@ -446,7 +449,7 @@ class ProjectNotices
             subjectLine: "Your ocular visit was moved · {$project->project_code}",
             heading: 'Your ocular visit was moved',
             greeting: self::hi($project),
-            lines: ['Our Project Manager moved your ocular visit to a new date and time.'],
+            lines: ['Our team moved your ocular visit to a new date and time.'],
             details: [
                 'Project' => (string) $project->project_code,
                 'New date' => self::visitTime($new),
@@ -481,7 +484,7 @@ class ProjectNotices
             greeting: self::hi($project),
             lines: [
                 'Thank you for having us. The site assessment from your ocular visit is now on your project page.',
-                'Next, our Design Specialist prepares your design proposal.',
+                'Next, our team prepares your design proposal.',
             ],
             details: ['Project' => (string) $project->project_code, 'Visited' => self::visitTime($visit)],
         ));

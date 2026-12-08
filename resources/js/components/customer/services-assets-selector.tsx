@@ -251,7 +251,7 @@ function OtherItemDialog({
                 <DialogHeader>
                     <DialogTitle>Other {category?.toLowerCase()} item</DialogTitle>
                     <DialogDescription>
-                        Can&apos;t find it in the list? Describe it here. It is placed on your layout and priced later by our Project Manager.
+                        Can&apos;t find it in the list? Describe it here. It is placed on your layout and priced later by our team.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -669,7 +669,7 @@ export default function ServicesAssetsSelector({
 
                         <div className="rounded-lg bg-gold/10 p-2.5">
                             <p className="text-[10px] leading-relaxed text-ink">
-                                <span className="font-bold">Initial estimate only.</span> Our Design Specialist prepares the final design, and your final
+                                <span className="font-bold">Initial estimate only.</span> Our team prepares the final design, and your final
                                 quotation comes with the design proposal.
                             </p>
                         </div>
@@ -695,7 +695,7 @@ export default function ServicesAssetsSelector({
                                     key={s.id}
                                     name={s.name}
                                     detail={`${peso(s.price)}${s.unitType ? `/${s.unitType}` : ''}${perGuest ? ` × ${qty} pax` : ''}`}
-                                    note={s.pricingType === 'per_unit' && !perGuest ? 'Counted once here. The Project Manager confirms the quantity.' : undefined}
+                                    note={s.pricingType === 'per_unit' && !perGuest ? 'Counted once here. Our team confirms the quantity.' : undefined}
                                     amount={peso(total)}
                                 />
                             );

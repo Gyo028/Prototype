@@ -225,7 +225,7 @@ class CustomerDashboard
         return match ($action['button']) {
             'Book now' => str_contains($action['title'], 'ocular')
                 ? 'Pick a date for our visit to your venue'
-                : 'Pick a date to meet our Project Manager',
+                : 'Pick a date to meet our team',
             'Upload documents' => 'Authorization letter and venue permit, before your visit',
             'Review design' => 'Approve it or ask for changes',
             'Sign contract' => str_contains($action['title'], 'not accepted')

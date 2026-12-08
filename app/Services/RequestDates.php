@@ -10,8 +10,8 @@ use Illuminate\Support\Carbon;
  * Which days a customer can pick on the request form, in Manila time. The calendar and
  * the server check read the same rules:
  *
- *  - earliest: 2 weeks from today for a standard event; 1 month for a custom project
- *    (the same day of the next month, or its last day when that month is shorter);
+ *  - earliest: 1 month from today for a standard event (the same day of the next month,
+ *    or its last day when that month is shorter); 2 weeks for a custom project;
  *  - latest: 1 year from today (config scheduling.max_years_ahead), for the event date or
  *    a custom project's first day;
  *  - a standard event date can't be a regular holiday (Holidays) or a fully booked day: a
@@ -30,8 +30,8 @@ class RequestDates
     public static function earliest(string $type): Carbon
     {
         return $type === ServiceRequest::TYPE_CUSTOM
-            ? self::today()->addMonthsNoOverflow(ServiceRequestRequest::MIN_CUSTOM_LEAD_MONTHS)
-            : self::today()->addDays(ServiceRequestRequest::MIN_LEAD_DAYS);
+            ? self::today()->addDays(ServiceRequestRequest::MIN_CUSTOM_LEAD_DAYS)
+            : self::today()->addMonthsNoOverflow(ServiceRequestRequest::MIN_STANDARD_LEAD_MONTHS);
     }
 
     public static function latest(): Carbon

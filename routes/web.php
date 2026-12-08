@@ -247,8 +247,8 @@ Route::middleware(['auth', 'verified', 'role:project_manager'])
         // Site assessment (and the site access documents)
         Route::post('projects/{project}/site-assessment', [PmSiteAssessmentController::class, 'store'])->name('projects.site-assessment');
         Route::get('projects/{project}/site-assessment/files/{file}', [PmSiteAssessmentController::class, 'file'])->name('projects.site-assessment.file');
-        Route::patch('projects/{project}/site-access-documents/confirm', [PmOcularVisitController::class, 'confirmDocuments'])->name('projects.site-access-documents.confirm');
-        Route::patch('projects/{project}/site-access-documents/reupload', [PmOcularVisitController::class, 'requestReupload'])->name('projects.site-access-documents.reupload');
+        Route::patch('projects/{project}/ocular-visit/confirm', [PmOcularVisitController::class, 'confirm'])->name('projects.ocular-visit.confirm');
+        Route::patch('projects/{project}/site-access-documents/request', [PmOcularVisitController::class, 'requestDocuments'])->name('projects.site-access-documents.request');
         Route::patch('projects/{project}/ocular-visit/reschedule', [PmOcularVisitController::class, 'reschedule'])->name('projects.ocular-visit.reschedule');
         Route::get('projects/{project}/site-access-documents/{document}', [PmSiteAccessDocumentController::class, 'show'])->name('projects.site-access-documents.show');
         // Assign a Design Specialist

@@ -69,12 +69,8 @@ export const PHASE_LABELS: Record<Step['phase'], string> = {
 
 export type MeetingMode = 'online' | 'face_to_face';
 
+/** Whose venue it is: asked on older ocular visit bookings only (null on new ones). */
 export type VenueOwnership = 'own_property' | 'third_party';
-
-export const VENUE_OWNERSHIPS: { value: VenueOwnership; label: string; hint: string }[] = [
-    { value: 'own_property', label: 'My own property', hint: 'Your home or a place you own. No documents needed; confirmed right away.' },
-    { value: 'third_party', label: 'Rented or third-party venue', hint: 'Hotel, mall, events place or any venue you rent. Confirmed once your documents are approved.' },
-];
 
 /** A booked, held or earlier consultation or ocular visit. */
 export type AppointmentSchedule = {
@@ -117,8 +113,10 @@ export type AppointmentRules = {
     reasonMax: number;
     /** Closed general holidays in the window: { '2026-12-25': 'Christmas Day' }. */
     holidays?: Record<string, string>;
-    /** The last day to book, when the appointment has a booking week (the consultation). */
+    /** The last day to book, when the appointment has a booking window (consultation, ocular visit). */
     bookBy?: string | null;
+    /** How the window reads after "Book by …", e.g. "within a week of approval". */
+    bookByText?: string | null;
     /** Face to face: Google place suggestions for where to meet. */
     placeSearch?: boolean;
 };
@@ -162,6 +160,8 @@ export type SiteAccessFile = {
 export type SiteAccessDocument = {
     type: 'authorization_letter' | 'venue_permit';
     label: string;
+    /** Asked for by our team and not sent yet: the reason (else null). */
+    requested: string | null;
     current: SiteAccessFile | null;
     history: SiteAccessFile[];
 };

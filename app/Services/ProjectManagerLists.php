@@ -277,10 +277,16 @@ class ProjectManagerLists
         if ($visit->schedule_status === ProjectSchedule::STATUS_COMPLETED) {
             return $visit->outcome_exists ? $todo('Assign a Design Specialist') : $todo('Record the site assessment');
         }
+        // Every booking waits for the PM to confirm it; a file sent back waits for the customer.
+        $current = $p->siteAccessDocuments->filter(fn (SiteAccessDocument $d) => $d->replaced_at === null);
+        if ($current->contains(fn (SiteAccessDocument $d) => $d->awaitsCustomer())) {
+            return $wait('Waiting for the customer\'s site access documents');
+        }
         if ($visit->schedule_status === ProjectSchedule::STATUS_PENDING) {
-            $submitted = $p->siteAccessDocuments->contains(fn (SiteAccessDocument $d) => $d->replaced_at === null && $d->status === SiteAccessDocument::STATUS_SUBMITTED);
-
-            return $submitted ? $todo('Review the site access documents') : $wait('Waiting for the site access documents');
+            return $todo('Confirm the ocular visit');
+        }
+        if ($current->contains(fn (SiteAccessDocument $d) => $d->status === SiteAccessDocument::STATUS_SUBMITTED)) {
+            return $todo('Review the site access documents');
         }
         if ($visit->start_datetime->lte($this->now)) {
             return $todo('Record the site assessment');

@@ -39,10 +39,10 @@ use Illuminate\Support\Collection;
 class ProjectProgress
 {
     public const STEPS = [
-        'consultation' => ['Consultation', 'planning', 'Meet our Project Manager to talk through your event and requirements.'],
+        'consultation' => ['Consultation', 'planning', 'Meet our team to talk through your request.'],
         'ocular_visit' => ['Ocular Visit', 'planning', 'Our team visits your venue to take measurements and check the site.'],
         // The step is "Proposal" for the customer; the project status during it stays "Designing".
-        'design' => ['Proposal', 'planning', 'Our Design Specialist prepares your design proposal and final quotation for your approval.'],
+        'design' => ['Proposal', 'planning', 'Our team prepares your design proposal and final quotation for your approval.'],
         'contract' => ['Contract', 'planning', 'Review and sign your project contract.'],
         'fabrication' => ['Fabrication', 'execution', 'We build and prepare the pieces for your event.'],
         'installation' => ['Installation', 'execution', 'We set up at your venue, ready for your event.'],
@@ -434,13 +434,15 @@ class ProjectProgress
                     $bill?->status === Billing::STATUS_OVERDUE => 'The reservation fee was not paid by '.$this->day($bill->due_date, true).'. Contact us if you would like to start a new request.',
                     $remark === ConsultationDeadlines::UNBOOKED_REMARK => 'No consultation was booked within a week of approval. Send a new request if you would still like us to style your event.',
                     $remark === ConsultationDeadlines::NO_SHOW_REMARK => 'You were not able to attend your consultation. Send a new request if you would still like us to style your event.',
+                    $remark === OcularVisitDeadlines::UNBOOKED_REMARK => 'No ocular visit was booked within 2 weeks of your reservation fee. As stated in our agreement, the fee is not refundable.',
+                    $remark === OcularVisitDeadlines::NO_SHOW_REMARK => 'No one was at the venue for your ocular visit. As stated in our agreement, the reservation fee is not refundable.',
                     default => 'Contact us if you would like to start a new request.',
                 },
             );
         }
 
         if ($project->isOnHold()) {
-            return $action('Your project is on hold', 'Let our Project Manager know when you are ready to continue.');
+            return $action('Your project is on hold', 'Let our team know when you are ready to continue.');
         }
 
         switch ($step) {
@@ -456,7 +458,7 @@ class ProjectProgress
                 }
 
                 if ($this->latest($schedules, ProjectSchedule::TYPE_CONSULTATION, ProjectSchedule::STATUS_COMPLETED)) {
-                    return $action('Waiting for your consultation outcome', 'Our Project Manager is recording the results of your consultation.');
+                    return $action('Waiting for your consultation outcome', 'Our team is recording the results of your consultation.');
                 }
 
                 $bookBy = app(ConsultationScheduler::class)->latestDate($project);
@@ -474,11 +476,12 @@ class ProjectProgress
                 }
 
                 if ($project->ocular_visit_required !== true) {
-                    return $action('Waiting for the Project Manager', 'We are confirming whether a site visit is needed for your venue.');
+                    return $action('Waiting for our team', 'We are confirming whether a site visit is needed for your venue.');
                 }
 
                 if ($s = $this->active($schedules, ProjectSchedule::TYPE_OCULAR_VISIT)) {
-                    if ($s->schedule_status === ProjectSchedule::STATUS_PENDING) {
+                    // A document our team asked for, or the visit still waiting for our team to confirm it.
+                    if ($s->schedule_status === ProjectSchedule::STATUS_PENDING || app(SiteAccessDocuments::class)->awaitsCustomer($project)) {
                         return $this->documentsAction($project, $s);
                     }
 
@@ -490,15 +493,22 @@ class ProjectProgress
 
                 if ($held = $this->latest($schedules, ProjectSchedule::TYPE_OCULAR_VISIT, ProjectSchedule::STATUS_COMPLETED)) {
                     return $held->outcome
-                        ? $action('Your site assessment is ready', 'See the report and venue photos below. A Design Specialist will be assigned next.')
+                        ? $action('Your site assessment is ready', 'See the report and venue photos below. Our team starts on your design next.')
                         : $action('Waiting for the site assessment', 'Our team is writing up what they found at your venue.');
                 }
 
-                return $action('Book your ocular visit', 'Pick a date and time for our team to visit your venue.', true, 'Book now');
+                $bookBy = app(OcularVisitScheduler::class)->latestDate($project);
+
+                return $action(
+                    'Book your ocular visit',
+                    'Pick a date and time for our team to visit your venue by '.$bookBy->format('D, M j').', or this project will be cancelled.',
+                    true,
+                    'Book now',
+                );
 
             case 'design':
                 if ($this->feeOutstanding($project)) {
-                    return $this->feeAction($project, 'A Design Specialist is assigned to your project once it is verified.');
+                    return $this->feeAction($project, 'Our team starts on your design once it is verified.');
                 }
 
                 $latest = $project->designProposals->filter->isVisibleToCustomer()->sortBy('version_number')->last();
@@ -513,12 +523,12 @@ class ProjectProgress
                 }
 
                 if ($latest?->customer_decision === DesignProposal::REVISION_REQUESTED) {
-                    return $action('Revision in progress', 'Our Design Specialist is updating your design based on your comments.');
+                    return $action('Revision in progress', 'Our team is updating your design based on your comments.');
                 }
 
                 return $action(
                     'Waiting for your design proposal',
-                    $project->design_specialist_id ? 'Our Design Specialist is working on it.' : 'A Design Specialist will be assigned to your project.',
+                    $project->design_specialist_id ? 'Our team is working on it.' : 'Our team will start on your design soon.',
                 );
 
             case 'contract':
@@ -533,7 +543,7 @@ class ProjectProgress
 
                 return $work
                     ? $action('Nothing needed from you', "We're making the pieces for your event: ".$this->range($work, true).'. You will see photos here once it is done.')
-                    : $action('Nothing needed from you', 'Our Project Manager will set the fabrication dates soon.');
+                    : $action('Nothing needed from you', 'Our team will set the fabrication dates soon.');
 
             case 'installation':
                 $work = $this->work($schedules, ProjectSchedule::TYPE_INSTALLATION);
@@ -545,7 +555,7 @@ class ProjectProgress
 
                 return $work
                     ? $action('Nothing needed from you', "We're setting up at your venue: ".$this->range($work, true).'.'.($event ? ' Your event: '.$this->day($event->start_datetime, true).'.' : ''))
-                    : $action('Nothing needed from you', 'Our Project Manager will set the installation dates soon.');
+                    : $action('Nothing needed from you', 'Our team will set the installation dates soon.');
 
             default:
                 return $action('Your project is complete', 'Thank you! Ratings and reviews will open here soon.');
@@ -574,7 +584,7 @@ class ProjectProgress
         $due = $this->day($bill->due_date, true);
 
         return match (true) {
-            $bill->hasOpenDispute() => $action('Your reservation fee is disputed', 'Our Project Manager is reviewing your dispute. The bill is on hold until then.'),
+            $bill->hasOpenDispute() => $action('Your reservation fee is disputed', 'Our team is reviewing your dispute. The bill is on hold until then.'),
             $latest?->status === Payment::STATUS_SUBMITTED => $action('Waiting for payment verification', "We received your reservation fee payment. {$next}"),
             $latest?->status === Payment::STATUS_REJECTED => $action(
                 'Your payment was not accepted',
@@ -605,7 +615,7 @@ class ProjectProgress
             $previous = $project->contracts->firstWhere('version_number', $contract->version_number - 1);
 
             if ($contract->correction_requested_at !== null) {
-                return $action('Your correction request was sent', 'Our Project Manager is checking what you reported and will send a corrected contract.');
+                return $action('Your correction request was sent', 'Our team is checking what you reported and will send a corrected contract.');
             }
 
             if ($previous?->status === Contract::STATUS_REJECTED) {
@@ -625,7 +635,7 @@ class ProjectProgress
         }
 
         if ($contract->status === Contract::STATUS_SIGNED) {
-            return $action('Waiting for contract verification', 'Our Project Manager is checking your signed contract.');
+            return $action('Waiting for contract verification', 'Our team is checking your signed contract.');
         }
 
         // Verified: the project moves on to Fabrication; the final bill is asked for there.
@@ -653,7 +663,7 @@ class ProjectProgress
         return match (true) {
             $latest?->status === Payment::STATUS_VERIFIED => null,
             $latest?->status === Payment::STATUS_SUBMITTED => null, // the work message shows; the bill page says it is being checked
-            $bill->hasOpenDispute() => $action('Your final bill is disputed', 'Our Project Manager is reviewing your dispute. The bill is on hold until then.'),
+            $bill->hasOpenDispute() => $action('Your final bill is disputed', 'Our team is reviewing your dispute. The bill is on hold until then.'),
             $latest?->status === Payment::STATUS_REJECTED => $action(
                 'Your payment was not accepted',
                 ($latest->remarks ? 'Reason: '.rtrim($latest->remarks, '. ').'. ' : '').'Please pay your final bill again, any time before '.$by.'.',
@@ -672,38 +682,21 @@ class ProjectProgress
     }
 
     /**
-     * A pending visit at a third-party venue: upload the documents, or wait for
-     * the Project Manager to review them.
-     *
-     * @return array{title: string, detail: string, actionNeeded: bool, button: string|null, billId: int|null}
+     * A booked ocular visit that needs something: a document our team asked for (missing, or
+     * a file that was not accepted), or the booking waiting for our team to confirm it.
      */
     private function documentsAction(Project $project, ProjectSchedule $visit): array
     {
         $when = $this->day($visit->start_datetime, true).', '.$visit->start_datetime->format('g:i A');
-        $current = $project->siteAccessDocuments->whereNull('replaced_at');
+        $asked = $project->siteAccessDocuments->whereNull('replaced_at')
+            ->filter(fn (SiteAccessDocument $d) => $d->awaitsCustomer())
+            ->map(fn (SiteAccessDocument $d) => strtolower(SiteAccessDocument::TYPES[$d->document_type] ?? 'document').($d->remarks ? " ({$d->remarks})" : ''))
+            ->values()->all();
 
-        $missing = [];
-        $rejected = [];
-
-        foreach (SiteAccessDocument::TYPES as $type => $label) {
-            $doc = $current->firstWhere('document_type', $type);
-
-            if ($doc === null) {
-                $missing[] = strtolower($label);
-            } elseif ($doc->status === SiteAccessDocument::STATUS_REJECTED) {
-                $rejected[] = strtolower($label).($doc->remarks ? " ({$doc->remarks})" : '');
-            }
-        }
-
-        if ($missing !== [] || $rejected !== []) {
-            $parts = array_filter([
-                $missing ? 'Still needed: '.implode(' and ', $missing).'.' : null,
-                $rejected ? 'Not accepted: '.implode('; ', $rejected).'.' : null,
-            ]);
-
+        if ($asked !== []) {
             return [
-                'title' => 'Upload your site access documents',
-                'detail' => "Your visit on {$when} is pending until our Project Manager approves them. ".implode(' ', $parts),
+                'title' => 'Upload the documents our team asked for',
+                'detail' => 'Please upload your '.implode('; ', $asked).'. Your visit on '.$when.' is confirmed once we have them.',
                 'actionNeeded' => true,
                 'button' => 'Upload documents',
                 'billId' => null,
@@ -711,8 +704,8 @@ class ProjectProgress
         }
 
         return [
-            'title' => 'Waiting for document review',
-            'detail' => "Our Project Manager is checking your authorization letter and venue permit. Your visit on {$when} is confirmed once they are approved.",
+            'title' => 'Waiting for our team to confirm your visit',
+            'detail' => "Our team is checking your booking for {$when}. We'll email you once it is confirmed.",
             'actionNeeded' => false,
             'button' => null,
             'billId' => null,

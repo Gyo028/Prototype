@@ -98,8 +98,8 @@ export default function DesignProposalPanel({ projectId, design }: Props) {
                 <BlockHeader title="Your proposal" icon={<Palette className="size-5" />} />
                 <Notice>
                     {design.designerAssigned
-                        ? 'Our Design Specialist is preparing your design and quotation. It will appear here once our Project Manager and Owner have reviewed it.'
-                        : 'A Design Specialist will be assigned to your project soon.'}
+                        ? 'Our team is preparing your design and quotation. It will appear here once our team has reviewed it.'
+                        : 'Our team will start on your design soon.'}
                 </Notice>
             </Block>
         );
@@ -184,7 +184,7 @@ export default function DesignProposalPanel({ projectId, design }: Props) {
                         <DialogTitle>Approve version {latest.version}?</DialogTitle>
                         <DialogDescription>
                             You approve this design and the quotation of <b>{peso(latest.quotationAmount)}</b>. Your contract and final billing are
-                            prepared next. This can't be undone here; contact our Project Manager if you change your mind.
+                            prepared next. This can't be undone here; contact our team if you change your mind.
                         </DialogDescription>
                     </DialogHeader>
                     {error && <Notice tone="error">{error}</Notice>}
@@ -203,7 +203,7 @@ export default function DesignProposalPanel({ projectId, design }: Props) {
                 <DialogContent className="sm:max-w-xl">
                     <DialogHeader>
                         <DialogTitle>Request changes to version {latest.version}</DialogTitle>
-                        <DialogDescription>Tell our Design Specialist what to change: colours, pieces, layout or the quotation.</DialogDescription>
+                        <DialogDescription>Tell our team what to change: colours, pieces, layout or the quotation.</DialogDescription>
                     </DialogHeader>
                     <Field label="Your comments" htmlFor="design-comments" required error={error ?? undefined}>
                         <textarea
