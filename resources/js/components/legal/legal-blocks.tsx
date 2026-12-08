@@ -130,7 +130,7 @@ export default function LegalBlocks({ blocks, size }: { blocks: LegalBlock[]; si
                                 <p className="mt-2">Business Address: {contact.address}</p>
                                 <p>Email Address: {contact.email}</p>
                                 <p>Contact Number: {contact.phone}</p>
-                                {block.dpo && COMPANY.privacyContact && <p>Data Protection Officer / Privacy Contact: {COMPANY.privacyContact}</p>}
+                                {block.dpo && <p>Data Protection Officer / Privacy Contact: {COMPANY.privacyContact}</p>}
                             </address>
                         );
 

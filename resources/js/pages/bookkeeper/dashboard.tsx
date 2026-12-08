@@ -15,70 +15,38 @@ interface Project {
     id: number;
     name: string;
     code: string;
-    eventDate: string;
+    eventDate: string | null;
     status: ProjectStatus;
     billed: number;
     paid: number;
     expenses: number;
     net: number;
+    balance: number;
+    paidPercent: number;
+    nextDue: string | null;
 }
 
 interface Transaction {
-    id: number;
+    id: string;
     date: string;
     description: string;
     project: string;
-    type: ExpenseCategory | 'Payment';
+    category: ExpenseCategory | 'Payment';
     amount: number;
-    category: 'income' | 'expense';
+    type: 'income' | 'expense';
 }
 
-const projects: Project[] = [
-    {
-        id: 1,
-        name: 'SM Mall Grand Opening',
-        code: 'EVP-2027-025',
-        eventDate: 'Feb 15, 2027',
-        status: 'Ongoing',
-        billed: 335000,
-        paid: 160000,
-        expenses: 96400,
-        net: 63600,
-    },
-    {
-        id: 2,
-        name: 'Ayala Shopping Festival',
-        code: 'EVP-2027-030',
-        eventDate: 'Mar 12, 2027',
-        status: 'Ongoing',
-        billed: 128500,
-        paid: 88000,
-        expenses: 64300,
-        net: 23700,
-    },
-    {
-        id: 3,
-        name: 'Robinsons Mega Mall Expo',
-        code: 'EVP-2027-033',
-        eventDate: 'Apr 7, 2027',
-        status: 'Ongoing',
-        billed: 210000,
-        paid: 110000,
-        expenses: 78950,
-        net: 31050,
-    },
-    {
-        id: 4,
-        name: 'Quezon City Trade and Convention Fair',
-        code: 'EVP-2027-020',
-        eventDate: 'May 12, 2027',
-        status: 'Completed',
-        billed: 250000,
-        paid: 250000,
-        expenses: 125600,
-        net: 124400,
-    },
-];
+interface Props {
+    userName?: string;
+    monthLabel?: string;
+    todo?: { missingReceipts: number; expensesThisMonth: number; largestExpense: Transaction | null };
+    stats?: { cashIn: number; cashOut: number; net: number; outstanding: number; outstandingCount: number };
+    cashFlow?: { month: string; cashIn: number; cashOut: number }[];
+    categories?: { name: ExpenseCategory; amount: number; percentage: number }[];
+    projects?: Project[];
+    outstandingBalances?: Project[];
+    transactions?: Transaction[];
+}
 
 const categoryColors: Record<ExpenseCategory, string> = {
     Materials: '#171717',
@@ -88,99 +56,55 @@ const categoryColors: Record<ExpenseCategory, string> = {
     Transportation: '#dc2626',
 };
 
-const transactions: Transaction[] = [
-    {
-        id: 1,
-        date: 'Feb 8, 2027',
-        description: 'LED lighting equipment',
-        project: 'SM Mall Grand Opening',
-        type: 'Equipment rental',
-        amount: -12000,
-        category: 'expense',
-    },
-    {
-        id: 2,
-        date: 'Feb 10, 2027',
-        description: 'Stage and event materials',
-        project: 'SM Mall Grand Opening',
-        type: 'Materials',
-        amount: -12900,
-        category: 'expense',
-    },
-    {
-        id: 3,
-        date: 'Feb 11, 2027',
-        description: 'Tables and chairs setup',
-        project: 'Ayala Shopping Festival',
-        type: 'Equipment rental',
-        amount: -22000,
-        category: 'expense',
-    },
-    {
-        id: 4,
-        date: 'Feb 13, 2027',
-        description: 'Mall entrance backdrop',
-        project: 'Robinsons Mega Mall Expo',
-        type: 'Fabrication',
-        amount: -21000,
-        category: 'expense',
-    },
-    {
-        id: 5,
-        date: 'Feb 15, 2027',
-        description: 'Reservation fee and down payment',
-        project: 'Quezon City Trade and Convention Fair',
-        type: 'Payment',
-        amount: 34000,
-        category: 'income',
-    },
-    {
-        id: 6,
-        date: 'Feb 18, 2027',
-        description: 'Printed event materials and props',
-        project: 'Ayala Shopping Festival',
-        type: 'Materials',
-        amount: -28400,
-        category: 'expense',
-    },
-];
-
-const cashFlow = [
-    { month: 'January', cashIn: 140000, cashOut: 18000 },
-    { month: 'February', cashIn: 340000, cashOut: 224000 },
-    { month: 'March', cashIn: 109000, cashOut: 125600 },
-];
-
-const outstandingBalances = [
-    {
-        id: 1,
-        name: 'SM Mall Grand Opening',
-        balance: 175000,
-        paid: '48%',
-        due: 'Feb 28',
-    },
-    {
-        id: 2,
-        name: 'Ayala Shopping Festival',
-        balance: 40500,
-        paid: '69%',
-        due: 'Mar 5',
-    },
-    {
-        id: 3,
-        name: 'Robinsons Mega Mall Expo',
-        balance: 100000,
-        paid: '52%',
-        due: 'Apr 2',
-    },
-];
+const formatDate = (value: string | null) =>
+    value
+        ? new Date(`${value}T00:00:00`).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
+        : '—';
 
 const formatCurrency = (amount: number) =>
-    `₱${Math.abs(amount).toLocaleString('en-PH')}`;
+    `₱${Math.abs(amount).toLocaleString('en-PH', {
+        minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
+        maximumFractionDigits: 2,
+    })}`;
 
-export default function Dashboard() {
+// "₱40M", "₱887K" for chart labels.
+const compactCurrency = (amount: number) =>
+    '₱' + new Intl.NumberFormat('en-PH', { notation: 'compact', maximumFractionDigits: 1 }).format(amount);
+
+export default function Dashboard({
+    userName = 'Bookkeeper',
+    monthLabel = '',
+    todo = { missingReceipts: 0, expensesThisMonth: 0, largestExpense: null },
+    stats = { cashIn: 0, cashOut: 0, net: 0, outstanding: 0, outstandingCount: 0 },
+    cashFlow = [],
+    categories = [],
+    projects = [],
+    outstandingBalances = [],
+    transactions = [],
+}: Props) {
+    const chartMax = Math.max(1, ...cashFlow.flatMap((m) => [m.cashIn, m.cashOut]));
+
     const [activeFilter, setActiveFilter] = useState('All');
     const [showAll, setShowAll] = useState(false);
+
+    // Things the Bookkeeper should act on, most important first.
+    const attention = [
+        todo.missingReceipts > 0 && {
+            text: `${todo.missingReceipts} ${todo.missingReceipts === 1 ? 'expense has' : 'expenses have'} no receipt attached.`,
+            action: 'Attach receipts',
+            href: '/bookkeeper/expenses',
+        },
+        todo.largestExpense && todo.largestExpense.amount >= 1_000_000 && {
+            text: `"${todo.largestExpense.description}" is ${formatCurrency(todo.largestExpense.amount)}. If that's a typo (extra zeros), fix it.`,
+            action: 'Check it',
+            href: '/bookkeeper/expenses',
+        },
+        todo.expensesThisMonth === 0 && {
+            text: `No expenses recorded for ${monthLabel} yet.`,
+            action: 'Record one',
+            href: '/bookkeeper/expenses?new=1',
+        },
+    ].filter(Boolean) as { text: string; action: string; href: string }[];
 
     const filteredProjects = projects.filter(
         (project) =>
@@ -196,47 +120,70 @@ export default function Dashboard() {
             <Head title="Bookkeeper Dashboard" />
 
             <main className="flex flex-col gap-5">
-                <header>
-                    <p className="text-xs text-neutral-500">
-                        Bookkeeper / Dashboard
-                    </p>
-                    <h1 className="mt-1 text-2xl font-bold text-neutral-900">
-                        Dashboard
-                    </h1>
-                    <p className="mt-1 text-sm text-neutral-500">
-                        Financial overview of GR3AT A's projects.
-                    </p>
+                <header className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+                    <div>
+                        <p className="text-xs text-neutral-500">
+                            {new Date().toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+                        </p>
+                        <h1 className="mt-1 text-2xl font-bold text-neutral-900">
+                            Welcome back, {userName}
+                        </h1>
+                        <p className="mt-1 text-sm text-neutral-500">
+                            Financial overview of GR3AT A's projects.
+                        </p>
+                    </div>
+
+                    <div className="w-full rounded-xl border border-neutral-200 bg-white p-3 lg:max-w-sm">
+                        <p className="text-[11px] font-bold text-neutral-900">Needs your attention</p>
+                        {attention.length === 0 ? (
+                            <p className="mt-1 text-[11px] text-green-700">✓ All caught up</p>
+                        ) : (
+                            <ul className="mt-1.5 flex flex-col gap-1.5">
+                                {attention.map((item) => (
+                                    <li key={item.text} className="flex items-center justify-between gap-2 rounded-md bg-orange-50 px-2 py-1.5">
+                                        <span className="text-[10px] leading-snug text-neutral-700">⚠ {item.text}</span>
+                                        <Link
+                                            href={item.href}
+                                            className="whitespace-nowrap text-[10px] font-semibold text-orange-800 hover:underline"
+                                        >
+                                            {item.action} →
+                                        </Link>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
                 </header>
 
                 <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <StatCard
                         label="Cash In"
-                        value="₱109,000"
-                        description="February 2027"
+                        value={formatCurrency(stats.cashIn)}
+                        description={`Verified customer payments · ${monthLabel}`}
                         color="#facc15"
-                        href="/bookkeeper/expenses"
+                        href="/bookkeeper/financial-reports"
                     />
 
                     <StatCard
                         label="Cash Out"
-                        value="₱125,600"
-                        description="February 2027"
+                        value={formatCurrency(stats.cashOut)}
+                        description={`Recorded expenses · ${monthLabel}`}
                         color="#171717"
                         href="/bookkeeper/expenses"
                     />
 
                     <StatCard
                         label="Net Cash Flow"
-                        value="−₱16,600"
-                        description="Current monthly balance"
+                        value={`${stats.net < 0 ? '−' : ''}${formatCurrency(stats.net)}`}
+                        description={stats.net < 0 ? 'More went out than came in this month' : 'Cash In minus Cash Out this month'}
                         color="#171717"
                         href="#cash-flow"
                     />
 
                     <StatCard
                         label="Outstanding Balance"
-                        value="₱315,500"
-                        description="3 projects with unpaid balances"
+                        value={formatCurrency(stats.outstanding)}
+                        description={`${stats.outstandingCount} ${stats.outstandingCount === 1 ? 'project' : 'projects'} with unpaid balances`}
                         color="#facc15"
                         href="#outstanding-balances"
                     />
@@ -253,7 +200,7 @@ export default function Dashboard() {
                                     Cash flow
                                 </h2>
                                 <p className="mt-1 text-xs text-neutral-500">
-                                    Monthly customer payments and recorded expenses
+                                    Last 6 months. Yellow = payments received, black = expenses
                                 </p>
                             </div>
 
@@ -277,24 +224,24 @@ export default function Dashboard() {
                                 >
                                     <div className="flex flex-col items-center gap-1">
                                         <span className="text-[9px] text-neutral-500">
-                                            ₱{(item.cashIn / 1000).toFixed(0)}k
+                                            {compactCurrency(item.cashIn)}
                                         </span>
                                         <div
                                             className="w-8 rounded-t-md bg-yellow-400"
                                             style={{
-                                                height: `${(item.cashIn / 350000) * 145}px`,
+                                                height: `${item.cashIn > 0 ? Math.max(3, (item.cashIn / chartMax) * 145) : 0}px`,
                                             }}
                                         />
                                     </div>
 
                                     <div className="flex flex-col items-center gap-1">
                                         <span className="text-[9px] text-neutral-500">
-                                            ₱{(item.cashOut / 1000).toFixed(0)}k
+                                            {compactCurrency(item.cashOut)}
                                         </span>
                                         <div
                                             className="w-8 rounded-t-md bg-neutral-900"
                                             style={{
-                                                height: `${(item.cashOut / 350000) * 145}px`,
+                                                height: `${item.cashOut > 0 ? Math.max(3, (item.cashOut / chartMax) * 145) : 0}px`,
                                             }}
                                         />
                                     </div>
@@ -314,25 +261,19 @@ export default function Dashboard() {
                             Expenses by category
                         </h2>
                         <p className="mt-1 text-xs text-neutral-500">
-                            February 2027
+                            {monthLabel}
                         </p>
 
                         <div className="mt-5 flex flex-col gap-4">
-                            <CategoryItem
-                                label="Materials"
-                                amount="₱70,336"
-                                percentage="56%"
-                            />
-                            <CategoryItem
-                                label="Equipment rental"
-                                amount="₱33,912"
-                                percentage="27%"
-                            />
-                            <CategoryItem
-                                label="Fabrication"
-                                amount="₱21,352"
-                                percentage="17%"
-                            />
+                            {categories.length === 0 && <EmptyState text="No expenses recorded this month." />}
+                            {categories.map((item) => (
+                                <CategoryItem
+                                    key={item.name}
+                                    label={item.name}
+                                    amount={formatCurrency(item.amount)}
+                                    percentage={`${item.percentage}%`}
+                                />
+                            ))}
                         </div>
 
                         <div className="mt-5 rounded-lg bg-yellow-50 p-3">
@@ -340,7 +281,7 @@ export default function Dashboard() {
                                 Total expenses
                             </p>
                             <p className="mt-1 text-xl font-bold text-neutral-900">
-                                ₱125,600
+                                {formatCurrency(stats.cashOut)}
                             </p>
                         </div>
                     </section>
@@ -402,7 +343,7 @@ export default function Dashboard() {
                                                     {project.name}
                                                 </p>
                                                 <p className="mt-1 text-[10px] text-neutral-500">
-                                                    {project.code} · {project.eventDate}
+                                                    {project.code} · {formatDate(project.eventDate)}
                                                 </p>
                                             </td>
 
@@ -454,6 +395,7 @@ export default function Dashboard() {
                         </p>
 
                         <div className="mt-4 flex flex-col gap-4">
+                            {outstandingBalances.length === 0 && <EmptyState text="No unpaid balances." />}
                             {outstandingBalances.map((item) => (
                                 <div key={item.id}>
                                     <div className="flex justify-between gap-2">
@@ -466,7 +408,7 @@ export default function Dashboard() {
                                     </div>
 
                                     <p className="mt-1 text-[10px] text-neutral-500">
-                                        {item.paid} paid · Due {item.due}, 2027
+                                        {item.paidPercent}% paid{item.nextDue ? ` · Due ${formatDate(item.nextDue)}` : ''}
                                     </p>
                                 </div>
                             ))}
@@ -493,6 +435,7 @@ export default function Dashboard() {
                         </div>
 
                         <div className="flex flex-col">
+                            {transactions.length === 0 && <EmptyState text="No payments or expenses recorded yet." />}
                             {displayedTransactions.map((transaction) => (
                                 <div
                                     key={transaction.id}
@@ -503,7 +446,7 @@ export default function Dashboard() {
                                             {transaction.description}
                                         </p>
                                         <p className="mt-1 text-[10px] text-neutral-500">
-                                            {transaction.project} · {transaction.date}
+                                            {transaction.project} · {formatDate(transaction.date)}
                                         </p>
                                     </div>
 
@@ -512,20 +455,20 @@ export default function Dashboard() {
                                             className="rounded-full px-2 py-1 text-[9px] font-medium"
                                             style={{
                                                 backgroundColor:
-                                                    transaction.category === 'income'
+                                                    transaction.type === 'income'
                                                         ? '#fef3c7'
-                                                        : `${categoryColors[transaction.type as ExpenseCategory]}20`,
+                                                        : `${categoryColors[transaction.category as ExpenseCategory]}20`,
                                                 color:
-                                                    transaction.category === 'income'
+                                                    transaction.type === 'income'
                                                         ? '#854d0e'
-                                                        : categoryColors[transaction.type as ExpenseCategory],
+                                                        : categoryColors[transaction.category as ExpenseCategory],
                                             }}
                                         >
-                                            {transaction.type}
+                                            {transaction.category}
                                         </span>
 
-                                        <span className="text-xs font-bold text-red-600">
-                                            {transaction.amount < 0 ? '−' : '+'}
+                                        <span className={`text-xs font-bold ${transaction.type === 'income' ? 'text-green-700' : 'text-red-600'}`}>
+                                            {transaction.type === 'expense' ? '−' : '+'}
                                             {formatCurrency(transaction.amount)}
                                         </span>
                                     </div>

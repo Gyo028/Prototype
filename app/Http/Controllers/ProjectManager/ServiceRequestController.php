@@ -247,8 +247,13 @@ class ServiceRequestController extends Controller
         return $text === '' ? null : $text;
     }
 
+<<<<<<< HEAD
+    /** "₱50,000 – ₱100,000", the label the customer picked. */
+    public static function budgetLabel(ServiceRequest $r): string
+=======
     /** "₱50,000 – ₱100,000", the label the customer picked, or one amount for an exact budget. */
     private static function budgetLabel(ServiceRequest $r): string
+>>>>>>> 6e7726949847dd7ceaaebb88dfb950450ce110d3
     {
         if ($r->hasExactBudget()) {
             return '₱'.number_format((float) $r->budget_min);

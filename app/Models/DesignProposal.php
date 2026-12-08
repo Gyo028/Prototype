@@ -78,15 +78,13 @@ class DesignProposal extends Model
     public function scopeVisibleToCustomer(Builder $query): void
     {
         $query->where('status', self::STATUS_SUBMITTED)
-            ->where('pm_review_decision', self::APPROVED)
-            ->where('owner_review_decision', self::APPROVED);
+            ->where('pm_review_decision', self::APPROVED);
     }
 
     public function isVisibleToCustomer(): bool
     {
         return $this->status === self::STATUS_SUBMITTED
-            && $this->pm_review_decision === self::APPROVED
-            && $this->owner_review_decision === self::APPROVED;
+            && $this->pm_review_decision === self::APPROVED;
     }
 
     /** @return BelongsTo<Project, $this> */

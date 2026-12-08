@@ -11,12 +11,21 @@ type ExpenseCategory =
     | 'Labor'
     | 'Transportation';
 
-const projects = [
-    'SM Mall Grand Opening',
-    'Ayala Shopping Festival',
-    'Robinsons Mega Mall Expo',
-    'Quezon City Trade and Convention Fair',
-];
+type Transaction = {
+    id: string;
+    date: string;
+    description: string;
+    project: string;
+    category: ExpenseCategory | 'Payment';
+    amount: number;
+    type: 'income' | 'expense';
+};
+
+type Props = {
+    /** Sent by Bookkeeper\FinancialReportController: verified payments (income) and recorded expenses. */
+    transactions?: Transaction[];
+    projects?: string[];
+};
 
 const categories: ExpenseCategory[] = [
     'Materials',
@@ -34,73 +43,6 @@ const categoryColors: Record<ExpenseCategory, string> = {
     Transportation: '#dc2626',
 };
 
-const transactions = [
-    {
-        date: '2027-01-08',
-        description: 'LED lighting equipment',
-        project: projects[0],
-        category: 'Equipment rental' as ExpenseCategory,
-        amount: 12000,
-        type: 'expense',
-    },
-    {
-        date: '2027-01-10',
-        description: 'Stage and event materials',
-        project: projects[0],
-        category: 'Materials' as ExpenseCategory,
-        amount: 12900,
-        type: 'expense',
-    },
-    {
-        date: '2027-02-11',
-        description: 'Tables and chairs setup',
-        project: projects[1],
-        category: 'Equipment rental' as ExpenseCategory,
-        amount: 22000,
-        type: 'expense',
-    },
-    {
-        date: '2027-02-13',
-        description: 'Mall entrance backdrop',
-        project: projects[2],
-        category: 'Fabrication' as ExpenseCategory,
-        amount: 21000,
-        type: 'expense',
-    },
-    {
-        date: '2027-02-15',
-        description: 'Customer down payment',
-        project: projects[3],
-        category: 'Materials' as ExpenseCategory,
-        amount: 34000,
-        type: 'income',
-    },
-    {
-        date: '2027-03-18',
-        description: 'Printed event materials',
-        project: projects[1],
-        category: 'Materials' as ExpenseCategory,
-        amount: 28400,
-        type: 'expense',
-    },
-    {
-        date: '2027-03-20',
-        description: 'Installation labor',
-        project: projects[2],
-        category: 'Labor' as ExpenseCategory,
-        amount: 15000,
-        type: 'expense',
-    },
-    {
-        date: '2027-04-05',
-        description: 'Transportation and delivery',
-        project: projects[3],
-        category: 'Transportation' as ExpenseCategory,
-        amount: 8500,
-        type: 'expense',
-    },
-];
-
 const formatCurrency = (amount: number) =>
     `₱${amount.toLocaleString('en-PH', {
         minimumFractionDigits: 2,
@@ -113,12 +55,19 @@ const formatMonth = (period: string) =>
         year: 'numeric',
     });
 
-export default function FinancialReports() {
+export default function FinancialReports({ transactions = [], projects = [] }: Props) {
     const [reportType, setReportType] = useState<ReportType>('Cash flow statement');
     const [period, setPeriod] = useState('');
     const [selectedProject, setSelectedProject] = useState('All projects');
     const [generated, setGenerated] = useState(false);
     const [exported, setExported] = useState<string[]>([]);
+
+    // The months that have records, newest first, plus the current month.
+    const periods = useMemo(() => {
+        const now = new Date();
+        const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        return Array.from(new Set([current, ...transactions.map((t) => t.date.slice(0, 7))])).sort().reverse();
+    }, [transactions]);
 
     const filteredTransactions = useMemo(() => {
         return transactions.filter((transaction) => {
@@ -131,7 +80,7 @@ export default function FinancialReports() {
 
             return matchesPeriod && matchesProject;
         });
-    }, [period, selectedProject]);
+    }, [transactions, period, selectedProject]);
 
     const totalIncome = filteredTransactions
         .filter((item) => item.type === 'income')
@@ -220,23 +169,7 @@ export default function FinancialReports() {
         ]);
     };
 
-    const recentExports = [
-        {
-            type: 'PDF',
-            name: 'Cash flow statement — October 2026',
-            date: 'All projects · exported Nov 2, 2026',
-        },
-        {
-            type: 'XLSX',
-            name: 'Cost summary — October 2026',
-            date: 'All projects · exported Nov 2, 2026',
-        },
-        {
-            type: 'PDF',
-            name: 'Cash flow statement — September 2026',
-            date: 'All projects · exported Oct 1, 2026',
-        },
-    ];
+
 
     return (
         <BookkeeperLayout>
@@ -318,10 +251,11 @@ export default function FinancialReports() {
                                 className="w-full rounded-lg border border-neutral-200 bg-white px-2 py-2 text-[10px] outline-none focus:border-neutral-900"
                             >
                                 <option value="">Select a period</option>
-                                <option value="2027-01">January 2027</option>
-                                <option value="2027-02">February 2027</option>
-                                <option value="2027-03">March 2027</option>
-                                <option value="2027-04">April 2027</option>
+                                {periods.map((month) => (
+                                    <option key={month} value={month}>
+                                        {formatMonth(month)}
+                                    </option>
+                                ))}
                             </select>
                         </div>
 
@@ -530,35 +464,9 @@ export default function FinancialReports() {
                             </div>
                         ))}
 
-                        {recentExports.map((item, index) => (
-                            <div
-                                key={index}
-                                className="flex items-center justify-between gap-3 py-3"
-                            >
-                                <div className="flex min-w-0 items-center gap-2">
-                                    <span
-                                        className={`rounded px-2 py-1 text-[8px] font-bold ${
-                                            item.type === 'PDF'
-                                                ? 'bg-neutral-100 text-neutral-900'
-                                                : 'bg-green-100 text-green-800'
-                                        }`}
-                                    >
-                                        {item.type}
-                                    </span>
-                                    <div className="min-w-0">
-                                        <p className="truncate text-[10px] font-medium text-neutral-900">
-                                            {item.name}
-                                        </p>
-                                        <p className="text-[9px] text-neutral-500">
-                                            {item.date}
-                                        </p>
-                                    </div>
-                                </div>
-                                <span className="text-[9px] font-semibold text-neutral-900 underline decoration-yellow-400 underline-offset-2">
-                                    Download
-                                </span>
-                            </div>
-                        ))}
+                        {exported.length === 0 && (
+                            <p className="py-3 text-[10px] text-neutral-400">Nothing exported yet in this session.</p>
+                        )}
                     </div>
                 </section>
             </main>
