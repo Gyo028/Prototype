@@ -17,7 +17,8 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 /*
  * The request form's dates: 2 weeks (custom: 1 month) to 1 year ahead, no regular
- * holidays, no fully booked days (3 approved events), and events that run past midnight.
+ * holidays and no fully booked days (3 approved standard events) for a standard event,
+ * custom dates as a target only, and events that run past midnight.
  */
 
 beforeEach(function () {
@@ -62,13 +63,15 @@ function rdStandard(array $overrides = []): array
     ], $overrides);
 }
 
-/** Puts the event of `$count` approved, not cancelled projects on one day (with the given times). */
+/** Puts the event of `$count` approved, not cancelled standard projects on one day (with the given times). */
 function rdFillDay(string $day, int $count, string $from = '14:00', string $to = '22:00'): void
 {
     $events = ProjectSchedule::query()
         ->where('schedule_type', ProjectSchedule::TYPE_EVENT)
         ->whereIn('schedule_status', ProjectSchedule::ACTIVE_STATUSES)
-        ->whereHas('project', fn ($q) => $q->whereNotIn('current_status_id', [ProjectStatus::idFor(ProjectStatus::CANCELLED)]))
+        ->whereHas('project', fn ($q) => $q
+            ->whereNotIn('current_status_id', [ProjectStatus::idFor(ProjectStatus::CANCELLED)])
+            ->whereHas('serviceRequest', fn ($r) => $r->where('request_type', ServiceRequest::TYPE_STANDARD)))
         ->take($count)
         ->get();
 
@@ -152,21 +155,51 @@ test('a day with 3 approved events is fully booked; 2 leave room', function () {
         ->assertSessionHasErrors(['eventDate' => Carbon::parse($day)->format('M j, Y').' is fully booked. Pick another date.']);
 });
 
-test('every day of a custom run needs room', function () {
+test('a custom project\'s dates are a target: holidays and fully booked days can be picked', function () {
     $start = rdOpenDay(RequestDates::earliest(ServiceRequest::TYPE_CUSTOM)->addDays(5));
-    $full = $start->copy()->addDays(3)->toDateString();
-    rdFillDay($full, EventDates::perDay());
+    rdFillDay($start->copy()->addDays(3)->toDateString(), EventDates::perDay());
+    $holiday = array_key_first(Holidays::between(RequestDates::earliest(ServiceRequest::TYPE_CUSTOM), RequestDates::latest()));
+
+    $custom = fn (string $from, string $to) => [
+        'requestType' => 'custom',
+        'projectTitle' => 'Christmas mall center display',
+        'startDate' => $from,
+        'endDate' => $to,
+        'venue' => 'SM Mall, Main Atrium',
+        'budget' => 'Above ₱500,000',
+    ];
+
+    // A run through a fully booked day.
+    $this->actingAs($this->user)
+        ->post(route('customer.new-request.store'), $custom($start->toDateString(), $start->copy()->addDays(6)->toDateString()))
+        ->assertSessionHasNoErrors();
+
+    // Starting on a holiday.
+    $this->actingAs($this->user)
+        ->post(route('customer.new-request.store'), $custom($holiday, $holiday))
+        ->assertSessionHasNoErrors();
+});
+
+test('approved custom projects never fill a day for a standard event', function () {
+    $day = rdOpenDay(RequestDates::earliest(ServiceRequest::TYPE_STANDARD)->addDays(30))->toDateString();
+
+    // Every approved custom project's event goes on the day: no booking is taken.
+    $moved = ProjectSchedule::query()
+        ->where('schedule_type', ProjectSchedule::TYPE_EVENT)
+        ->whereIn('schedule_status', ProjectSchedule::ACTIVE_STATUSES)
+        ->whereHas('project', fn ($q) => $q
+            ->whereNotIn('current_status_id', [ProjectStatus::idFor(ProjectStatus::CANCELLED)])
+            ->whereHas('serviceRequest', fn ($r) => $r->where('request_type', ServiceRequest::TYPE_CUSTOM)))
+        ->update(['start_datetime' => "{$day} 00:00:00", 'end_datetime' => "{$day} 23:59:59"]);
+
+    $one = Carbon::parse($day);
+    expect(EventDates::eventsPerDay($one, $one)[$day] ?? 0)->toBe(0)
+        // The Project Manager still sees them.
+        ->and(EventDates::eventsPerDay($one, $one, null, ServiceRequest::TYPE_CUSTOM)[$day] ?? 0)->toBe($moved);
 
     $this->actingAs($this->user)
-        ->post(route('customer.new-request.store'), [
-            'requestType' => 'custom',
-            'projectTitle' => 'Christmas mall center display',
-            'startDate' => $start->toDateString(),
-            'endDate' => $start->copy()->addDays(6)->toDateString(),
-            'venue' => 'SM Mall, Main Atrium',
-            'budget' => 'Above ₱500,000',
-        ])
-        ->assertSessionHasErrors(['endDate' => Carbon::parse($full)->format('M j, Y').' is fully booked. Pick another date.']);
+        ->post(route('customer.new-request.store'), rdStandard(['eventDate' => $day]))
+        ->assertSessionHasNoErrors();
 });
 
 test('an event can run past midnight, ending by 2:00 AM', function (string $from, string $to, ?string $error) {

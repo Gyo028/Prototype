@@ -381,18 +381,27 @@ export function BookingGuide({
     label = 'How to book',
     className,
 }: {
-    steps: { title: string; hint: string; done: boolean }[];
+    /** `short`: a shorter title for phones. When every step has one, phones show the steps in one row (short titles, smaller hints). */
+    steps: { title: string; short?: string; hint: string; done: boolean }[];
     label?: string;
     className?: string;
 }) {
     const next = steps.findIndex((s) => !s.done);
+    const oneRow = steps.every((s) => s.short);
 
     return (
         // gap-px over a grey background draws the dividers between steps on every layout.
         <ol
             className={cx(
-                'grid grid-cols-1 gap-px border-b border-black/10 bg-black/10',
-                steps.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4',
+                'grid gap-px border-b border-black/10 bg-black/10',
+                // As many columns as steps, so the guide always fills its row; one row on phones too when it has short titles.
+                oneRow
+                    ? steps.length === 2
+                        ? 'grid-cols-2'
+                        : steps.length === 3
+                          ? 'grid-cols-3'
+                          : 'grid-cols-4'
+                    : cx('grid-cols-1', steps.length === 2 ? 'sm:grid-cols-2' : steps.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'),
                 className,
             )}
             aria-label={label}
@@ -403,7 +412,7 @@ export function BookingGuide({
                     <li
                         key={s.title}
                         aria-current={current ? 'step' : undefined}
-                        className="flex items-start gap-3 bg-neutral-50 px-4 py-3 sm:px-5"
+                        className={cx('flex bg-neutral-50 sm:items-start sm:gap-3 sm:px-5 sm:py-3', oneRow ? 'items-start gap-2 px-3 py-2.5' : 'items-start gap-3 px-4 py-3')}
                     >
                         <span
                             className={cx(
@@ -414,8 +423,18 @@ export function BookingGuide({
                             {s.done ? <Check className="size-3.5" /> : i + 1}
                         </span>
                         <span className="min-w-0">
-                            <span className={cx('block text-sm font-bold', s.done || current ? 'text-ink' : 'text-ink-soft')}>{s.title}</span>
-                            <span className="block text-xs text-ink-soft">{s.hint}</span>
+                            <span className={cx('block text-sm font-bold', s.done || current ? 'text-ink' : 'text-ink-soft')}>
+                                {oneRow ? (
+                                    <>
+                                        <span className="block truncate sm:hidden">{s.short}</span>
+                                        <span className="hidden sm:inline">{s.title}</span>
+                                    </>
+                                ) : (
+                                    s.title
+                                )}
+                            </span>
+                            {/* One row on phones: the hint a size smaller so it fits under the short title. */}
+                            <span className={cx('block text-ink-soft', oneRow ? 'text-[10px] leading-snug sm:text-xs' : 'text-xs')}>{s.hint}</span>
                         </span>
                     </li>
                 );

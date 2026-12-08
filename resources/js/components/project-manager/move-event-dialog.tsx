@@ -56,14 +56,21 @@ export default function MoveEventDialog({ open, onClose, project, usingSample }:
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
 
-    // Days already at the limit can't be picked; days with fewer events show a dot.
+    // A standard event can't move to a day at the limit; other days with events, and custom
+    // projects' target days, show a dot. A custom project's dates are a target: nothing blocks it.
     const { full, markers } = useMemo(() => {
         const full: Record<string, string> = {};
         const markers: Record<string, string> = {};
         if (calendar.data) {
+            const blocks = calendar.data.blocks !== false;
+            const note = (day: string, text: string) => (markers[day] = markers[day] ? `${markers[day]} · ${text}` : text);
             for (const [day, count] of Object.entries(calendar.data.days)) {
-                if (count >= calendar.data.perDay) full[day] = `Fully booked (${count} events)`;
-                else markers[day] = count === 1 ? '1 other event' : `${count} other events`;
+                const text = count === 1 ? '1 other event' : `${count} other events`;
+                if (blocks && count >= calendar.data.perDay) full[day] = `Fully booked (${count} events)`;
+                else note(day, text);
+            }
+            for (const [day, count] of Object.entries(calendar.data.customDays ?? {})) {
+                if (!full[day]) note(day, count === 1 ? '1 custom project target' : `${count} custom project targets`);
             }
         }
         return { full, markers };
@@ -168,7 +175,13 @@ export default function MoveEventDialog({ open, onClose, project, usingSample }:
                                 markers={markers}
                                 markerLabel="Other events that day"
                                 eventDate={project.eventDate}
-                                hint={calendar.data ? `Days with ${calendar.data.perDay} events are fully booked.` : 'Only later dates can be picked.'}
+                                hint={
+                                    !calendar.data
+                                        ? 'Only later dates can be picked.'
+                                        : calendar.data.blocks === false
+                                          ? 'A custom project\'s dates are a target: dots show other events and custom projects to weigh.'
+                                          : `Days with ${calendar.data.perDay} events are fully booked. Custom project targets show as dots.`
+                                }
                                 hasError={Boolean(errors.startDate || errors.endDate || errors.date)}
                             />
                         )}

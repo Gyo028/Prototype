@@ -14,10 +14,11 @@ use Illuminate\Support\Carbon;
  *    (the same day of the next month, or its last day when that month is shorter);
  *  - latest: 1 year from today (config scheduling.max_years_ahead), for the event date or
  *    a custom project's first day;
- *  - regular holidays (Holidays) can't be the event date or a custom project's first day;
- *    a multi-day custom run may go through one;
- *  - fully booked days: a day with config('scheduling.events_per_day') approved events
- *    (EventDates::eventsPerDay). Every day of a custom run must have room.
+ *  - a standard event date can't be a regular holiday (Holidays) or a fully booked day: a
+ *    day with config('scheduling.events_per_day') approved standard events
+ *    (EventDates::eventsPerDay);
+ *  - a custom project's dates are only a target: no day is closed to it and the customer
+ *    sees no other project's dates. The Project Manager decides on review.
  */
 class RequestDates
 {
@@ -59,7 +60,7 @@ class RequestDates
         ];
     }
 
-    /** Why an event date (or a custom project's first day) can't be picked, or null. */
+    /** Why a standard event date can't be picked, or null. */
     public static function dayProblem(string $date): ?string
     {
         if ($holiday = Holidays::name($date)) {

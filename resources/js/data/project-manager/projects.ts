@@ -230,8 +230,19 @@ export type ConsultationBooking = {
 /** The event moved to a later date (for causes beyond either party's control), with the reason. */
 export type EventMove = { from: string; to: string; reason: string; at: string };
 
-/** Other events per day, for the Move event date picker (EventDates::calendar). */
-export type EventCalendar = { perDay: number; earliest: string; latest: string; days: Record<string, number> };
+/**
+ * Other events per day, for the Move event date picker (EventDates::calendar): standard events
+ * (`days`, which fill a day), custom projects' target days (`customDays`, shown only), and
+ * whether full days block this project (`blocks`: false for a custom project).
+ */
+export type EventCalendar = {
+    perDay: number;
+    earliest: string;
+    latest: string;
+    days: Record<string, number>;
+    customDays?: Record<string, number>;
+    blocks?: boolean;
+};
 
 export type ClosedBooking = { id: number; date: string; startTime: string; remarks: string | null };
 

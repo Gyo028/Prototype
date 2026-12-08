@@ -228,7 +228,26 @@ it('lists the other events per day for the date picker', function () {
         ->assertOk()
         ->assertJsonPath('props.eventCalendar.perDay', 3)
         ->assertJsonPath('props.eventCalendar.earliest', '2027-03-08')
-        ->assertJsonPath('props.eventCalendar.days', ['2027-03-21' => 2, '2027-03-28' => 1, '2027-03-29' => 1]);
+        // Standard events fill a day; a custom project's days are a target, listed apart.
+        ->assertJsonPath('props.eventCalendar.days', ['2027-03-21' => 2])
+        ->assertJsonPath('props.eventCalendar.customDays', ['2027-03-28' => 1, '2027-03-29' => 1])
+        ->assertJsonPath('props.eventCalendar.blocks', true);
+});
+
+it('does not count custom projects toward a full day, and never blocks moving a custom project', function () {
+    // Two standard events and two custom runs on Mar 21: not full for a standard event.
+    edProject($this->manager, '2027-03-21', ProjectStatus::CONTRACT);
+    edProject($this->manager, '2027-03-21', ProjectStatus::CONTRACT);
+    edProject($this->manager, '2027-03-20', ProjectStatus::CONTRACT, ServiceRequest::TYPE_CUSTOM, '2027-03-22');
+    edProject($this->manager, '2027-03-21', ProjectStatus::CONTRACT, ServiceRequest::TYPE_CUSTOM, '2027-03-21');
+
+    edMove($this, $this->project)->assertSessionHasNoErrors();
+
+    // A third standard event fills the day, but a custom project can still move onto it.
+    edProject($this->manager, '2027-03-21', ProjectStatus::CONTRACT);
+    $custom = edProject($this->manager, '2027-03-10', ProjectStatus::DESIGNING, ServiceRequest::TYPE_CUSTOM, '2027-03-12');
+
+    edMove($this, $custom, ['startDate' => '2027-03-21', 'endDate' => '2027-03-23', 'startTime' => null, 'endTime' => null])->assertSessionHasNoErrors();
 });
 
 it('keeps a custom project its own date range', function () {

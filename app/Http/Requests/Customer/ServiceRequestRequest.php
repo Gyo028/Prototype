@@ -148,8 +148,8 @@ class ServiceRequestRequest extends FormRequest
 
         return [
             'projectTitle' => ['required', 'string', 'max:150'],
-            // The first day is not a regular holiday or a fully booked day; the run may go through a holiday.
-            'startDate' => ['bail', 'required', 'date_format:Y-m-d', 'after_or_equal:'.$earliest, 'before_or_equal:'.$latest, self::openDay()],
+            // A target: any day in range, holidays and busy days included. The Project Manager decides on review.
+            'startDate' => ['bail', 'required', 'date_format:Y-m-d', 'after_or_equal:'.$earliest, 'before_or_equal:'.$latest],
             'endDate' => [
                 'required',
                 'date_format:Y-m-d',
@@ -168,13 +168,6 @@ class ServiceRequestRequest extends FormRequest
 
                     if ($days > self::MAX_PROJECT_DAYS) {
                         $fail('A custom project can run up to '.self::MAX_PROJECT_DAYS.' days.');
-
-                        return;
-                    }
-
-                    // Every day of the run needs room.
-                    if ($start < $value && ($full = RequestDates::fullDayIn($start, $value))) {
-                        $fail($full);
                     }
                 },
             ],

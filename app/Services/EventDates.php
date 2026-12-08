@@ -8,6 +8,7 @@ use App\Models\EventDateChange;
 use App\Models\Project;
 use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
+use App\Models\ServiceRequest;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -83,7 +84,12 @@ class EventDates
             'perDay' => self::perDay(),
             'earliest' => $from->toDateString(),
             'latest' => $to->toDateString(),
+            // Standard events, which fill a day.
             'days' => $this->otherEvents($project, $from, $to),
+            // Custom projects' target days: shown to the Project Manager, never blocking.
+            'customDays' => self::eventsPerDay($from, $to, $project->project_id, ServiceRequest::TYPE_CUSTOM),
+            // A custom project's dates are a target, so moving one is never blocked by a full day.
+            'blocks' => ! $project->serviceRequest->isCustom(),
         ];
     }
 
@@ -105,7 +111,8 @@ class EventDates
             throw ValidationException::withMessages(['date' => 'Pick a date after the current event date.']);
         }
 
-        $full = collect($this->otherEvents($project, Carbon::parse($start), Carbon::parse($end)))
+        // Only a standard event needs a day with room; a custom project's dates are a target.
+        $full = $request->isCustom() ? collect() : collect($this->otherEvents($project, Carbon::parse($start), Carbon::parse($end)))
             ->filter(fn (int $count) => $count >= self::perDay())
             ->keys();
         if ($full->isNotEmpty()) {
@@ -168,17 +175,20 @@ class EventDates
     }
 
     /**
-     * How many events each day has between two dates, leaving one project out (the one being
-     * moved). Only days with at least one event are listed.
+     * How many events of one request type each day has between two dates, leaving one project
+     * out (the one being moved). Only days with at least one event are listed.
      *
-     * Every approved project counts: its event on the calendar, tentative or confirmed, while
-     * the project is not cancelled. Each day of a multi-day custom project counts. An event
-     * that runs past midnight counts only on the day it starts: a calendar entry that ends by
-     * 2:00 AM ends on the day before.
+     * Standard events fill a day (the default). A custom project's dates are only a target:
+     * they never block a day, and the Project Manager sees them (TYPE_CUSTOM) to decide.
+     *
+     * Every approved project of that type counts: its event on the calendar, tentative or
+     * confirmed, while the project is not cancelled. Each day of a multi-day custom project
+     * counts. An event that runs past midnight counts only on the day it starts: a calendar
+     * entry that ends by 2:00 AM ends on the day before.
      *
      * @return array<string, int>
      */
-    public static function eventsPerDay(Carbon $from, Carbon $to, ?int $exceptProjectId = null): array
+    public static function eventsPerDay(Carbon $from, Carbon $to, ?int $exceptProjectId = null, string $type = ServiceRequest::TYPE_STANDARD): array
     {
         $first = $from->toDateString();
         $last = $to->toDateString();
@@ -188,7 +198,9 @@ class EventDates
             ->where('schedule_type', ProjectSchedule::TYPE_EVENT)
             ->whereIn('schedule_status', ProjectSchedule::ACTIVE_STATUSES)
             ->when($exceptProjectId, fn ($q) => $q->where('project_id', '!=', $exceptProjectId))
-            ->whereHas('project', fn ($q) => $q->whereNotIn('current_status_id', [ProjectStatus::idFor(ProjectStatus::CANCELLED)]))
+            ->whereHas('project', fn ($q) => $q
+                ->whereNotIn('current_status_id', [ProjectStatus::idFor(ProjectStatus::CANCELLED)])
+                ->whereHas('serviceRequest', fn ($r) => $r->where('request_type', $type)))
             ->where('start_datetime', '<=', $last.' 23:59:59')
             ->where('end_datetime', '>=', $first.' 00:00:00')
             ->get();
@@ -210,7 +222,7 @@ class EventDates
     }
 
     /**
-     * The days between two dates that already have the most events a day can take.
+     * The days between two dates that already have the most standard events a day can take.
      *
      * @return list<string>
      */

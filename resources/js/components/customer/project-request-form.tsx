@@ -32,9 +32,10 @@ import { LATEST_END, durationLabel, eventTimeProblem, toMinutes } from '@/lib/ev
  * next instruction beside the step's button. Event details: the event (type, venue,
  * guests, budget) on the left, the date and time on the right.
  *
- * Event dates: from 2 weeks (custom: 1 month) to 1 year ahead, not a regular holiday
- * and not a fully booked day; the server sends these limits (RequestDates) so the
- * calendar and the server agree. An event may run past midnight, ending by 2:00 AM.
+ * Event dates: from 2 weeks to 1 year ahead, not a regular holiday and not a fully
+ * booked day; the server sends these limits (RequestDates) so the calendar and the
+ * server agree. A custom project's dates are a target (1 month to 1 year ahead): no
+ * day is closed and no other project's dates show; the Project Manager decides. An event may run past midnight, ending by 2:00 AM.
  * The browser checks the same rules as the server (ServiceRequestRequest),
  * and the server's messages are shown on the matching fields if it disagrees.
  */
@@ -125,15 +126,16 @@ type RefFile = { id: number; file: File; url?: string };
  * The step guide across the top, once the request type is picked (the type has its own
  * first screen). Custom projects are sent from their one page, so "Submit" has no screen of its own.
  */
-const GUIDE: Record<RequestType, { step: Step | 'submit'; title: string; hint: string }[]> = {
+// `short`: the title on phones, where the guide is one row.
+const GUIDE: Record<RequestType, { step: Step | 'submit'; title: string; short: string; hint: string }[]> = {
     standard: [
-        { step: 'details', title: 'Event details', hint: 'Event, date and budget' },
-        { step: 'selection', title: 'Services and layout', hint: 'Add-ons, theme and assets' },
-        { step: 'extras', title: 'Notes and submit', hint: 'Description and files' },
+        { step: 'details', title: 'Event details', short: 'Event', hint: 'Event, date and budget' },
+        { step: 'selection', title: 'Services and layout', short: 'Services', hint: 'Add-ons, theme and assets' },
+        { step: 'extras', title: 'Notes and submit', short: 'Submit', hint: 'Description and files' },
     ],
     custom: [
-        { step: 'details', title: 'Project details and files', hint: 'Dates, venue, budget, references' },
-        { step: 'submit', title: 'Submit', hint: 'Check and confirm' },
+        { step: 'details', title: 'Project details and files', short: 'Project details', hint: 'Dates, venue, budget, references' },
+        { step: 'submit', title: 'Submit', short: 'Submit', hint: 'Check and confirm' },
     ],
 };
 
@@ -141,7 +143,7 @@ const GUIDE: Record<RequestType, { step: Step | 'submit'; title: string; hint: s
 function guideSteps(type: RequestType, current: Step) {
     const steps = GUIDE[type];
     const currentIndex = steps.findIndex((s) => s.step === current);
-    return steps.map((s, i) => ({ title: s.title, hint: s.hint, done: i < currentIndex }));
+    return steps.map((s, i) => ({ title: s.title, short: s.short, hint: s.hint, done: i < currentIndex }));
 }
 
 /** A section's title and the one line under it that says what to do. */
@@ -234,7 +236,7 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
     const fullDays = new Set(dates.fullDays);
     /** Holidays as the calendar's tooltip: "Christmas Day (regular holiday)". */
     const holidayTips = Object.fromEntries(Object.entries(dates.holidays).map(([day, name]) => [day, `${name} (regular holiday)`]));
-    /** Why a day can't be the event date (or a custom project's first day), or ''. */
+    /** Why a day can't be the standard event date, or ''. */
     const closedReason = (day: string) =>
         dates.holidays[day] ? `${longDate(day)} is a holiday (${dates.holidays[day]}). Pick another date.` : fullDays.has(day) ? `${longDate(day)} is fully booked. Pick another date.` : '';
     const customLeadText = plural(limits.customLeadMonths, 'month');
@@ -328,21 +330,14 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                 if (!form.startDate) e.startDate = 'Choose the project date.';
                 else if (form.startDate < minCustomDate) e.startDate = `The project date must be at least ${customLeadText} from today.`;
                 else if (form.startDate > dates.custom.latest) e.startDate = 'The project date can be up to 1 year from today.';
-                else if (closedReason(form.startDate)) e.startDate = closedReason(form.startDate);
             } else {
                 if (!form.startDate) e.startDate = 'Choose the first day.';
                 else if (form.startDate < minCustomDate) e.startDate = `The first day must be at least ${customLeadText} from today.`;
                 else if (form.startDate > dates.custom.latest) e.startDate = 'The first day can be up to 1 year from today.';
-                else if (closedReason(form.startDate)) e.startDate = closedReason(form.startDate);
                 else if (!form.endDate) e.endDate = 'Now choose the last day, or switch to One day.';
                 else if (spanDays(form.startDate, form.endDate) < 2) e.endDate = 'Multiple days needs at least 2 days.';
                 else if (spanDays(form.startDate, form.endDate) > limits.maxProjectDays)
                     e.endDate = `A custom project can run up to ${plural(limits.maxProjectDays, 'day')}.`;
-                else {
-                    // Every day of the run needs room; it may go through a holiday.
-                    const full = dates.fullDays.find((d) => d >= form.startDate && d <= form.endDate);
-                    if (full) e.endDate = `${longDate(full)} is fully booked. Pick other dates.`;
-                }
             }
         } else {
             if (!form.eventTypeId) e.eventTypeId = 'Choose an event type.';
@@ -1180,9 +1175,9 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
         back: backButton('Change request type', 'type'),
         body: (
             <>
-                {/* Wide form: details and files on the left (3/5), the dates on the right (2/5). */}
-                <div className="grid lg:grid-cols-5">
-                    <div className="flex flex-col gap-5 p-5 sm:p-6 lg:col-span-3 lg:border-r lg:border-black/10">
+                {/* Half and half, like Event details: the details and files on the left, the dates on the right. */}
+                <div className="grid lg:grid-cols-2">
+                    <div className="flex flex-col gap-5 p-5 sm:p-6 lg:border-r lg:border-black/10">
                         <SectionTitle
                             title="Tell us about the project"
                             text="Name the project, tell us where it is, choose a budget, then describe the concept and the space. Attach peg photos or PDFs if you have them."
@@ -1205,8 +1200,11 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                         <div>{renderFiles(true)}</div>
                     </div>
 
-                    <div className="flex flex-col gap-5 border-t border-black/10 p-5 sm:p-6 lg:col-span-2 lg:border-t-0">
-                        <SectionTitle title="Pick the project dates" text="Choose One day or Multiple days, then pick the dates on the calendar." />
+                    <div className="flex flex-col gap-5 border-t border-black/10 p-5 sm:p-6 lg:border-t-0">
+                        <SectionTitle
+                            title="Pick the project dates"
+                            text="Choose One day or Multiple days, then pick your target dates. Our team confirms the schedule when reviewing."
+                        />
                         <Field label="Project Dates" htmlFor="pr-start-date" required error={errors.startDate ?? errors.endDate}>
                             <div role="radiogroup" aria-label="How long the project runs" className="mb-2 flex flex-wrap gap-2">
                                 {(
@@ -1248,10 +1246,8 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                                         afterMaxText="Requests can be made up to 1 year ahead."
                                         leadMonths={limits.customLeadMonths}
                                         tooSoonText={`Too soon: custom projects start at least ${customLeadText} from today.`}
-                                        disabledDates={dates.fullDays}
-                                        bookedText="Fully booked"
-                                        unavailableDates={holidayTips}
-                                        hint={`Pick the day of the project, from ${longDate(minCustomDate)} to ${longDate(dates.custom.latest)}. Holidays and fully booked days are closed.`}
+                                        disabledDates={[]} // a target date: no day is closed, the Project Manager decides
+                                        hint={`Pick your target day, from ${longDate(minCustomDate)} to ${longDate(dates.custom.latest)}. Our team confirms the schedule when reviewing.`}
                                         hasError={!!errors.startDate}
                                     />
                                 ) : (
@@ -1270,12 +1266,10 @@ export default function ProjectRequestForm({ catalog }: { catalog: RequestCatalo
                                         afterMaxText="Requests can be made up to 1 year ahead."
                                         leadMonths={limits.customLeadMonths}
                                         tooSoonText={`Too soon: custom projects start at least ${customLeadText} from today.`}
-                                        disabledDates={dates.fullDays}
-                                        bookedText="Fully booked"
-                                        unavailableDates={holidayTips}
+                                        disabledDates={[]} // a target date: no day is closed, the Project Manager decides
                                         minDays={2}
                                         maxDays={limits.maxProjectDays}
-                                        hint={`Click the first day, then the last day, from ${longDate(minCustomDate)} onward. A project runs 2 to ${limits.maxProjectDays} days, and every day must have room.`}
+                                        hint={`Click the first day, then the last day, from ${longDate(minCustomDate)} onward. A project runs 2 to ${limits.maxProjectDays} days. Our team confirms the schedule when reviewing.`}
                                         hasError={!!errors.startDate || !!errors.endDate}
                                     />
                                 )}
