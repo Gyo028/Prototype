@@ -4,6 +4,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use App\Http\Controllers\Auth\EmailVerificationController;
+use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Controllers\TechnicalAdmin\UserAccountController;
 use App\Http\Controllers\TechnicalAdmin\EmployeeController;
 use App\Http\Controllers\TechnicalAdmin\FaqController;
@@ -63,6 +64,19 @@ use App\Http\Controllers\StaffProfileController;
 
 
 Route::get('/', [PublicSiteController::class, 'landing'])->name('home');
+
+// Address suggestions on the register page (Google Places, VenuePlaces):
+// open to visitors, a few searches a minute each, since they share the daily quota.
+Route::middleware(['guest', 'throttle:15,1'])->group(function () {
+    Route::get('/places', [VenueController::class, 'suggest'])->name('places.suggest');
+    Route::get('/places/{placeId}', [VenueController::class, 'show'])->name('places.show');
+});
+
+// "Continue with Google" (GoogleController): to Google and back, in a small window when the browser allows it.
+Route::middleware('guest')->prefix('auth/google')->name('google.')->group(function () {
+    Route::get('redirect', [GoogleController::class, 'redirect'])->name('redirect');
+    Route::get('callback', [GoogleController::class, 'callback'])->name('callback');
+});
 
 // Email verification without logging in (the login page's "Verify your email" modal).
 Route::post('/email/verification/resend', [EmailVerificationController::class, 'resend'])

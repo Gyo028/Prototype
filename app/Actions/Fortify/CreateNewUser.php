@@ -26,21 +26,43 @@ class CreateNewUser implements CreatesNewUsers
 
     public function create(array $input): User
     {
-        $input = $this->clean($input);
+        $input = self::clean($input);
 
         Validator::make($input, [
+            ...self::profileRules(),
+            'email' => ['bail', ...$this->emailRules()],
+            'password' => ['bail', ...$this->passwordRules()],
+        ], self::messages())->validate();
+
+        // The login account and its customer profile are saved together, or not at all.
+        return DB::transaction(fn () => self::createCustomer($input, ['password' => $input['password']]));
+    }
+
+    /**
+     * The customer's profile fields, shared with the Google finish-up form (GoogleController),
+     * which has no email or password fields. Creating the account is agreeing to the Terms &
+     * Conditions and Privacy Policy (the line under the button), so there is no checkbox.
+     *
+     * @return array<string, mixed>
+     */
+    public static function profileRules(): array
+    {
+        return [
             'first_name' => ['bail', 'required', 'string', 'max:50'],
             'last_name' => ['bail', 'required', 'string', 'max:50'],
-            'email' => ['bail', ...$this->emailRules()],
             'contact_number' => [
                 'bail', 'required', 'string', 'regex:'.ProfileRequest::MOBILE,
                 Rule::unique('customer', 'contact_number'),
             ],
             'company_name' => ['bail', 'nullable', 'string', 'max:100'],
             'address' => ['bail', 'nullable', 'string', 'max:255'],
-            'password' => ['bail', ...$this->passwordRules()],
-            'terms' => ['accepted'],
-        ], [
+        ];
+    }
+
+    /** @return array<string, string> */
+    public static function messages(): array
+    {
+        return [
             'required' => 'Please fill out this field.',
             'email.email' => 'Enter a valid email address.',
             'email.unique' => 'This email is already registered.',
@@ -51,28 +73,34 @@ class CreateNewUser implements CreatesNewUsers
             'company_name.max' => 'Keep the company name to 100 characters or fewer.',
             'address.max' => 'Keep the address to 255 characters or fewer.',
             'password.confirmed' => 'The passwords do not match.',
-            'terms.accepted' => 'You must agree to the Terms & Conditions to create an account.',
-        ])->validate();
+        ];
+    }
 
-        // The login account and its customer profile are saved together, or not at all.
-        return DB::transaction(function () use ($input) {
-            $user = User::create([
-                'name' => $input['first_name'].' '.$input['last_name'],
-                'email' => $input['email'],
-                'password' => $input['password'],
-            ]);
+    /**
+     * The login account and its customer profile. Call inside a transaction.
+     *
+     * @param  array<string, mixed>  $input  cleaned profile fields and the email
+     * @param  array<string, mixed>  $account  the password, and anything else for the account
+     */
+    public static function createCustomer(array $input, array $account): User
+    {
+        $user = User::create([
+            'name' => trim($input['first_name'].' '.$input['last_name']),
+            'email' => $input['email'],
+            ...$account,
+        ]);
 
-            Customer::create([
-                'user_id' => $user->id,
-                'first_name' => $input['first_name'],
-                'last_name' => $input['last_name'],
-                'contact_number' => $input['contact_number'],
-                'company_name' => $input['company_name'],
-                'address' => $input['address'],
-            ]);
+        Customer::create([
+            'user_id' => $user->id,
+            'first_name' => $input['first_name'],
+            'last_name' => $input['last_name'],
+            // None yet for a Google sign-up: added on the dashboard before the first request.
+            'contact_number' => $input['contact_number'] ?? null,
+            'company_name' => $input['company_name'] ?? null,
+            'address' => $input['address'] ?? null,
+        ]);
 
-            return $user;
-        });
+        return $user;
     }
 
     /**
@@ -82,7 +110,7 @@ class CreateNewUser implements CreatesNewUsers
      * @param  array<string, mixed>  $input
      * @return array<string, mixed>
      */
-    private function clean(array $input): array
+    public static function clean(array $input): array
     {
         foreach (['first_name', 'last_name', 'email', 'company_name', 'address'] as $field) {
             if (isset($input[$field]) && is_string($input[$field])) {

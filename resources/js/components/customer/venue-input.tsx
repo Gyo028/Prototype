@@ -44,6 +44,9 @@ export default function VenueInput({
     enabled,
     placeholder,
     hasError,
+    endpoint = '/customer/venues',
+    inputClassName,
+    hint = true,
 }: {
     id: string;
     value: string;
@@ -54,6 +57,12 @@ export default function VenueInput({
     enabled: boolean;
     placeholder: string;
     hasError?: boolean;
+    /** Where the suggestions come from: '/customer/venues' when logged in, '/places' for visitors (the register page). */
+    endpoint?: string;
+    /** In place of the dashboard's input style (e.g. the register page's taller fields). */
+    inputClassName?: string;
+    /** The line under the field; off when the page has its own. */
+    hint?: boolean;
 }) {
     const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
     const [open, setOpen] = useState(false);
@@ -81,7 +90,7 @@ export default function VenueInput({
         timer.current = setTimeout(async () => {
             setLoading(true);
             try {
-                const res = await fetch(`/customer/venues?${new URLSearchParams({ q, session: session.current })}`, {
+                const res = await fetch(`${endpoint}?${new URLSearchParams({ q, session: session.current })}`, {
                     headers: { Accept: 'application/json' },
                     credentials: 'same-origin',
                 });
@@ -106,7 +115,7 @@ export default function VenueInput({
         // Fill in what the suggestion shows right away; the full address and coordinates follow.
         onChange(joinPlace(s.name, s.address), null);
         try {
-            const res = await fetch(`/customer/venues/${encodeURIComponent(s.placeId)}?${new URLSearchParams({ session: session.current })}`, {
+            const res = await fetch(`${endpoint}/${encodeURIComponent(s.placeId)}?${new URLSearchParams({ session: session.current })}`, {
                 headers: { Accept: 'application/json' },
                 credentials: 'same-origin',
             });
@@ -159,7 +168,7 @@ export default function VenueInput({
                 <input
                     id={id}
                     data-error={hasError ? '' : undefined}
-                    className={cx(inputClass, enabled && 'pl-9')}
+                    className={cx(inputClassName ?? inputClass, enabled && 'pl-9')}
                     maxLength={255}
                     placeholder={placeholder}
                     autoComplete="off"
@@ -208,7 +217,7 @@ export default function VenueInput({
                 )}
             </div>
 
-            {enabled && (
+            {enabled && hint && (
                 <span className="mt-1 block text-[11px] text-ink-soft">
                     {location ? 'Found on the map.' : 'Start typing to pick from suggestions, or type the address yourself.'}
                 </span>

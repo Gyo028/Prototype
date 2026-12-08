@@ -110,14 +110,8 @@ class AppServiceProvider extends ServiceProvider
             app()->isProduction(),
         );
 
-        Password::defaults(fn (): ?Password => app()->isProduction()
-            ? Password::min(12)
-                ->mixedCase()
-                ->letters()
-                ->numbers()
-                ->symbols()
-                ->uncompromised()
-            : null,
-        );
+        // One rule everywhere: at least 8 characters. The registration page's strength meter
+        // encourages upper and lower case, a number and a symbol, but none is required.
+        Password::defaults(fn (): Password => Password::min(8));
     }
 }

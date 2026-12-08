@@ -27,8 +27,8 @@ use Throwable;
 /**
  * Customer > Request New Service.
  *
- * Both need a complete profile (a contact number on My Profile); without one
- * the customer is sent there first.
+ * Both need a complete profile (a contact number); without one the customer is
+ * sent to the dashboard's setup card first.
  *
  * create() sends the form what the Technical Admin has switched on; store()
  * saves a submitted request with its preliminary layout. Prices are read here,
@@ -40,13 +40,13 @@ class ServiceRequestController extends Controller
     public function create(Request $request, PreliminaryLayouts $layouts): Response|RedirectResponse
     {
         if (! $this->customerFor($request)?->isComplete()) {
-            return $this->toProfile();
+            return $this->toSetup();
         }
 
         $baseFee = Service::query()->where('service_name', Service::BASE_FEE_NAME)->first();
 
         return Inertia::render('customer/project-request', [
-            // Always false here: create() sends an incomplete profile to My Profile first.
+            // Always false here: create() sends an incomplete profile to the dashboard first.
             'profileMissing' => false,
 
             // The flat fee added to every standard request.
@@ -145,7 +145,7 @@ class ServiceRequestController extends Controller
         $customer = $this->customerFor($request);
 
         if (! $customer?->isComplete()) {
-            return $this->toProfile();
+            return $this->toSetup();
         }
 
         $data = $request->validated();
@@ -252,11 +252,11 @@ class ServiceRequestController extends Controller
     }
 
     /** A request needs the customer's contact number: My Profile first. */
-    private function toProfile(): RedirectResponse
+    private function toSetup(): RedirectResponse
     {
         Inertia::flash('toast', ['type' => 'info', 'message' => 'Add your contact number first, so we can reach you about your request.']);
 
-        return to_route('customer.profile');
+        return to_route('customer.dashboard');
     }
 
     private function customerFor(Request $request): ?Customer

@@ -149,8 +149,9 @@ test('a customer without a contact number is sent to My Profile and cannot submi
     Customer::create(['user_id' => $newCustomer->id, 'first_name' => 'Jo', 'last_name' => 'Cruz']);
 
     foreach ([$noProfile, $newCustomer] as $user) {
-        $this->actingAs($user)->get(route('customer.new-request'))->assertRedirect(route('customer.profile'));
-        $this->actingAs($user)->post(route('customer.new-request.store'), srStandard())->assertRedirect(route('customer.profile'));
+        // To the dashboard's setup card first.
+        $this->actingAs($user)->get(route('customer.new-request'))->assertRedirect(route('customer.dashboard'));
+        $this->actingAs($user)->post(route('customer.new-request.store'), srStandard())->assertRedirect(route('customer.dashboard'));
     }
 
     expect(ServiceRequest::count())->toBe(0);

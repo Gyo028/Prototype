@@ -134,7 +134,8 @@ const privacySections: LegalSection[] = [
 type LegalDialogProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    onAgree: () => void;
+    /** With it, an "I Agree" button; without it the pop-up is for reading only (agreeing is creating the account). */
+    onAgree?: () => void;
 };
 
 function LegalDialog({
@@ -167,16 +168,18 @@ function LegalDialog({
                     <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                         Close
                     </Button>
-                    <Button
-                        type="button"
-                        className="rounded-full bg-[#C99A2E] font-bold text-[#1F2023] hover:bg-[#D8AB3E]"
-                        onClick={() => {
-                            onAgree();
-                            onOpenChange(false);
-                        }}
-                    >
-                        I Agree
-                    </Button>
+                    {onAgree && (
+                        <Button
+                            type="button"
+                            className="rounded-full bg-[#C99A2E] font-bold text-[#1F2023] hover:bg-[#D8AB3E]"
+                            onClick={() => {
+                                onAgree();
+                                onOpenChange(false);
+                            }}
+                        >
+                            I Agree
+                        </Button>
+                    )}
                 </DialogFooter>
             </DialogContent>
         </Dialog>

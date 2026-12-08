@@ -96,3 +96,41 @@ test('an email or contact number that is already registered is refused', functio
 
     expect(Customer::count())->toBe(1);
 });
+
+test('creating the account is agreeing to the terms: no checkbox needed', function () {
+    $input = regInput(['email' => 'noterms@example.com', 'contact_number' => '09171230099']);
+    unset($input['terms']);
+
+    $this->post(route('register.store'), $input)->assertSessionHasNoErrors();
+
+    expect(App\Models\User::query()->where('email', 'noterms@example.com')->exists())->toBeTrue();
+});
+
+test('a password needs at least 8 characters, and nothing more', function () {
+    $this->post(route('register.store'), regInput(['password' => 'short1', 'password_confirmation' => 'short1']))
+        ->assertSessionHasErrors('password');
+
+    $this->post(route('register.store'), regInput(['email' => 'eight@example.com', 'contact_number' => '09171230098', 'password' => 'abcdefgh', 'password_confirmation' => 'abcdefgh']))
+        ->assertSessionHasNoErrors();
+});
+
+test('a +63 number is kept as 09XXXXXXXXX', function () {
+    $this->post(route('register.store'), regInput(['email' => 'plus63@example.com', 'contact_number' => '+63 917 123 0097']))
+        ->assertSessionHasNoErrors();
+
+    $user = App\Models\User::query()->where('email', 'plus63@example.com')->firstOrFail();
+    expect(App\Models\Customer::query()->where('user_id', $user->id)->value('contact_number'))->toBe('09171230097');
+});
+
+test('visitors get address suggestions on the register page when a Google key is set', function () {
+    config(['services.google_maps.key' => 'test-key']);
+    Illuminate\Support\Facades\Http::fake(['places.googleapis.com/*' => Illuminate\Support\Facades\Http::response(['suggestions' => [
+        ['placePrediction' => ['placeId' => 'ChIJ_test_address_1', 'structuredFormat' => ['mainText' => ['text' => '12 Mabini St'], 'secondaryText' => ['text' => 'Marikina, Metro Manila']]]],
+    ]])]);
+
+    $this->get(route('register'))->assertInertia(fn (Inertia\Testing\AssertableInertia $page) => $page->where('addressSearch', true));
+
+    $this->getJson('/places?q=12+Mabini&session=abc')
+        ->assertOk()
+        ->assertJsonPath('suggestions.0.name', '12 Mabini St');
+});

@@ -1,4 +1,7 @@
+import { useEffect, useRef, useState } from 'react';
+import { PrivacyDialog, TermsDialog } from '@/components/auth/legal-dialogs';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 
 function GoogleIcon() {
@@ -39,21 +42,107 @@ export function OrDivider({ label = 'or' }: { label?: string }) {
     );
 }
 
-export function GoogleButton({ className }: { className?: string }) {
+const POPUP = { width: 500, height: 640 };
+
+/** A small window centered over this one; null when the browser blocks it. */
+function openPopup(url: string): Window | null {
+    const left = Math.max(0, window.screenX + (window.outerWidth - POPUP.width) / 2);
+    const top = Math.max(0, window.screenY + (window.outerHeight - POPUP.height) / 2);
+
+    return window.open(url, 'google-signin', `popup=yes,width=${POPUP.width},height=${POPUP.height},left=${Math.round(left)},top=${Math.round(top)}`);
+}
+
+/**
+ * "Continue with Google". Google opens in a small window; this page waits, and when the
+ * window reports back (resources/views/auth/google-popup.blade.php) it goes to the
+ * dashboard, or back to the login page with the reason it failed. A blocked popup falls
+ * back to a full-page redirect.
+ *
+ * `terms`: the line under the button saying that continuing agrees to the terms.
+ */
+export function GoogleButton({ className, terms = true }: { className?: string; terms?: boolean }) {
+    const [waiting, setWaiting] = useState(false);
+    const [termsOpen, setTermsOpen] = useState(false);
+    const [privacyOpen, setPrivacyOpen] = useState(false);
+    const popup = useRef<Window | null>(null);
+
+    useEffect(() => {
+        const onMessage = (e: MessageEvent) => {
+            if (e.origin !== window.location.origin || e.data?.type !== 'google-signin' || typeof e.data.target !== 'string') return;
+            popup.current = null;
+            // A full page visit: the session changed (signed in), so the page loads fresh.
+            window.location.assign(e.data.target);
+        };
+        window.addEventListener('message', onMessage);
+
+        // The window closed without finishing (the customer closed it): stop waiting.
+        const watch = window.setInterval(() => {
+            if (popup.current?.closed) {
+                popup.current = null;
+                setWaiting(false);
+            }
+        }, 500);
+
+        return () => {
+            window.removeEventListener('message', onMessage);
+            window.clearInterval(watch);
+        };
+    }, []);
+
+    const start = () => {
+        // Already open behind this window: bring it to the front.
+        if (popup.current && !popup.current.closed) {
+            popup.current.focus();
+            return;
+        }
+
+        const win = openPopup('/auth/google/redirect?popup=1');
+        if (!win) {
+            // Blocked: the whole page goes to Google and back instead (a full visit, not Inertia).
+            window.location.assign('/auth/google/redirect');
+            return;
+        }
+        popup.current = win;
+        win.focus();
+        setWaiting(true);
+    };
+
+    const legal = 'font-bold text-[#C99A2E] underline hover:text-[#A67C1F]';
+
     return (
-        <Button
-            type="button"
-            variant="outline"
-            className={cn(
-                'h-11 w-full gap-3 border-black/15 bg-white font-normal text-ink-soft hover:bg-cream',
-                className,
+        <div className="grid gap-2">
+            <Button
+                type="button"
+                variant="outline"
+                className={cn('h-11 w-full gap-3 border-black/15 bg-white font-normal text-ink-soft hover:bg-cream', className)}
+                onClick={start}
+            >
+                {waiting ? <Spinner /> : <GoogleIcon />}
+                {waiting ? 'Waiting for Google…' : 'Continue with Google'}
+            </Button>
+            <p className="text-center text-xs text-ink-soft" aria-live="polite">
+                {waiting ? (
+                    'Finish signing in in the Google window. Click the button to bring it back.'
+                ) : terms ? (
+                    <>
+                        Continuing with Google agrees to our{' '}
+                        <button type="button" onClick={() => setTermsOpen(true)} className={legal}>
+                            Terms &amp; Conditions
+                        </button>{' '}
+                        and{' '}
+                        <button type="button" onClick={() => setPrivacyOpen(true)} className={legal}>
+                            Privacy Policy
+                        </button>
+                        .
+                    </>
+                ) : null}
+            </p>
+            {terms && (
+                <>
+                    <TermsDialog open={termsOpen} onOpenChange={setTermsOpen} />
+                    <PrivacyDialog open={privacyOpen} onOpenChange={setPrivacyOpen} />
+                </>
             )}
-            onClick={() => {
-                // TODO: Google login via Laravel Socialite (next steps, item 17)
-            }}
-        >
-            <GoogleIcon />
-            Continue with Google
-        </Button>
+        </div>
     );
 }

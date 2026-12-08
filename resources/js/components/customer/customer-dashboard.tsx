@@ -1,7 +1,27 @@
 import { Deferred, Link } from '@inertiajs/react';
-import { CalendarDays, ChevronLeft, ChevronRight, ClipboardCheck, FilePlus, Info, Sparkles, UserRound } from 'lucide-react';
+import {
+    ArrowRight,
+    CalendarDays,
+    Check,
+    ChevronLeft,
+    ChevronRight,
+    ClipboardCheck,
+    FilePlus,
+    FileSignature,
+    FileText,
+    Hammer,
+    MapPin,
+    MessagesSquare,
+    Palette,
+    PartyPopper,
+    Phone,
+    Sparkles,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import ProfileSetupDialog from '@/components/customer/profile-setup-dialog';
+import type { ProfileSetup } from '@/components/customer/profile-setup-dialog';
 import { formatDate, formatTime, fromISO } from '@/components/customer/project-types';
 import { cx } from '@/components/dashboard/ui';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -15,7 +35,8 @@ import { Skeleton } from '@/components/ui/skeleton';
  *                             the next 3 consultations and ocular visits
  *
  * A new customer (no requests yet) sees "Start your first project" and how it
- * works instead. Phones: one column in the same order.
+ * works instead; without a contact number yet (signed up with Google), the
+ * welcome dialog asks for it and "Finish setup" stands in for New Service Request. Phones: one column in the same order.
  *
  * The welcome line comes with the page. The countdown, Needs action and Upcoming
  * are deferred (they read every project's steps): skeletons show until the
@@ -26,6 +47,10 @@ export type DashboardStep = { label: string; state: 'done' | 'current' | 'locked
 
 export type DashboardData = {
     profileMissing: boolean;
+    /** The setup card's details while there is no contact number yet, else null. */
+    setup: ProfileSetup | null;
+    /** True on the first visit after a Google sign-up: the welcome dialog opens by itself. */
+    welcome: boolean;
     firstName: string | null;
     hasRequests: boolean;
     // countdown, actions, pending and upcoming are deferred: undefined until they arrive.
@@ -79,7 +104,7 @@ export default function CustomerDashboard(props: DashboardData) {
     const name = props.firstName ? `, ${props.firstName}` : '';
 
     if (!props.hasRequests) {
-        return <NewCustomer name={name} profileMissing={props.profileMissing} />;
+        return <NewCustomer name={name} setup={props.profileMissing ? props.setup : null} welcome={props.welcome} />;
     }
 
     return (
@@ -147,19 +172,65 @@ function PanelsSkeleton() {
 
 /* ---------------- New customer ---------------- */
 
-const HOW_IT_WORKS = [
-    ['Send a service request', 'Your event details, budget and, for standard events, a layout of the decor you like.'],
-    ['Consultation', 'Book a 1-hour meeting with our Project Manager, online or face to face.'],
-    ['Ocular visit', 'Pay the reservation fee, then we visit the venue to check the space.'],
-    ['Proposal', 'Review the design and quotation. Approve it or ask for changes.'],
-    ['Contract', 'Sign the contract online. Work starts once it is verified; pay the final bill by the event day.'],
-    ['Fabrication and installation', 'We build your decor and set it up at the venue, with photos when each is done.'],
-    ['Your event', 'Enjoy the day, then tell us how we did.'],
-] as const;
+type Who = 'you' | 'us';
 
-function NewCustomer({ name, profileMissing }: { name: string; profileMissing: boolean }) {
+/** Every project's steps, in three phases. "You": the customer's turn; "Us": our team handles it. */
+const PHASES: { title: string; note: string; steps: { icon: LucideIcon; title: string; text: string; who: Who[] }[] }[] = [
+    {
+        title: 'Plan',
+        note: 'Tell us about your event',
+        steps: [
+            { icon: FileText, title: 'Service request', text: 'Event details, budget and, for standard events, a decor layout.', who: ['you'] },
+            { icon: MessagesSquare, title: 'Consultation', text: 'A 1-hour meeting with our Project Manager, online or in person.', who: ['you', 'us'] },
+            { icon: MapPin, title: 'Ocular visit', text: 'After the reservation fee, we check the venue.', who: ['us'] },
+        ],
+    },
+    {
+        title: 'Design and sign',
+        note: 'You approve before we build',
+        steps: [
+            { icon: Palette, title: 'Proposal', text: 'Review the design and quotation, then approve it or ask for changes.', who: ['you'] },
+            { icon: FileSignature, title: 'Contract', text: 'Sign online. Work starts once it is verified.', who: ['you'] },
+        ],
+    },
+    {
+        title: 'Build and celebrate',
+        note: 'Final bill due by the event day',
+        steps: [
+            { icon: Hammer, title: 'Fabrication and setup', text: 'We build your decor and set it up, with photos when each is done.', who: ['us'] },
+            { icon: PartyPopper, title: 'Your event', text: 'Enjoy the day, then tell us how we did.', who: ['you'] },
+        ],
+    },
+];
+
+const WHO: Record<Who, { label: string; className: string }> = {
+    you: { label: 'You', className: 'bg-gold/20 text-gold-dark' },
+    us: { label: 'Us', className: 'bg-black/[0.06] text-ink-soft' },
+};
+
+function WhoTag({ who }: { who: Who }) {
+    return <span className={cx('rounded-md px-1.5 py-px text-[11px] font-bold', WHO[who].className)}>{WHO[who].label}</span>;
+}
+
+/**
+ * The getting-started page. A Google sign-up without a contact number yet gets the welcome
+ * dialog (by itself on the first visit), a reminder bar and "Finish setup" in place of
+ * New Service Request until it is saved.
+ */
+function NewCustomer({ name, setup, welcome }: { name: string; setup: ProfileSetup | null; welcome: boolean }) {
+    const [setupOpen, setSetupOpen] = useState(!!setup && welcome);
+    const openSetup = () => setSetupOpen(true);
+
+    const finishSetup = (
+        <button type="button" onClick={openSetup} className={cx(goldLink, 'min-h-11 shrink-0 px-5 md:min-h-10')}>
+            <ArrowRight className="size-4" /> Finish setup to start
+        </button>
+    );
+
     return (
         <div className="space-y-5 md:space-y-6">
+            {setup && <ProfileSetupDialog setup={setup} open={setupOpen} onOpenChange={setSetupOpen} />}
+
             <header>
                 <h1 className="text-2xl font-bold text-ink md:text-3xl">Welcome{name}</h1>
                 <p className="mt-1 text-sm text-ink-soft md:text-base">
@@ -167,63 +238,127 @@ function NewCustomer({ name, profileMissing }: { name: string; profileMissing: b
                 </p>
             </header>
 
-            {profileMissing && (
-                <p className="flex items-start gap-2 rounded-xl border border-gold/40 bg-cream px-4 py-3 text-sm text-ink">
-                    <Info className="mt-0.5 size-4 shrink-0 text-gold-dark" />
-                    <span>
-                        Your email is verified. Add your contact number in{' '}
-                        <Link href="/customer/profile" className="font-bold text-gold-dark underline">
-                            My Profile
-                        </Link>{' '}
-                        to start sending service requests.
-                    </span>
-                </p>
+            {setup && (
+                <div className="flex flex-col gap-3 rounded-xl border border-gold/50 bg-gold/15 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="flex items-center gap-2 text-sm font-bold text-ink">
+                        <Phone className="size-4 shrink-0 text-gold-dark" />
+                        Add your contact number to start requesting services.
+                    </p>
+                    <button type="button" onClick={openSetup} className={cx(goldLink, 'min-h-10 shrink-0 py-1.5')}>
+                        Finish setup
+                    </button>
+                </div>
             )}
 
-            <section className="flex flex-col gap-4 rounded-2xl border border-gold-light bg-cream p-5 md:flex-row md:items-center md:gap-6 md:p-7">
-                <div
-                    aria-hidden
-                    className="hidden size-24 shrink-0 items-center justify-center rounded-2xl border border-gold-light bg-white text-gold-dark md:flex"
-                >
-                    <Sparkles className="size-10" strokeWidth={1.5} />
+            {/* Getting started: the two steps before a project begins. */}
+            <section aria-labelledby="getting-started" className="rounded-2xl border border-gold-light bg-cream p-5 md:p-6">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-start gap-3">
+                        <span aria-hidden className="hidden size-11 shrink-0 items-center justify-center rounded-xl border border-gold-light bg-white text-gold-dark sm:flex">
+                            <Sparkles className="size-5" strokeWidth={1.75} />
+                        </span>
+                        <div>
+                            <h2 id="getting-started" className="text-xl font-bold text-ink">
+                                Start your first project
+                            </h2>
+                            <p className="mt-0.5 text-sm text-ink-soft">Two quick steps, then we take it from there.</p>
+                        </div>
+                    </div>
+                    {setup ? (
+                        finishSetup
+                    ) : (
+                        <Link href="/customer/new-request" className={cx(goldLink, 'min-h-11 shrink-0 px-5 md:min-h-10')}>
+                            <FilePlus className="size-4" /> New Service Request
+                        </Link>
+                    )}
                 </div>
-                <div className="min-w-0 flex-1">
-                    <h2 className="text-xl font-bold text-ink md:text-2xl">Start your first project</h2>
-                    <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink md:text-[15px]">
-                        Tell us about your event: the date, venue and budget. You can also pick a design theme and arrange its decor in our layout
-                        tool to see an estimate. Our Project Manager reviews your request and contacts you to set up a consultation.
-                    </p>
-                </div>
-                {profileMissing ? (
-                    <Link href="/customer/profile" className={cx(goldLink, 'min-h-11 shrink-0 px-5 md:min-h-0 md:py-3')}>
-                        <UserRound className="size-4" /> Complete My Profile
-                    </Link>
-                ) : (
-                    <Link href="/customer/new-request" className={cx(goldLink, 'min-h-11 shrink-0 px-5 md:min-h-0 md:py-3')}>
-                        <FilePlus className="size-4" /> New Service Request
-                    </Link>
-                )}
+
+                <ol className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <li
+                        className={cx(
+                            'flex items-center gap-3 rounded-xl px-3.5 py-3',
+                            setup ? 'border-2 border-gold bg-white' : 'border border-green-600/20 bg-green-50',
+                        )}
+                    >
+                        <span
+                            className={cx(
+                                'flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white',
+                                setup ? 'bg-gold' : 'bg-green-600',
+                            )}
+                        >
+                            {setup ? '1' : <Check className="size-4" />}
+                        </span>
+                        <span className="min-w-0 text-sm">
+                            <span className={cx('block font-bold', setup ? 'text-ink' : 'text-green-800')}>{setup ? 'Set up your account' : 'Account set up'}</span>
+                            <span className={setup ? 'text-ink-soft' : 'text-green-700'}>{setup ? 'Add your contact number' : 'Contact number saved'}</span>
+                        </span>
+                    </li>
+                    <li
+                        className={cx(
+                            'flex items-center gap-3 rounded-xl px-3.5 py-3',
+                            setup ? 'border border-black/10 bg-white/60' : 'border-2 border-gold bg-white',
+                        )}
+                    >
+                        <span
+                            className={cx(
+                                'flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold',
+                                setup ? 'bg-black/10 text-ink-soft' : 'bg-gold text-white',
+                            )}
+                        >
+                            2
+                        </span>
+                        <span className="min-w-0 text-sm">
+                            <span className={cx('block font-bold', setup ? 'text-ink-soft' : 'text-ink')}>Send your first request</span>
+                            <span className="text-ink-soft">Date, venue, budget and design</span>
+                        </span>
+                    </li>
+                </ol>
             </section>
 
-            <section className={card} aria-labelledby="how-it-works">
-                <div className="border-b border-black/10 px-5 py-4">
-                    <h2 id="how-it-works" className="text-lg font-bold text-ink">
-                        How it works
-                    </h2>
-                    <p className="mt-0.5 text-sm text-ink-soft">
-                        Every project follows the same steps. You&apos;ll see where you are on each project&apos;s page.
+            {/* How every project goes, in three phases. */}
+            <section aria-labelledby="how-it-works">
+                <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+                    <div>
+                        <h2 id="how-it-works" className="text-lg font-bold text-ink">
+                            How every project goes
+                        </h2>
+                        <p className="text-sm text-ink-soft">You&apos;ll see where you are on each project&apos;s page.</p>
+                    </div>
+                    <p className="flex items-center gap-3 text-xs text-ink-soft">
+                        <span className="flex items-center gap-1">
+                            <WhoTag who="you" /> your turn
+                        </span>
+                        <span className="flex items-center gap-1">
+                            <WhoTag who="us" /> our team
+                        </span>
                     </p>
                 </div>
-                <ol className="grid gap-x-8 gap-y-5 p-5 md:grid-cols-2">
-                    {HOW_IT_WORKS.map(([title, text], i) => (
-                        <li key={title} className="flex items-start gap-3.5">
-                            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-cream text-sm font-bold text-gold-dark">
-                                {i + 1}
-                            </span>
-                            <span className="min-w-0">
-                                <span className="block font-bold text-ink">{title}</span>
-                                <span className="mt-0.5 block text-sm leading-relaxed text-ink-soft">{text}</span>
-                            </span>
+
+                <ol className="grid gap-4 lg:grid-cols-3">
+                    {PHASES.map((phase, i) => (
+                        <li key={phase.title} className={cx(card, 'p-4')}>
+                            <h3 className="font-bold text-ink">
+                                <span className="text-gold-dark">{i + 1}</span> · {phase.title}
+                            </h3>
+                            <p className="text-xs text-ink-soft">{phase.note}</p>
+                            <ul className="mt-3 divide-y divide-black/10 border-t border-black/10">
+                                {phase.steps.map(({ icon: Icon, title, text, who }) => (
+                                    <li key={title} className="flex items-start gap-3 py-2.5">
+                                        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-cream text-gold-dark">
+                                            <Icon className="size-4.5" />
+                                        </span>
+                                        <span className="min-w-0">
+                                            <span className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-ink">
+                                                {title}
+                                                {who.map((w) => (
+                                                    <WhoTag key={w} who={w} />
+                                                ))}
+                                            </span>
+                                            <span className="mt-0.5 block text-xs leading-relaxed text-ink-soft">{text}</span>
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
                         </li>
                     ))}
                 </ol>
