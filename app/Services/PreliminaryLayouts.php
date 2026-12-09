@@ -18,6 +18,10 @@ use Illuminate\Validation\ValidationException;
  *  - the library assets the customer ticked. The theme's default set (one
  *    asset per slot) starts ticked; the customer ticks and unticks freely.
  *    Nothing ticked = the theme's default set.
+ *  - always one chair and one table (LayoutAsset::ONE_EACH): the customer
+ *    picks which, never none. Left out, the standard one (marked by the
+ *    Technical Admin; otherwise the first one offered) is added. Two of the
+ *    same kind are refused.
  *  - "Other" items: things not in the library, described by the customer.
  *    They have no price yet ("To be priced").
  *
@@ -62,6 +66,8 @@ class PreliminaryLayouts
 
             if ($asset === null) {
                 $errors["assetIds.{$i}"] = 'Choose only design assets from the list.';
+            } elseif (in_array($asset->asset_category, LayoutAsset::ONE_EACH, true) && $this->hasCategory($picked, $asset->asset_category)) {
+                $errors["assetIds.{$i}"] = 'Choose one '.LayoutAsset::ONE_EACH_LABELS[$asset->asset_category].' only.';
             } else {
                 $picked[$asset->asset_id] = $asset;
             }
@@ -71,12 +77,13 @@ class PreliminaryLayouts
             throw ValidationException::withMessages($errors);
         }
 
-        // Nothing ticked: the theme's default set.
-        $chosen = $picked !== [] ? $picked : $defaults;
+        // Nothing ticked: the theme's default set. Then a chair and a table, if missing.
+        $chosen = $this->withOneEach($picked !== [] ? $picked : $defaults, $offered);
         $items = [];
 
         foreach ($chosen as $asset) {
-            $items[] = $this->assetItem($asset, $guests, isset($defaults[$asset->asset_id]));
+            // The standard chair and table count as part of the default set.
+            $items[] = $this->assetItem($asset, $guests, isset($defaults[$asset->asset_id]) || $asset->is_standard);
         }
 
         foreach ($customItems as $custom) {
@@ -193,6 +200,45 @@ class PreliminaryLayouts
         }
 
         return $set;
+    }
+
+    /**
+     * Adds a chair and a table when the chosen assets have none: the standard
+     * one, otherwise the first one offered. Same rule as withOneEach() in
+     * layout-selection.ts.
+     *
+     * @param  array<int, LayoutAsset>  $chosen
+     * @param  Collection<int, LayoutAsset>  $offered  keyed by asset id
+     * @return array<int, LayoutAsset>
+     */
+    public function withOneEach(array $chosen, Collection $offered): array
+    {
+        foreach (LayoutAsset::ONE_EACH as $category) {
+            if ($this->hasCategory($chosen, $category)) {
+                continue;
+            }
+
+            $inCategory = $offered->filter(fn (LayoutAsset $a) => $a->asset_category === $category);
+            $asset = $inCategory->first(fn (LayoutAsset $a) => $a->is_standard) ?? $inCategory->first();
+
+            if ($asset !== null) {
+                $chosen[$asset->asset_id] = $asset;
+            }
+        }
+
+        return $chosen;
+    }
+
+    /** @param  array<int, LayoutAsset>  $assets */
+    private function hasCategory(array $assets, string $category): bool
+    {
+        foreach ($assets as $asset) {
+            if ($asset->asset_category === $category) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @return array<string, mixed> */

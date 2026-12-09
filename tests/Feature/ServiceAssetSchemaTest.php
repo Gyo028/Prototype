@@ -34,7 +34,7 @@ test('the tables follow the ERD column names, plus services.price', function () 
     // asset_variants was dropped: an asset has one price (GR3AT A has no size or price tiers).
     expect(Schema::getColumnListing('layout_assets'))->toEqualCanonicalizing([
         'asset_id', 'asset_name', 'asset_category', 'description', 'isometric_icon_path', 'placement_zone',
-        'price', 'pricing_type', 'guests_per_unit', 'status',
+        'price', 'pricing_type', 'guests_per_unit', 'is_standard', 'status',
     ]);
     expect(Schema::hasTable('asset_variants'))->toBeFalse();
 });

@@ -65,7 +65,7 @@ test('the screen sends themes, event types, styles, and assets with their price'
             ->has('themes', 8)
             ->has('eventTypes', 4)
             ->where('styles', DesignTheme::STYLES)
-            ->has('assets', 8)
+            ->has('assets', 10)
             ->where('assetCategories', LayoutAsset::CATEGORIES)
             ->where('assets.0.name', 'Chiavari Chairs')
             ->where('assets.0.price', fn ($price) => (float) $price === 45.0)
@@ -186,7 +186,7 @@ test('editing an asset changes its price and counting', function () {
         ->assertSessionHasNoErrors();
 
     expect(chairs()->price)->toBe('55.00')
-        ->and(LayoutAsset::count())->toBe(8);
+        ->and(LayoutAsset::count())->toBe(10);
 });
 
 test('incomplete or invalid assets are not saved', function (array $override, string $error) {
@@ -194,7 +194,7 @@ test('incomplete or invalid assets are not saved', function (array $override, st
         ->post(route('technical-admin.services-assets.assets.store'), validAsset($override))
         ->assertSessionHasErrors($error);
 
-    expect(LayoutAsset::count())->toBe(8);
+    expect(LayoutAsset::count())->toBe(10);
 })->with([
     'missing name' => [['name' => ''], 'name'],
     'duplicate name, other case' => [['name' => 'chiavari chairs'], 'name'],
@@ -213,5 +213,42 @@ test('an asset can be switched off and on', function () {
 
     $this->actingAs($this->admin)->patch(route('technical-admin.services-assets.assets.status', chairs()), ['active' => true]);
     expect(chairs()->status)->toBe('active')
-        ->and(LayoutAsset::count())->toBe(8);
+        ->and(LayoutAsset::count())->toBe(10);
+});
+/* ---------------- Standard chair and table ---------------- */
+
+test('marking a chair as standard unmarks the other standard chair', function () {
+    $this->actingAs($this->admin)
+        ->post(route('technical-admin.services-assets.assets.store'), validAsset(['category' => 'Seating', 'standard' => true]))
+        ->assertSessionHasNoErrors();
+
+    expect(LayoutAsset::where('is_standard', true)->pluck('asset_name')->sort()->values()->all())->toBe(['Ghost Chairs', 'Standard Tables']);
+
+    // Marking the old one again moves the mark back.
+    $old = LayoutAsset::where('asset_name', 'Standard Chairs')->firstOrFail();
+    $this->actingAs($this->admin)
+        ->patch(route('technical-admin.services-assets.assets.update', $old), validAsset([
+            'name' => 'Standard Chairs', 'category' => 'Seating', 'price' => '25', 'standard' => true,
+        ]))
+        ->assertSessionHasNoErrors();
+
+    expect(LayoutAsset::where('asset_category', 'Seating')->where('is_standard', true)->pluck('asset_name')->all())->toBe(['Standard Chairs']);
+});
+
+test('only a chair or a table can be standard', function () {
+    $this->actingAs($this->admin)
+        ->post(route('technical-admin.services-assets.assets.store'), validAsset(['name' => 'Gold Arch', 'category' => 'Structures', 'standard' => true]))
+        ->assertSessionHasNoErrors();
+
+    expect(LayoutAsset::where('asset_name', 'Gold Arch')->value('is_standard'))->toBeFalse()
+        ->and(LayoutAsset::where('is_standard', true)->count())->toBe(2);
+});
+
+test('the screen tells which assets are standard', function () {
+    $this->actingAs($this->admin)
+        ->get(route('technical-admin.services-assets'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('assets.0.standard', false)
+            ->where('assets.8.name', 'Standard Chairs')
+            ->where('assets.8.standard', true));
 });

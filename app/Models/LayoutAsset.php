@@ -15,11 +15,22 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $price decimal, e.g. "350.00"; null = not priced yet
  * @property string $pricing_type fixed | per_guest
  * @property int|null $guests_per_unit per_guest only: 1 = one per guest, 10 = one per 10 guests
+ * @property bool $is_standard the chair or table used when the customer picks none (Seating, Tables only)
  * @property string $status active | inactive
  */
 class LayoutAsset extends Model
 {
-    public const CATEGORIES = ['Furniture', 'Structures', 'Decors', 'Lighting'];
+    public const CATEGORIES = ['Seating', 'Tables', 'Furniture', 'Structures', 'Decors', 'Lighting'];
+
+    /**
+     * Every standard layout has exactly one asset from each of these: the
+     * customer chooses which chair and which table, not whether to have them.
+     * Left out, the category's standard asset is used.
+     */
+    public const ONE_EACH = ['Seating', 'Tables'];
+
+    /** How the one-each categories are named to customers. */
+    public const ONE_EACH_LABELS = ['Seating' => 'chair', 'Tables' => 'table'];
 
     public const PRICING_FIXED = 'fixed';
 
@@ -38,6 +49,7 @@ class LayoutAsset extends Model
         'price',
         'pricing_type',
         'guests_per_unit',
+        'is_standard',
         'status',
     ];
 
@@ -46,6 +58,7 @@ class LayoutAsset extends Model
         return [
             'price' => 'decimal:2',
             'guests_per_unit' => 'integer',
+            'is_standard' => 'boolean',
         ];
     }
 
@@ -57,6 +70,12 @@ class LayoutAsset extends Model
     public function scopeOffered(Builder $query): void
     {
         $query->where('status', 'active')->whereNotNull('price');
+    }
+
+    /** Can be the standard chair or table: only Seating and Tables assets. */
+    public static function canBeStandard(string $category): bool
+    {
+        return in_array($category, self::ONE_EACH, true);
     }
 
     public function isPerGuest(): bool

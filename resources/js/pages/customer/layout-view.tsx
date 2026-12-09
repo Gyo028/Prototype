@@ -42,7 +42,7 @@ export default function LayoutView() {
             </div>
 
             {data ? (
-                <LayoutPreview themeName={data.themeName} items={data.items} className="flex-1 [&_span]:text-sm" />
+                <LayoutPreview themeName={data.themeName} items={data.items} className="flex-1" />
             ) : (
                 <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-black/15 bg-white p-6 text-center text-sm text-ink-soft">
                     Open this from a layout preview by clicking its canvas.

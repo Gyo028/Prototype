@@ -110,6 +110,7 @@ class ServiceRequestController extends Controller
                     'price' => (float) $asset->price,
                     'pricingType' => $asset->pricing_type,
                     'guestsPerUnit' => $asset->guests_per_unit,
+                    'isStandard' => $asset->is_standard,
                 ])
                 ->values(),
             'assetCategories' => LayoutAsset::CATEGORIES,

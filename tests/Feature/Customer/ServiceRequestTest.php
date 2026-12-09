@@ -116,7 +116,7 @@ test('the customer gets what is switched on, and the budget ranges', function ()
                 ->and($themeNames)->toHaveCount(7)
                 ->and($themeNames)->not->toContain('Debut Glam')        // its event type is switched off
                 ->and($props['eventTypes'])->toHaveCount(3)
-                ->and($props['assets'])->toHaveCount(7)
+                ->and($props['assets'])->toHaveCount(9) // 10 sample assets, Fairy Lights switched off
                 ->and($props['baseFee']['name'])->toBe('Event Styling')
                 ->and((float) $props['baseFee']['price'])->toBe(10000.0)
                 ->and($props['budgetRanges']['standard'])->toHaveCount(5)
@@ -299,8 +299,8 @@ test('a standard request\'s reservation fee is 10% of its initial quotation, wha
 
     $request = ServiceRequest::firstOrFail();
 
-    // Initial quotation: ₱10,000 fee + ₱31,500 of the default set = ₱41,500.
-    expect($request->reservationFee())->toBe(4150.0)
+    // Initial quotation: ₱10,000 fee + ₱27,000 of the default set with the standard chairs and tables = ₱37,000.
+    expect($request->reservationFee())->toBe(3700.0)
         ->and($request->reservationFeeBasis())->toBe('your initial quotation');
 });
 
@@ -318,15 +318,18 @@ test('the form gets each theme\'s default set and only priced, switched-on asset
             $chairs = collect($props['assets'])->firstWhere('name', 'Chiavari Chairs');
 
             expect(collect($props['assets'])->pluck('name')->all())->not->toContain('Uplighting')
-                ->and(array_column($garden['slots'], 'key'))->toBe(['backdrop', 'seating', 'tables', 'lighting', 'centerpieces'])
-                ->and($garden['slots'][1]['defaultAssetId'])->toBe(srAssetId('Chiavari Chairs'))
+                // No seating or tables slot: the standard chair and table are used instead.
+                ->and(array_column($garden['slots'], 'key'))->toBe(['backdrop', 'lighting', 'centerpieces'])
+                ->and($garden['slots'][1]['defaultAssetId'])->toBe(srAssetId('Fairy Lights'))
                 ->and((float) $chairs['price'])->toBe(45.0)
                 ->and($chairs['pricingType'])->toBe('per_guest')
-                ->and($chairs['guestsPerUnit'])->toBe(1);
+                ->and($chairs['guestsPerUnit'])->toBe(1)
+                ->and($chairs['isStandard'])->toBeFalse()
+                ->and(collect($props['assets'])->where('isStandard', true)->pluck('name')->all())->toBe(['Standard Chairs', 'Standard Tables']);
         });
 });
 
-test('nothing picked: the Event Styling fee alone and the theme\'s full default set', function () {
+test('nothing picked: the Event Styling fee alone, the theme\'s default set and the standard chairs and tables', function () {
     $this->actingAs($this->user)
         ->post(route('customer.new-request.store'), srStandard(['serviceIds' => [], 'themeId' => srThemeId()]))
         ->assertSessionHasNoErrors();
@@ -342,20 +345,20 @@ test('nothing picked: the Event Styling fee alone and the theme\'s full default 
         ->and($request->preliminaryLayout->generated_at)->not->toBeNull()
         ->and($lines)->toBe([
             'Backdrop Panel' => [1, '8000.00', '8000.00', true],
-            'Chiavari Chairs' => [150, '45.00', '6750.00', true],
-            'Cocktail Tables' => [15, '350.00', '5250.00', true],
             'Fairy Lights' => [1, '2500.00', '2500.00', true],
             'Floral Centerpieces' => [15, '600.00', '9000.00', true],
+            'Standard Chairs' => [150, '25.00', '3750.00', true],
+            'Standard Tables' => [15, '250.00', '3750.00', true],
         ])
-        // ₱10,000 fee + ₱31,500 of assets
-        ->and($request->preliminaryLayout->total_initial_cost)->toBe('41500.00');
+        // ₱10,000 fee + ₱27,000 of assets
+        ->and($request->preliminaryLayout->total_initial_cost)->toBe('37000.00');
 });
 
 test('the ticked assets and "Other" items are saved, and the total adds services and priced assets', function () {
     $this->actingAs($this->user)
         ->post(route('customer.new-request.store'), srStandard([
             'themeId' => srThemeId(),
-            // Two defaults kept, the rest unticked, two others ticked.
+            // Backdrop kept, the rest unticked; an upgraded chair and two others ticked.
             'assetIds' => [srAssetId('Chiavari Chairs'), srAssetId('Backdrop Panel'), srAssetId('Entrance Arch'), srAssetId('Uplighting')],
             'customItems' => [['category' => 'Decors', 'name' => 'Neon name sign', 'description' => 'Warm white, "Ana & Ben", 1 m wide']],
         ]))
@@ -364,15 +367,17 @@ test('the ticked assets and "Other" items are saved, and the total adds services
     $request = ServiceRequest::with('preliminaryLayout.items')->firstOrFail();
     $lines = srLayoutLines($request);
 
-    expect(array_keys($lines))->toBe(['Chiavari Chairs', 'Backdrop Panel', 'Entrance Arch', 'Uplighting', 'Neon name sign'])
-        ->and($lines['Chiavari Chairs'])->toBe([150, '45.00', '6750.00', true])      // a default the customer kept
+    // No table was picked, so the standard table is added.
+    expect(array_keys($lines))->toBe(['Chiavari Chairs', 'Backdrop Panel', 'Entrance Arch', 'Uplighting', 'Standard Tables', 'Neon name sign'])
+        ->and($lines['Chiavari Chairs'])->toBe([150, '45.00', '6750.00', false])     // an upgrade, not in the default set
+        ->and($lines['Standard Tables'])->toBe([15, '250.00', '3750.00', true])
         ->and($lines['Backdrop Panel'][3])->toBeTrue()
         ->and($lines['Entrance Arch'])->toBe([1, '6500.00', '6500.00', false])        // not in the theme's set
         ->and($lines['Uplighting'])->toBe([1, '4000.00', '4000.00', false])
         ->and($lines['Neon name sign'])->toBe([1, null, null, false])                 // to be priced
         ->and($request->preliminaryLayout->items->firstWhere('custom_item_name', 'Neon name sign')->custom_item_category)->toBe('Decors')
-        // services ₱10,000 + ₱15,000 + ₱97,500; assets 6,750 + 8,000 + 6,500 + 4,000
-        ->and($request->preliminaryLayout->total_initial_cost)->toBe((string) number_format(122500 + 25250, 2, '.', ''));
+        // services ₱10,000 + ₱15,000 + ₱97,500; assets 6,750 + 8,000 + 6,500 + 4,000 + 3,750
+        ->and($request->preliminaryLayout->total_initial_cost)->toBe((string) number_format(122500 + 29000, 2, '.', ''));
 });
 
 test('only switched-on, priced assets can be ticked, each once', function (Closure $picks, string $error) {
@@ -423,7 +428,7 @@ test('a request keeps the asset prices of the day it was sent', function () {
     expect(srLayoutLines(ServiceRequest::firstOrFail())['Backdrop Panel'])->toBe([1, '8000.00', '8000.00', true]);
 });
 
-test('without a theme, the layout has only the ticked assets', function () {
+test('without a theme, the layout has the ticked assets plus the standard chairs and tables', function () {
     $this->actingAs($this->user)
         ->post(route('customer.new-request.store'), srStandard(['assetIds' => [srAssetId('Entrance Arch')]]))
         ->assertSessionHasNoErrors();
@@ -431,7 +436,52 @@ test('without a theme, the layout has only the ticked assets', function () {
     $request = ServiceRequest::firstOrFail();
 
     expect($request->preliminaryLayout->theme_id)->toBeNull()
-        ->and(array_keys(srLayoutLines($request)))->toBe(['Entrance Arch']);
+        ->and(array_keys(srLayoutLines($request)))->toBe(['Entrance Arch', 'Standard Chairs', 'Standard Tables']);
+});
+
+test('every layout has one chair and one table: a picked one replaces the standard one', function () {
+    $ghost = LayoutAsset::create([
+        'asset_name' => 'Ghost Chairs', 'asset_category' => 'Seating', 'price' => 80,
+        'pricing_type' => 'per_guest', 'guests_per_unit' => 1, 'status' => 'active',
+    ]);
+
+    $this->actingAs($this->user)
+        ->post(route('customer.new-request.store'), srStandard([
+            'themeId' => srThemeId(),
+            'assetIds' => [srAssetId('Backdrop Panel'), $ghost->asset_id],
+        ]))
+        ->assertSessionHasNoErrors();
+
+    $lines = srLayoutLines(ServiceRequest::firstOrFail());
+
+    expect(array_keys($lines))->toBe(['Backdrop Panel', 'Ghost Chairs', 'Standard Tables'])
+        ->and($lines['Ghost Chairs'])->toBe([150, '80.00', '12000.00', false]);
+});
+
+test('when no chair is marked standard, the first one offered is used', function () {
+    LayoutAsset::where('asset_name', 'Standard Chairs')->update(['is_standard' => false, 'status' => 'inactive']);
+
+    $this->actingAs($this->user)
+        ->post(route('customer.new-request.store'), srStandard(['assetIds' => [srAssetId('Entrance Arch')]]))
+        ->assertSessionHasNoErrors();
+
+    expect(array_keys(srLayoutLines(ServiceRequest::firstOrFail())))->toBe(['Entrance Arch', 'Chiavari Chairs', 'Standard Tables']);
+});
+
+test('two chairs or two tables cannot be picked', function () {
+    $ghost = LayoutAsset::create([
+        'asset_name' => 'Ghost Chairs', 'asset_category' => 'Seating', 'price' => 80,
+        'pricing_type' => 'per_guest', 'guests_per_unit' => 1, 'status' => 'active',
+    ]);
+
+    $this->actingAs($this->user)
+        ->post(route('customer.new-request.store'), srStandard([
+            'themeId' => srThemeId(),
+            'assetIds' => [srAssetId('Chiavari Chairs'), $ghost->asset_id],
+        ]))
+        ->assertSessionHasErrors(['assetIds.1' => 'Choose one chair only.']);
+
+    expect(ServiceRequest::count())->toBe(0);
 });
 
 /* ---------------- Custom Projects ---------------- */

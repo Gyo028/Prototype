@@ -65,8 +65,13 @@ export type Asset = {
     price: number | null;
     pricingType: PricingType;
     guestsPerUnit: number | null;
+    /** The chair or table used when the customer picks no other (Seating and Tables only). */
+    standard: boolean;
     active: boolean;
 };
+
+/** Categories with a standard asset: the chair and the table every layout has. */
+const STANDARD_LABELS: Record<string, string> = { Seating: 'chair', Tables: 'table' };
 
 const peso = (n: number) => `₱${n.toLocaleString('en-PH')}`;
 const venueLabel = (v: string) => VENUES.find((x) => x.value === v)?.label ?? v;
@@ -261,10 +266,10 @@ function ThemesTab({ themes, eventTypes, styles }: { themes: Theme[]; eventTypes
 /* Design Assets (one price each)                                   */
 /* ---------------------------------------------------------------- */
 
-type AssetForm = { name: string; category: string; price: string; pricingType: PricingType; guestsPerUnit: string; active: boolean };
+type AssetForm = { name: string; category: string; price: string; pricingType: PricingType; guestsPerUnit: string; standard: boolean; active: boolean };
 
 function AssetsTab({ assets, categories }: { assets: Asset[]; categories: string[] }) {
-    const emptyForm: AssetForm = { name: '', category: categories[0] ?? '', price: '', pricingType: 'fixed', guestsPerUnit: '1', active: true };
+    const emptyForm: AssetForm = { name: '', category: categories[0] ?? '', price: '', pricingType: 'fixed', guestsPerUnit: '1', standard: false, active: true };
 
     const [dialogOpen, setDialogOpen] = useState(false);
     const [editing, setEditing] = useState<Asset | null>(null);
@@ -290,6 +295,7 @@ function AssetsTab({ assets, categories }: { assets: Asset[]; categories: string
             price: a.price === null ? '' : String(a.price),
             pricingType: a.pricingType,
             guestsPerUnit: String(a.guestsPerUnit ?? 1),
+            standard: a.standard,
             active: a.active,
         });
         setErrors({});
@@ -311,6 +317,7 @@ function AssetsTab({ assets, categories }: { assets: Asset[]; categories: string
             price: form.price,
             pricingType: form.pricingType,
             guestsPerUnit: perGuest ? Number(form.guestsPerUnit) : null,
+            standard: form.category in STANDARD_LABELS && form.standard,
             active: form.active,
         };
         const options = visitOptions(setSaving, () => setDialogOpen(false), setErrors);
@@ -345,9 +352,10 @@ function AssetsTab({ assets, categories }: { assets: Asset[]; categories: string
                                     <div className="min-w-0">
                                         <p className="text-sm font-bold text-ink">{a.name}</p>
                                         <p className={cx('text-xs', a.price === null ? 'text-red-700' : 'text-ink-soft')}>{priceLabel(a)}</p>
-                                        <Pill tone={a.active ? 'green' : 'gray'} className="mt-1">
-                                            {a.active ? 'Active' : 'Inactive'}
-                                        </Pill>
+                                        <div className="mt-1 flex flex-wrap gap-1">
+                                            <Pill tone={a.active ? 'green' : 'gray'}>{a.active ? 'Active' : 'Inactive'}</Pill>
+                                            {a.standard && <Pill tone="cream">Standard</Pill>}
+                                        </div>
                                     </div>
                                     <div className="flex items-center gap-2">
                                         <Switch checked={a.active} label={`${a.active ? 'Deactivate' : 'Activate'} ${a.name}`} onChange={(v) => toggle(a.id, v)} />
@@ -424,6 +432,24 @@ function AssetsTab({ assets, categories }: { assets: Asset[]; categories: string
                                     {Math.ceil(150 / Math.max(1, Number(form.guestsPerUnit) || 1))} units, rounded up.
                                 </span>
                             </Field>
+                        )}
+
+                        {form.category in STANDARD_LABELS && (
+                            <label className="flex items-start gap-2 sm:col-span-2">
+                                <input
+                                    type="checkbox"
+                                    className="mt-0.5 size-4 accent-gold"
+                                    checked={form.standard}
+                                    onChange={(e) => setForm({ ...form, standard: e.target.checked })}
+                                />
+                                <span className="text-sm text-ink">
+                                    Standard {STANDARD_LABELS[form.category]}
+                                    <span className="block text-xs text-ink-soft">
+                                        Used when the customer picks no other {STANDARD_LABELS[form.category]}. Only one per category: marking this one
+                                        unmarks the other.
+                                    </span>
+                                </span>
+                            </label>
                         )}
 
                         <div className="flex items-center gap-3 sm:col-span-2">

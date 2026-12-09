@@ -58,6 +58,7 @@ class ServicesAssetsController extends Controller
                 'price' => $asset->price === null ? null : (float) $asset->price,
                 'pricingType' => $asset->pricing_type,
                 'guestsPerUnit' => $asset->guests_per_unit,
+                'standard' => $asset->is_standard,
                 'active' => $asset->status === 'active',
             ]);
 

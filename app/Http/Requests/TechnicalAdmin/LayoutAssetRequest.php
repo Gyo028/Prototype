@@ -51,6 +51,7 @@ class LayoutAssetRequest extends FormRequest
             'pricingType' => ['required', Rule::in([LayoutAsset::PRICING_FIXED, LayoutAsset::PRICING_PER_GUEST])],
             'guestsPerUnit' => ['nullable', 'required_if:pricingType,'.LayoutAsset::PRICING_PER_GUEST, 'integer', 'min:1', 'max:1000'],
             'active' => ['sometimes', 'boolean'],
+            'standard' => ['sometimes', 'boolean'],
         ];
     }
 

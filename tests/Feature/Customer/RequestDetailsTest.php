@@ -57,16 +57,16 @@ test('a standard request shows its preliminary layout and the initial quotation 
             ->has('layout.items', 5)
             ->where('layout.items.0.name', 'Backdrop Panel')
             ->where('layout.items.0.isDefault', true)
-            ->where('layout.items.1.name', 'Chiavari Chairs')
-            ->where('layout.items.1.quantity', 100)
-            ->where('layout.items.1.perGuest', true)
-            ->where('layout.items.2.name', 'Cocktail Tables')
-            ->where('layout.items.2.quantity', 10)
+            ->where('layout.items.3.name', 'Standard Chairs')
+            ->where('layout.items.3.quantity', 100)
+            ->where('layout.items.3.perGuest', true)
+            ->where('layout.items.4.name', 'Standard Tables')
+            ->where('layout.items.4.quantity', 10)
             ->where('layout.toBePriced', 0)
-            // 8,000 + 4,500 + 3,500 + 2,500 + 3,500 of assets
-            ->where('layout.assetsTotal', fn ($v) => (float) $v === 22000.0)
+            // backdrop 8,000 + lights 2,500 + balloons 3,500 + chairs 2,500 + tables 2,500
+            ->where('layout.assetsTotal', fn ($v) => (float) $v === 19000.0)
             // with the ₱10,000 Event Styling fee
-            ->where('layout.total', fn ($v) => (float) $v === 32000.0));
+            ->where('layout.total', fn ($v) => (float) $v === 29000.0));
 });
 
 test('an "Other" item shows as to be priced', function () {

@@ -12,8 +12,10 @@ test('the seeder loads the sample services, event types, themes and assets', fun
     expect(Service::count())->toBe(7)
         ->and(EventType::count())->toBe(4)
         ->and(DesignTheme::count())->toBe(8)
-        ->and(LayoutAsset::count())->toBe(8)
+        ->and(LayoutAsset::count())->toBe(10)
         ->and(LayoutAsset::whereNull('price')->count())->toBe(0) // every sample asset is priced
+        ->and(LayoutAsset::where('is_standard', true)->pluck('asset_category', 'asset_name')->all())
+        ->toBe(['Standard Chairs' => 'Seating', 'Standard Tables' => 'Tables'])
         ->and(EventType::where('event_type_name', 'Mall Activation')->exists())->toBeFalse();
 });
 
@@ -73,7 +75,7 @@ test('every sample theme gets a default set of existing assets, one per slot', f
 
     $wedding = DesignTheme::where('theme_name', 'Garden Romance')->firstOrFail();
 
-    expect(array_column($wedding->slots(), 'key'))->toBe(['backdrop', 'seating', 'tables', 'lighting', 'centerpieces']);
+    expect(array_column($wedding->slots(), 'key'))->toBe(['backdrop', 'lighting', 'centerpieces']);
 });
 
 test('running the seeder again changes nothing, so admin edits are never overwritten', function () {

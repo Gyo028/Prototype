@@ -285,7 +285,7 @@ export function LayoutAndQuotation({ request: r, layout, staff = false }: { requ
         ...r.services
             .filter((s) => s.category !== 'Styling')
             .map((s, i) => ({ key: `service-${i}`, name: s.name, category: s.category ?? '', kind: 'service' as const })),
-        ...items.map((it) => ({ key: `item-${it.id}`, name: it.name, category: it.category, kind: 'asset' as const })),
+        ...items.map((it) => ({ key: `item-${it.id}`, name: it.name, category: it.category, kind: 'asset' as const, quantity: it.quantity })),
     ];
 
     const fullList = (

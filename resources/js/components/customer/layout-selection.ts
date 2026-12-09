@@ -8,6 +8,8 @@ import type { CatalogAsset, CatalogTheme } from '@/components/customer/request-c
  *  - The theme's default set (one asset per slot) starts ticked.
  *  - The customer ticks and unticks library assets freely. Nothing ticked =
  *    the theme's default set again.
+ *  - Always one chair and one table (ONE_EACH): the customer picks which,
+ *    never none. Left out, the standard one (or the first offered) is used.
  *  - "Other" items: things not in the library. No price yet ("To be priced").
  *
  * Fixed assets count once. Per-guest assets count guests ÷ guests per unit,
@@ -71,11 +73,49 @@ export function defaultAssetIds(theme: CatalogTheme | undefined | null, assets: 
     return [...used];
 }
 
-/** The ticked assets: the customer's, or the default set when nothing is ticked. */
+/**
+ * Categories a layout holds exactly one asset of: the customer chooses which
+ * chair and which table, not whether to have them. Same as LayoutAsset::ONE_EACH.
+ */
+export const ONE_EACH: Record<string, string> = { Seating: 'chair', Tables: 'table' };
+
+export const isOneEach = (category: string) => category in ONE_EACH;
+
+/**
+ * Adds a chair and a table when the ids have none: the standard one,
+ * otherwise the first one offered. Same rule as PreliminaryLayouts::withOneEach().
+ */
+export function withOneEach(ids: number[], assets: CatalogAsset[]): number[] {
+    const byId = new Map(assets.map((a) => [a.id, a]));
+    const result = [...ids];
+
+    for (const category of Object.keys(ONE_EACH)) {
+        if (result.some((id) => byId.get(id)?.category === category)) continue;
+        const inCategory = assets.filter((a) => a.category === category);
+        const asset = inCategory.find((a) => a.isStandard) ?? inCategory[0];
+        if (asset) result.push(asset.id);
+    }
+
+    return result;
+}
+
+/** The ticked assets: the customer's, or the default set when nothing is ticked; always with a chair and a table. */
 export function tickedAssetIds(theme: CatalogTheme | undefined | null, assets: CatalogAsset[], choice: LayoutChoice): number[] {
     const offered = new Set(assets.map((a) => a.id));
     const picked = (choice.assetIds ?? []).filter((id) => offered.has(id));
-    return picked.length > 0 ? picked : defaultAssetIds(theme, assets);
+    return withOneEach(picked.length > 0 ? picked : defaultAssetIds(theme, assets), assets);
+}
+
+/**
+ * The ticked assets after a tap. A chair or table replaces the one picked
+ * before (tapping the picked one keeps it); anything else ticks or unticks.
+ */
+export function toggleAssetId(ticked: number[], asset: CatalogAsset, assets: CatalogAsset[]): number[] {
+    if (isOneEach(asset.category)) {
+        const others = ticked.filter((id) => assets.find((a) => a.id === id)?.category !== asset.category);
+        return [...others, asset.id];
+    }
+    return ticked.includes(asset.id) ? ticked.filter((id) => id !== asset.id) : [...ticked, asset.id];
 }
 
 /** Every item on the layout, in order: the ticked assets, then "Other" items. */
@@ -92,7 +132,8 @@ export function resolveLayout(theme: CatalogTheme | undefined | null, assets: Ca
                 assetId: asset.id,
                 name: asset.name,
                 category: asset.category,
-                isDefault: defaults.has(asset.id),
+                // The standard chair and table count as part of the default set.
+                isDefault: defaults.has(asset.id) || asset.isStandard,
                 quantity,
                 unitPrice: asset.price,
                 subtotal: Math.round(asset.price * quantity * 100) / 100,

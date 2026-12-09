@@ -40,21 +40,27 @@ class ServiceAssetSeeder extends Seeder
      * Per-guest assets count the guests ÷ guests per unit, rounded up.
      */
     public const ASSETS = [
-        ['Chiavari Chairs', 'Furniture', 45, 'per_guest', 1],
-        ['Cocktail Tables', 'Furniture', 350, 'per_guest', 10],
+        ['Chiavari Chairs', 'Seating', 45, 'per_guest', 1],
+        ['Cocktail Tables', 'Tables', 350, 'per_guest', 10],
         ['Backdrop Panel', 'Structures', 8000, 'fixed', null],
         ['Entrance Arch', 'Structures', 6500, 'fixed', null],
         ['Balloon Clusters', 'Decors', 3500, 'fixed', null],
         ['Floral Centerpieces', 'Decors', 600, 'per_guest', 10],
         ['Fairy Lights', 'Lighting', 2500, 'fixed', null],
         ['Uplighting', 'Lighting', 4000, 'fixed', null],
+        ['Standard Chairs', 'Seating', 25, 'per_guest', 1],
+        ['Standard Tables', 'Tables', 250, 'per_guest', 10],
+    ];
+
+    /** The chair and table used when the customer picks no other: [name => description]. */
+    public const STANDARD = [
+        'Standard Chairs' => 'Plastic chairs with cover.',
+        'Standard Tables' => 'Plastic tables with cover.',
     ];
 
     /** Every sample theme's default set: [slot key, label, category, default asset]. */
     public const DEFAULT_SLOTS = [
         ['backdrop', 'Backdrop', 'Structures', 'Backdrop Panel'],
-        ['seating', 'Seating', 'Furniture', 'Chiavari Chairs'],
-        ['tables', 'Tables', 'Furniture', 'Cocktail Tables'],
         ['lighting', 'Lighting', 'Lighting', 'Fairy Lights'],
     ];
 
@@ -192,9 +198,11 @@ class ServiceAssetSeeder extends Seeder
             LayoutAsset::create([
                 'asset_name' => $name,
                 'asset_category' => $category,
+                'description' => self::STANDARD[$name] ?? null,
                 'price' => $price,
                 'pricing_type' => $pricing,
                 'guests_per_unit' => $perUnit,
+                'is_standard' => isset(self::STANDARD[$name]),
             ]);
         }
     }

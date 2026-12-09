@@ -45,6 +45,8 @@ export type CatalogAsset = {
     pricingType: 'fixed' | 'per_guest';
     /** per_guest only: 1 = one per guest, 10 = one per 10 guests. */
     guestsPerUnit: number | null;
+    /** The chair or table used when the customer picks no other one. */
+    isStandard: boolean;
 };
 
 export type RequestLimits = {

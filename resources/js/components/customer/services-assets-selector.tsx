@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import LayoutPreview, { syncLayoutView } from '@/components/customer/layout-preview';
 import type { CustomItem, LayoutChoice, LayoutLine } from '@/components/customer/layout-selection';
-import { assetPriceLabel, resolveLayout, tickedAssetIds } from '@/components/customer/layout-selection';
+import { assetPriceLabel, isOneEach, ONE_EACH, resolveLayout, tickedAssetIds, toggleAssetId } from '@/components/customer/layout-selection';
 import type { BaseFee, CatalogAsset, CatalogService, CatalogTheme } from '@/components/customer/request-catalog';
 import { defaultThemeFor, isPerGuest, parseBudgetRange, peso, quantityFor, themeFits } from '@/components/customer/request-catalog';
 import { Hint } from '@/components/customer/step-hint';
@@ -342,7 +342,7 @@ export default function ServicesAssetsSelector({
 
     const previewItems = [
         ...selectedServices.map((s) => ({ key: `service-${s.id}`, name: s.name, category: s.category, kind: 'service' as const })),
-        ...lines.map((l) => ({ key: l.key, name: l.name, category: l.category, kind: 'asset' as const })),
+        ...lines.map((l) => ({ key: l.key, name: l.name, category: l.category, kind: 'asset' as const, quantity: l.quantity })),
     ];
 
     // A full-view tab opened from this canvas follows the changes made here.
@@ -357,9 +357,10 @@ export default function ServicesAssetsSelector({
         onServiceIdsChange(serviceIds.includes(id) ? serviceIds.filter((x) => x !== id) : [...serviceIds, id]);
 
     // Ticking works from what is ticked now (the default set at first). Unticking the last one
-    // brings the default set back, which is what an empty selection means.
-    const toggleAsset = (id: number) => {
-        const next = ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id];
+    // brings the default set back, which is what an empty selection means. A chair or a table
+    // is swapped, never removed: there is always one of each.
+    const toggleAsset = (asset: CatalogAsset) => {
+        const next = toggleAssetId(ticked, asset, assets);
         onLayoutChoiceChange({ ...layoutChoice, assetIds: next.length > 0 ? next : null });
     };
 
@@ -550,9 +551,10 @@ export default function ServicesAssetsSelector({
                     >
                         <SectionHint>
                             {selectedTheme
-                                ? `Tick or untick assets. ${selectedTheme.name}'s set is already ticked, and with nothing ticked the theme's set is used.`
+                                ? `Tick or untick assets. ${selectedTheme.name}'s set is already ticked.`
                                 : 'Tick the design assets you would like.'}{' '}
-                            Not in the list? Tap <b>Other</b>. Chairs and tables follow your guest count.
+                            Not in the list? Tap <b>Other</b>. Every event has chairs and tables: the standard ones are used unless you
+                            choose an upgrade. Their number follows your guest count.
                         </SectionHint>
 
                         {categories.map((cat) => {
@@ -560,7 +562,10 @@ export default function ServicesAssetsSelector({
                             const customs = layoutChoice.customItems.filter((c) => c.category === cat);
                             return (
                                 <div key={cat} className="mb-3 last:mb-0">
-                                    <p className="mb-1.5 text-[10px] font-bold tracking-wide text-ink-soft uppercase">{cat}</p>
+                                    <p className="mb-1.5 text-[10px] font-bold tracking-wide text-ink-soft uppercase">
+                                        {cat}
+                                        {isOneEach(cat) && <span className="ml-1 font-normal normal-case">· choose one {ONE_EACH[cat]}</span>}
+                                    </p>
                                     <div className="grid grid-cols-2 gap-2">
                                         {inCategory.map((a) => {
                                             const on = ticked.includes(a.id);
@@ -568,14 +573,21 @@ export default function ServicesAssetsSelector({
                                                 <button
                                                     key={a.id}
                                                     type="button"
-                                                    aria-pressed={on}
-                                                    onClick={() => toggleAsset(a.id)}
+                                                    role={isOneEach(cat) ? 'radio' : undefined}
+                                                    aria-checked={isOneEach(cat) ? on : undefined}
+                                                    aria-pressed={isOneEach(cat) ? undefined : on}
+                                                    onClick={() => toggleAsset(a)}
                                                     className={cx(
                                                         'rounded-lg border p-2 text-left transition',
                                                         on ? 'border-gold bg-gold/10' : 'border-black/15 hover:bg-black/[0.02]',
                                                     )}
                                                 >
-                                                    <span className="block text-[11px] font-bold text-ink">{a.name}</span>
+                                                    <span className="block text-[11px] font-bold text-ink">
+                                                        {a.name}
+                                                        {a.isStandard && (
+                                                            <span className="ml-1 rounded bg-gold/20 px-1 py-px text-[9px] font-bold text-gold-dark">Standard</span>
+                                                        )}
+                                                    </span>
                                                     <span className="block text-[10px] text-ink-soft">{assetPriceLabel(a, peso)}</span>
                                                 </button>
                                             );
