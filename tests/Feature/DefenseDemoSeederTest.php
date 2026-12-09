@@ -109,7 +109,16 @@ test('every step is where the demo needs it', function () {
     expect($install->start_datetime->isToday())->toBeTrue()
         ->and($install->instructions_file_path)->not->toBeNull();
 
-    // A date three weeks out is fully booked by the three standard events.
-    $full = EventDates::fullDays(Carbon::today()->addDays(14), Carbon::today()->addDays(40));
-    expect($full)->not->toBeEmpty();
+    // A date past the one-month lead time is fully booked by the three standard events,
+    // so the live customer can see it blocked (an earlier date would be closed anyway).
+    $full = EventDates::fullDays(Carbon::today()->addDays(14), Carbon::today()->addDays(60));
+    expect($full)->toHaveCount(1)
+        ->and($full[0])->toBeGreaterThanOrEqual(Carbon::today()->addMonthNoOverflow()->toDateString());
+
+    // Their consultations take three slots inside the live customer's booking week.
+    $taken = ProjectSchedule::where('schedule_type', ProjectSchedule::TYPE_CONSULTATION)
+        ->whereHas('project.serviceRequest', fn ($q) => $q->where('request_type', 'standard'))
+        ->get();
+    expect($taken)->toHaveCount(3)
+        ->and($taken->every(fn (ProjectSchedule $s) => $s->start_datetime->between(Carbon::today()->addDay(), Carbon::today()->addDays(7))))->toBeTrue();
 });

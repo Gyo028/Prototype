@@ -235,7 +235,7 @@ export default function BillPaymentPanel({ payment, payUrl, onDispute, hideBlock
                         {/* 2 · What the customer paid: one heading for the panel, plain field labels. */}
                         <section className="flex flex-col gap-4 p-4 sm:p-5">
                             <p className="-mb-1 text-sm font-semibold text-ink">2 · Your payment details</p>
-                            <div className="grid gap-4 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:gap-3">
+                            <div className="grid gap-4 items-start sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:gap-3">
                                 <Field label="Reference number" htmlFor="pay-reference" required error={errors.reference}>
                                     <input
                                         id="pay-reference"

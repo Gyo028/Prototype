@@ -41,7 +41,8 @@ use Illuminate\Support\Facades\Storage;
  * It uses the staff already in the system (one active Project Manager, Design Specialist,
  * Fabrication Head and Installation Head; the Owner is optional), so their real emails get
  * the notices during the demo. Every seeded customer signs in with password "password".
- * Dates are relative to the day it runs: run it on the morning of the defense.
+ * Dates are relative to the day it runs: run it the day before or the morning of the
+ * defense. It ends with a table of the dates to type in the live wedding demo.
  * Files come from database/seeders/samples/defense (all marked SAMPLE - FOR DEMO ONLY).
  */
 class DefenseDemoSeeder extends ProjectSeeder
@@ -73,6 +74,12 @@ class DefenseDemoSeeder extends ProjectSeeder
     /** For the cheat sheet: [customer email, project code, step, what to show]. */
     private array $sheet = [];
 
+    /** @var list<array{0: string, 1: string}> the live wedding demo's dates: [step, value] */
+    private array $liveInputs = [];
+
+    /** The day the seeded ocular visit takes (09:00 to 11:00). */
+    private ?CarbonInterface $takenVisitDay = null;
+
     public function run(): void
     {
         if (Project::query()->exists() || ServiceRequest::query()->exists()) {
@@ -93,7 +100,10 @@ class DefenseDemoSeeder extends ProjectSeeder
         ]));
 
         if ($missing !== []) {
-            $this->command?->error('Create these staff in Technical Admin first: '.implode(', ', $missing).'.');
+            $this->command?->error('Missing in Technical Admin: '.implode(', ', $missing).'.');
+            $this->command?->line('Project Manager and Design Specialist: a login in User Accounts with that role, then a record in Employee Records linked to that login, with the same position.');
+            $this->command?->line('Fabrication Head and Installation Head: a record in Employee Records with that position and an email (no login needed).');
+            $this->command?->line('Every employee record must be active.');
 
             return;
         }
@@ -112,6 +122,9 @@ class DefenseDemoSeeder extends ProjectSeeder
 
         $this->command?->table(['Customer login', 'Project', 'Step', 'What to show'], $this->sheet);
         $this->command?->info('Every customer\'s password: '.self::PASSWORD);
+        $this->command?->newLine();
+        $this->command?->info('Live wedding demo: the dates to type');
+        $this->command?->table(['Step', 'Use this'], $this->liveInputs);
         if (! User::query()->where('role_id', UserRole::idFor(Role::Owner->value))->exists()) {
             $this->command?->warn('No Owner account yet: create one in Technical Admin to show the Owner review.');
         }
@@ -215,7 +228,7 @@ class DefenseDemoSeeder extends ProjectSeeder
 
         // The ocular visit: booked in 5 days and waiting for the documents, ended yesterday, or held.
         $visitDay = match ($step) {
-            'visit_booked' => (int) $this->today->diffInDays($this->openDay($this->today->copy()->addDays(5))),
+            'visit_booked' => (int) $this->today->diffInDays($this->takenVisitDay = $this->openDay($this->today->copy()->addDays(4))),
             'visit_held' => -1,
             default => $at('visit_held'),
         };
@@ -594,16 +607,18 @@ class DefenseDemoSeeder extends ProjectSeeder
     /* ------------------------------------------------------------------ */
 
     /**
-     * Three standard events on one date three weeks out, so that date shows as fully
-     * booked in the live service request; their consultations take three morning slots
-     * on one day, so those slots show as taken when the live customer books.
+     * Three standard events on one date just past the one-month lead time, so that date
+     * shows as fully booked in the live service request. Their consultations take the
+     * 9, 10 and 11 AM slots three days out, inside the live customer's booking week.
+     * Then the dates to type in the live wedding demo, all checked against the same rules
+     * the forms use, with a few days to spare in case the demo runs a day or two later.
      */
     private function seedBlockedDates(): void
     {
         $customer = $this->customerAccount('Grace', 'Lopez', 40);
         $this->customer = $customer;
-        $full = $this->openDay($this->today->copy()->addDays(21));
-        $consultDay = $this->openDay($this->today->copy()->addDays(8));
+        $full = $this->openDay($this->today->copy()->addMonthNoOverflow()->addDays(5));
+        $consultDay = $this->openDay($this->today->copy()->addDays(3));
         $days = (int) $this->today->diffInDays($full);
 
         foreach ([['Wedding', '15:00', '22:00', 150], ['Birthday', '10:00', '14:00', 80], ['Corporate', '17:00', '21:00', 200]] as $i => [$type, $from, $to, $guests]) {
@@ -619,6 +634,21 @@ class DefenseDemoSeeder extends ProjectSeeder
         }
 
         $this->sheet[] = [$customer->user->email, '3 standard events', 'blocked dates', 'Full on '.$full->format('M j').'; consultation slots taken on '.$consultDay->format('M j')];
+
+        $wedding = $this->openDay($full->copy()->addDays(3));
+        $format = fn (CarbonInterface $day) => $day->format('D, M j, Y');
+
+        $this->liveInputs = [
+            ['Part 1 · Fully booked date (show, do not pick)', $format($full)],
+            ['Part 1 · Wedding date to pick', $format($wedding).', 3:00 PM to 10:00 PM'],
+            ['Part 2 · Consultation: taken slots (show)', $format($consultDay).', 9:00, 10:00 and 11:00 AM'],
+            ['Part 2 · Consultation to book', $format($consultDay).', 2:00 PM, Online'],
+            ['Part 2 · Ocular visit: taken (show)', $this->takenVisitDay ? $format($this->takenVisitDay).', 9:00 and 11:00 AM' : '-'],
+            ['Part 2 · Ocular visit to book', $this->takenVisitDay ? $format($this->takenVisitDay).', 1:00 PM' : '-'],
+            ['Part 3 · Design deadline', $format($this->openDay($this->today->copy()->addDays(6)))],
+            ['Part 5 · Fabrication due', $format($this->openDay($wedding->copy()->subDays(5)))],
+            ['Part 5 · Installation set-up day', $format($wedding).' (egress the same night)'],
+        ];
     }
 
     /* ------------------------------------------------------------------ */
