@@ -284,18 +284,10 @@ Route::middleware(['auth', 'verified', 'role:design_specialist'])
         Route::get('/', fn () => to_route('design-specialist.projects'))->name('dashboard');
         Route::get('projects', [DesignSpecialist\ProjectController::class, 'index'])->name('projects');
         Route::get('projects/{project}', [DesignSpecialist\ProjectController::class, 'show'])->name('projects.show');
-<<<<<<< HEAD
-        Route::get('projects/{project}/request-files/{file}', [DesignSpecialist\ProjectController::class, 'requestFile'])->name('projects.request-files');
-        Route::get('projects/{project}/site-files/{file}', [DesignSpecialist\ProjectController::class, 'siteFile'])->name('projects.site-files');
-        Route::get('projects/{project}/design-files/{file}', [DesignSpecialist\ProjectController::class, 'designFile'])->name('projects.design-files');
-                // Backlog #23: Submit the design proposal (multipart, so POST)
-        Route::post('projects/{project}/design-proposals', [DesignSpecialist\DesignProposalController::class, 'store'])->name('projects.design-proposals.store');
-=======
         Route::get('projects/{project}/request-files/{file}', [DesignSpecialist\ProjectController::class, 'requestFile'])->name('projects.request-files.show');
         Route::get('projects/{project}/site-assessment/files/{file}', [DesignSpecialist\ProjectController::class, 'siteAssessmentFile'])->name('projects.site-assessment.files.show');
         Route::post('projects/{project}/proposal', [DesignSpecialist\DesignProposalController::class, 'save'])->name('projects.proposal.save');
         Route::get('projects/{project}/proposal-files/{file}', [DesignSpecialist\DesignProposalController::class, 'file'])->name('projects.proposal-files.show');
->>>>>>> 6e7726949847dd7ceaaebb88dfb950450ce110d3
     });
 
 Route::middleware(['auth', 'verified', 'role:owner'])
@@ -357,3 +349,7 @@ Route::middleware(['auth', 'verified', 'role:bookkeeper,owner,project_manager'])
     });
 
 require __DIR__.'/settings.php';
+
+Route::get('/phpinfo', function () {
+    phpinfo();
+});
