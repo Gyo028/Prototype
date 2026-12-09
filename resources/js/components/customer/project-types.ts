@@ -85,6 +85,8 @@ export type AppointmentSchedule = {
     status: 'pending' | 'tentative' | 'confirmed' | 'completed' | 'cancelled';
     remarks: string | null;
     changedBy: string | null; // "You", "Project Manager", ...
+    meetingLink?: string | null; // online consultation: the link our team sent (until the meeting ends)
+    meetingLinkSentAt?: string | null; // ISO date-time
 };
 
 export type ConsultationSchedule = AppointmentSchedule;

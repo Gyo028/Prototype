@@ -197,9 +197,43 @@ test('a payment must follow the rules', function (array $data, string $field) {
 
 test('only one payment can wait for verification at a time', function () {
     $this->actingAs($this->user)->post(rfPayUrl($this->bill), rfPayment());
-    $this->actingAs($this->user)->post(rfPayUrl($this->bill), rfPayment())->assertSessionHasErrors('payment');
+    $this->actingAs($this->user)->post(rfPayUrl($this->bill), rfPayment(['reference' => '5556667778889']))->assertSessionHasErrors('payment');
 
     expect($this->bill->payments()->count())->toBe(1);
+});
+
+test('the reference number is saved in one format and must look like a real one', function () {
+    $this->actingAs($this->user)->post(rfPayUrl($this->bill), rfPayment(['reference' => 'ab12 3456-7890']))->assertSessionHasNoErrors();
+
+    expect($this->bill->payments()->first()->payment_reference)->toBe('AB123456-7890');
+});
+
+test('a reference number with a dash out of place or too few digits is refused', function (string $reference) {
+    $this->actingAs($this->user)->post(rfPayUrl($this->bill), rfPayment(['reference' => $reference]))->assertSessionHasErrors('reference');
+
+    expect($this->bill->payments()->count())->toBe(0);
+})->with([
+    'a dash first' => '-121312',
+    'a dash last' => '121312-',
+    'two dashes together' => '1213--12',
+    'only dashes' => '------',
+    'letters only' => 'ABCDEFGH',
+    'five digits' => 'DEMO-12345',
+]);
+
+test('a reference number already used on another payment is refused, unless that one was rejected', function () {
+    $this->bill->payments()->create([
+        'amount_paid' => 25000, 'payment_reference' => '1029-384-756123', 'payment_date' => '2026-11-15 12:00',
+        'submitted_at' => '2026-11-15 12:05', 'payment_method' => Payment::METHOD_QR_PH,
+        'status' => Payment::STATUS_REJECTED, 'remarks' => 'Receipt is blurry',
+    ]);
+    // The rejected payment's reference can be sent again.
+    $this->actingAs($this->user)->post(rfPayUrl($this->bill), rfPayment())->assertSessionHasNoErrors();
+
+    $this->bill->payments()->latest('payment_id')->first()->update(['status' => Payment::STATUS_VERIFIED]);
+    // Now used by a payment that was not rejected: refused, with or without dashes.
+    expect(\App\Http\Requests\Customer\PaymentRequest::referenceUsed('1029384756123'))->toBeTrue()
+        ->and(\App\Http\Requests\Customer\PaymentRequest::referenceUsed('1029-3847-56123'))->toBeTrue();
 });
 
 test('after a rejected payment the customer pays again', function () {

@@ -772,6 +772,18 @@ class ProjectController extends Controller
             'status' => $s->schedule_status,
             'remarks' => $s->remarks,
             'changedBy' => $changedBy,
+            // An online consultation's meeting link, once our team sent it; hidden after the meeting ends.
+            'meetingLink' => $this->meetingLink($s),
+            'meetingLinkSentAt' => $this->meetingLink($s) !== null ? $s->meeting_link_sent_at?->toIso8601String() : null,
         ];
+    }
+
+    private function meetingLink(ProjectSchedule $s): ?string
+    {
+        $active = in_array($s->schedule_status, ProjectSchedule::ACTIVE_STATUSES, true) && $s->end_datetime->isFuture();
+
+        return $s->schedule_type === ProjectSchedule::TYPE_CONSULTATION && $s->meeting_mode === ProjectSchedule::MODE_ONLINE && $active
+            ? ($s->meeting_link ?: null)
+            : null;
     }
 }

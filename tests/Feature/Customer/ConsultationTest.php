@@ -301,6 +301,22 @@ test('changes are allowed until the day before the appointment', function () {
     $this->actingAs($this->user)->patch(csUrl($this->project, 'cancel'), ['reason' => 'Sick.'])->assertSessionHasErrors('consultation');
 });
 
+test('the meeting link our team sent shows on the booked consultation until it ends', function () {
+    $this->actingAs($this->user)->post(csUrl($this->project), csBook()); // Nov 23, 9:00 - 10:00, online
+    $page = fn () => customerProjectPage($this->actingAs($this->user), $this->project);
+
+    $page()->assertInertia(fn (Assert $p) => $p->where('consultation.current.meetingLink', null));
+
+    csConsultations($this->project)->first()->update(['meeting_link' => 'https://meet.google.com/abc-defg-hij', 'meeting_link_sent_at' => now()]);
+    $page()->assertInertia(fn (Assert $p) => $p
+        ->where('consultation.current.meetingLink', 'https://meet.google.com/abc-defg-hij')
+        ->whereType('consultation.current.meetingLinkSentAt', 'string'));
+
+    // After the meeting ends, the link is no longer offered.
+    Carbon::setTestNow(Carbon::parse('2026-11-23 10:30', 'Asia/Manila'));
+    $page()->assertInertia(fn (Assert $p) => $p->where('consultation.current.meetingLink', null));
+});
+
 test('nothing to reschedule or cancel without a booking', function () {
     $this->actingAs($this->user)
         ->patch(csUrl($this->project, 'cancel'), ['reason' => 'Changed my mind.'])

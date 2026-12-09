@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { CalendarCheck, CalendarClock, CircleCheck, Clock, Download, Eye, FileText, MapPin, Receipt, Ruler, Sparkles, Users, Video, X } from 'lucide-react';
+import { CalendarCheck, CalendarClock, CircleCheck, Clock, Copy, Download, ExternalLink, Eye, FileText, MapPin, Receipt, Ruler, Sparkles, Users, Video, X } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -149,6 +149,7 @@ export default function ConsultationPanel({ projectId, consultation, availableSl
                                 </Pill>
                             </p>
                             <MeetingLine schedule={current} />
+                            {current.meetingLink && <MeetingLinkBox link={current.meetingLink} sentAt={current.meetingLinkSentAt ?? null} />}
                             {current.remarks && (
                                 <p className="mt-1 text-xs text-ink-soft">
                                     {current.remarks}
@@ -164,7 +165,11 @@ export default function ConsultationPanel({ projectId, consultation, availableSl
                                 <Tip icon={Sparkles}>Think about the look you want. Photos you like help a lot.</Tip>
                                 <Tip icon={Users}>Have your guest count and budget in mind.</Tip>
                                 {current.meetingMode === 'online' ? (
-                                    <Tip icon={Video}>We send the video link before the meeting.</Tip>
+                                    <Tip icon={Video}>
+                                        {current.meetingLink
+                                            ? `Join with the meeting link above at ${formatTime(current.startTime)}.`
+                                            : 'We send the video link before the meeting.'}
+                                    </Tip>
                                 ) : (
                                     <Tip icon={MapPin}>Please be on time at the place you chose.</Tip>
                                 )}
@@ -375,7 +380,7 @@ export default function ConsultationPanel({ projectId, consultation, availableSl
     );
 }
 
-/** "Online · we send the video link before the meeting", or "Face to face · <place>". */
+/** "Online" (with the link box below once sent), "Online · our team sends the meeting link…", or "Face to face · <place>". */
 function MeetingLine({ schedule: s }: { schedule: AppointmentSchedule }) {
     if (!s.meetingMode) return null;
     const online = s.meetingMode === 'online';
@@ -385,7 +390,11 @@ function MeetingLine({ schedule: s }: { schedule: AppointmentSchedule }) {
         <p className="mt-0.5 flex items-start gap-1.5 text-sm text-ink-soft">
             <Icon className="mt-0.5 size-4 shrink-0" />
             <span className="min-w-0 break-words">
-                {online ? 'Online · we send the video link before the meeting' : `Face to face · ${s.meetingPlace ?? 'place to be confirmed'}`}
+                {online
+                    ? s.meetingLink
+                        ? 'Online'
+                        : 'Online · our team sends the meeting link here and by email before the meeting'
+                    : `Face to face · ${s.meetingPlace ?? 'place to be confirmed'}`}
             </span>
         </p>
     );
@@ -399,4 +408,39 @@ function bookingSummary(slot: Slot, slotMinutes: number): string | null {
     if (slot.meetingMode === 'online') parts.push('Online');
     if (slot.meetingMode === 'face_to_face') parts.push(slot.meetingPlace.trim() ? `Face to face at ${slot.meetingPlace.trim()}` : 'Face to face');
     return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** The meeting link our team sent, with Copy and Join meeting. */
+function MeetingLinkBox({ link, sentAt }: { link: string; sentAt: string | null }) {
+    const copy = () =>
+        navigator.clipboard?.writeText(link).then(
+            () => toast.success('Link copied.'),
+            () => toast.error('The link could not be copied.'),
+        );
+    const sent = sentAt
+        ? new Date(sentAt).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+        : null;
+
+    return (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-gold/30 bg-gold/5 px-3 py-2.5">
+            <div className="min-w-0 flex-1 basis-48">
+                <p className="text-[11px] font-bold tracking-wide text-gold-dark uppercase">Meeting link</p>
+                <a href={link} target="_blank" rel="noreferrer" className="block truncate text-sm text-ink hover:underline" title={link}>
+                    {link}
+                </a>
+                <p className="text-xs text-ink-soft">{sent ? `Sent ${sent} · also in your email` : 'Also in your email'}</p>
+            </div>
+            <OutlineButton onClick={copy}>
+                <Copy className="size-4" /> Copy
+            </OutlineButton>
+            <a
+                href={link}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gold px-3.5 py-2 text-sm font-bold text-white hover:bg-gold-dark"
+            >
+                <ExternalLink className="size-4" /> Join meeting
+            </a>
+        </div>
+    );
 }

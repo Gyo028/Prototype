@@ -122,7 +122,10 @@ export default function BillPaymentPanel({ payment, payUrl, onDispute, hideBlock
     /** Send payment: check the fields, then ask to confirm in the pop-up. */
     const review = () => {
         const e: Errors = {};
-        if (!form.reference.trim()) e.reference = 'Enter the reference number from your payment receipt.';
+        const ref = form.reference.replace(/\s+/g, '').toUpperCase();
+        if (!ref) e.reference = 'Enter the reference number from your payment receipt.';
+        else if (!/^[A-Z0-9]+(-[A-Z0-9]+)*$/.test(ref)) e.reference = 'Use letters and numbers. A dash can only go between groups, like 1234-5678.';
+        else if ((ref.match(/\d/g) ?? []).length < 6) e.reference = 'The reference number looks too short. Copy it exactly from your receipt.';
         if (!form.paymentDate) e.paymentDate = 'Enter the date you paid.';
         if (!form.receipt) e.receipt = 'Upload your payment receipt.';
         setErrors(e);
@@ -237,11 +240,15 @@ export default function BillPaymentPanel({ payment, payUrl, onDispute, hideBlock
                                     <input
                                         id="pay-reference"
                                         className={inputClass}
-                                        inputMode="numeric"
-                                        placeholder="From your app's receipt"
+                                        autoCapitalize="characters"
+                                        autoComplete="off"
+                                        maxLength={40}
+                                        placeholder="1234567890123"
                                         value={form.reference}
-                                        onChange={(e) => set('reference', e.target.value)}
+                                        // Only letters, numbers, spaces and dashes can be typed.
+                                        onChange={(e) => set('reference', e.target.value.replace(/[^A-Za-z0-9 -]/g, '').toUpperCase())}
                                     />
+                                    <p className="mt-1 text-xs text-ink-soft">Letters and numbers from your receipt, like 1234567890123.</p>
                                 </Field>
                                 {/* Any past date: the customer may pay today and send the details later. Not in the future. */}
                                 <Field label="Date paid" htmlFor="pay-date" required error={errors.paymentDate}>
