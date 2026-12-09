@@ -1,4 +1,4 @@
-{{-- The customer's request decision (App\Mail\RequestDecisionMail). --}}
+{{-- The customer's request decision (App\Mail\RequestDecisionMail). No links back to the website: it says where to go after signing in. --}}
 @extends('mail.layout')
 
 @section('title', $approved ? 'Your request has been approved' : "We can't take this request")
@@ -48,14 +48,7 @@
             <tr>
                 <td style="padding:14px 16px;">
                     <p style="margin:0; font-size:15px; font-weight:bold; color:#111111;">Next step: book your consultation</p>
-                    <p style="margin:4px 0 12px; font-size:13px; line-height:19px; color:#555555;">Pick a time that works for you, online or face to face.</p>
-                    <table role="presentation" cellpadding="0" cellspacing="0">
-                        <tr>
-                            <td style="border-radius:8px; background-color:#C9A013;">
-                                <a href="{{ $buttonUrl }}" style="display:inline-block; padding:11px 20px; font-size:14px; font-weight:bold; color:#FFFFFF; text-decoration:none; border-radius:8px;">{{ $buttonText }}</a>
-                            </td>
-                        </tr>
-                    </table>
+                    <p style="margin:4px 0 0; font-size:13px; line-height:19px; color:#555555;">Sign in to your account and open My Projects, then your project, to pick a time that works for you, online or face to face.</p>
                 </td>
             </tr>
         </table>
@@ -70,16 +63,8 @@
             @endforeach
         </table>
     @else
-        <table role="presentation" cellpadding="0" cellspacing="0">
-            <tr>
-                <td style="border-radius:8px; border:1px solid #C9A013;">
-                    <a href="{{ $buttonUrl }}" style="display:inline-block; padding:10px 18px; font-size:14px; font-weight:bold; color:#8B6914; text-decoration:none; border-radius:8px;">{{ $buttonText }}</a>
-                </td>
-            </tr>
-        </table>
+        <p style="margin:0; padding:10px 14px; background-color:#FAF7EE; border-left:3px solid #C9A013; font-size:14px; line-height:21px; color:#333333;">You're welcome to send a new request any time: sign in to your account and open New Service Request.</p>
     @endif
-
-    <p style="margin:18px 0 0; font-size:12px; line-height:18px; color:#666666;">Button not working? Open: <a href="{{ $buttonUrl }}" style="color:#8B6914; word-break:break-all;">{{ $buttonUrl }}</a></p>
 @endsection
 
 @section('footer')

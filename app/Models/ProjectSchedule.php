@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property \Carbon\CarbonInterface|null $completed_at when the work was finished (fabrication, installation)
  * @property string|null $meeting_mode online | face_to_face (appointments only)
  * @property string|null $meeting_place where a face-to-face consultation happens, as the customer typed it
+ * @property \Illuminate\Support\Carbon|null $meeting_link_sent_at when the meeting link was last emailed to the customer
  * @property string|null $venue_ownership own_property | third_party (ocular visits only)
  * @property string|null $remarks
  * @property int|null $changed_by user who rescheduled or cancelled it
@@ -87,6 +88,7 @@ class ProjectSchedule extends Model
         'needs_reschedule',
         'activity',
         'meeting_link',
+        'meeting_link_sent_at',
     ];
 
     protected function casts(): array
@@ -96,6 +98,7 @@ class ProjectSchedule extends Model
             'end_datetime' => 'datetime',
             'completed_at' => 'datetime',
             'work_order_sent_at' => 'datetime',
+            'meeting_link_sent_at' => 'datetime',
             'needs_reschedule' => 'boolean',
         ];
     }

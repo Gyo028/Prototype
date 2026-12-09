@@ -53,6 +53,9 @@
     <table class="info">
         <tr><td class="label">Assigned to</td><td class="bold">{{ $o['head'] }}</td></tr>
         <tr><td class="label">{{ $o['datesLabel'] }}</td><td class="bold">{{ $o['dates'] }}</td></tr>
+        @if (! empty($o['egress']))
+            <tr><td class="label">Egress (pull-out)</td><td class="bold">{{ $o['egress'] }}</td></tr>
+        @endif
         <tr><td class="label">Instructions</td><td>See the attached file: {{ $o['instructionsFile'] }}</td></tr>
     </table>
 
@@ -87,7 +90,7 @@
         <p class="muted">No item list in the approved design. See the design files.</p>
     @endif
 
-    <p class="small muted" style="margin-top: 14px;">The approved design{{ $o['phase'] === 'Installation' ? ', the site assessment and venue photos are' : ' is' }} in the project files link sent with this work order (works until {{ $o['linkUntil'] }}).</p>
+    <p class="small muted" style="margin-top: 14px;">The approved design{{ $o['phase'] !== 'Fabrication' ? ', the site assessment and venue photos are' : ' is' }} in the project files link sent with this work order (works until {{ $o['linkUntil'] }}).</p>
 
     <table class="sign">
         <tr>

@@ -25,7 +25,7 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Project Manager > Projects > Ocular Visit: recording the outcome, from the visit's start time.
+ * Project Manager > Projects > Ocular Visit: recording the outcome, from the visit's end time.
  *
  *  - Held: the site assessment report (PDF or DOCX, required), up to 20 venue photos
  *    (5 MB each) and notes for the designer. Saving marks the visit as held and emails
@@ -213,9 +213,9 @@ class SiteAssessmentController extends Controller
             $fail('The ocular visit is waiting for the site access documents to be approved.');
         }
 
-        $start = Carbon::parse($visit->start_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE);
-        if ($visit->schedule_status !== ProjectSchedule::STATUS_COMPLETED && $start->isFuture() && ! DemoMode::isOn()) {
-            $fail('The ocular visit is on '.$start->format('M j, Y, g:i A').'. Record the site assessment after the visit.');
+        $end = Carbon::parse($visit->end_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE);
+        if ($visit->schedule_status !== ProjectSchedule::STATUS_COMPLETED && $end->isFuture() && ! DemoMode::isOn()) {
+            $fail('The ocular visit ends on '.$end->format('M j, Y, g:i A').'. Record the site assessment after the visit.');
         }
 
         $visit->load('outcome.files');

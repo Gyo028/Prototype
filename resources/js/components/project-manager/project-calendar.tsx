@@ -16,7 +16,7 @@ export type Milestone = {
     projectId: number;
     code: string;
     title: string;
-    type: 'event' | 'consultation' | 'ocular' | 'fabrication' | 'installation';
+    type: 'event' | 'consultation' | 'ocular' | 'fabrication' | 'installation' | 'delivery' | 'egress';
     startDate: string; // 'YYYY-MM-DD'
     endDate: string;
     time: string | null; // 'HH:mm' for appointments
@@ -25,10 +25,10 @@ export type Milestone = {
 type Filter = 'all' | 'events' | 'appointments' | 'execution';
 
 const FILTERS: { value: Filter; label: string; types: Milestone['type'][] }[] = [
-    { value: 'all', label: 'All', types: ['event', 'consultation', 'ocular', 'fabrication', 'installation'] },
+    { value: 'all', label: 'All', types: ['event', 'consultation', 'ocular', 'fabrication', 'installation', 'delivery', 'egress'] },
     { value: 'events', label: 'Events', types: ['event'] },
     { value: 'appointments', label: 'Appointments', types: ['consultation', 'ocular'] },
-    { value: 'execution', label: 'Fabrication and installation', types: ['fabrication', 'installation'] },
+    { value: 'execution', label: 'Fabrication and installation', types: ['fabrication', 'installation', 'delivery', 'egress'] },
 ];
 
 const KINDS: Record<Milestone['type'], { label: string; style: string }> = {
@@ -37,6 +37,8 @@ const KINDS: Record<Milestone['type'], { label: string; style: string }> = {
     ocular: { label: 'Ocular visit', style: 'bg-purple-100 text-purple-900 border-purple-300' },
     fabrication: { label: 'Fabrication', style: 'bg-yellow-100 text-yellow-900 border-yellow-300' },
     installation: { label: 'Installation', style: 'bg-orange-100 text-orange-900 border-orange-300' },
+    delivery: { label: 'Delivery', style: 'bg-teal-100 text-teal-900 border-teal-300' },
+    egress: { label: 'Egress (pull-out)', style: 'bg-blue-100 text-blue-900 border-blue-300' },
 };
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

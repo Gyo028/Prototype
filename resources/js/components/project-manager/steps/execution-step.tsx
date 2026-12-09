@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { AlertTriangle, CalendarClock, Check, Download, ExternalLink, FileText, FileUp, Loader2, Lock, Mail, Plus, RefreshCw, Send, X } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Check, CircleOff, Download, ExternalLink, FileText, FileUp, Loader2, Lock, Mail, Plus, RefreshCw, Send, Truck, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { INSTRUCTIONS_MAX_MB, INSTRUCTION_TYPES } from '@/data/project-manager/execution';
 import type { HeadCalendar, PhaseKey, SetUpHead, Stage } from '@/data/project-manager/execution';
 import { PHOTO_EXTENSIONS, PHOTO_MAX_MB, executionStatus } from '@/data/project-manager/projects';
-import type { Project } from '@/data/project-manager/projects';
+import type { Project, SiteScope } from '@/data/project-manager/projects';
 
 /*
  * Project Manager > Projects > Fabrication and Installation, laid out like the customer's
@@ -24,8 +24,10 @@ import type { Project } from '@/data/project-manager/projects';
  *  - Fabrication: the Head, the instructions file, and a due date. The Head plans the work
  *    with the team; it starts the day the work order is sent.
  *  - Installation: open once fabrication has a due date. The Head, the instructions file,
- *    and the set-up days picked by hand, from the day after fabrication is due to the
- *    event's last day.
+ *    and one set-up day, from the day after fabrication is due to the event day (a custom
+ *    project: the first day of the run).
+ *  - Egress (pull-out) is the event's last day (a custom project: the last day of the run).
+ *    It is not scheduled: it shows under installation and on the Head's work order.
  *  - The date picker marks the Head's other work, this project's other stage and the
  *    event; an overlap is a warning, not a block.
  *  - Saving a stage emails its Head the work order. Then one card per stage: where it
@@ -39,6 +41,19 @@ type Props = StepProps & { setUpHeads: SetUpHead[]; phaseKey: PhaseKey };
 const TITLE = { fabrication: 'Fabrication', installation: 'Installation' } as const;
 const HEAD = { fabrication: 'Fabrication Head', installation: 'Installation Head' } as const;
 
+/**
+ * What the team does at the venue. Custom projects choose it with the installation; standard
+ * events always set up and pull out. Delivery only calls the installation stage Delivery.
+ */
+const SCOPES: { value: SiteScope; label: string; hint: string }[] = [
+    { value: 'setup_pullout', label: 'Set up and pull out', hint: "Installation day, and egress on the run's last day" },
+    { value: 'setup_only', label: 'Set up only', hint: 'Installation day. The decor stays with the client, so no egress' },
+    { value: 'delivery', label: 'Delivery only', hint: 'We drop off the fabricated items. No set-up, no egress' },
+];
+const scopeOf = (project: Project): SiteScope => (project.requestType === 'custom' ? (project.siteScope ?? 'setup_pullout') : 'setup_pullout');
+const titleOf = (phase: PhaseKey, scope: SiteScope) => (phase === 'installation' && scope === 'delivery' ? 'Delivery' : TITLE[phase]);
+const headOf = (phase: PhaseKey, scope: SiteScope) => (phase === 'installation' && scope === 'delivery' ? 'Delivery Head' : HEAD[phase]);
+
 const today = () => toISO(new Date());
 const days = (a: string, b: string) => Math.round((fromISO(b).getTime() - fromISO(a).getTime()) / 86_400_000);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -48,6 +63,11 @@ const withDownload = (url: string) => `${url}${url.includes('?') ? '&' : '?'}dow
 /** "Due by Sat, Mar 20, 2027" for fabrication, the set-up days for installation. */
 const stageDates = (phase: PhaseKey, stage: Pick<Stage, 'startDate' | 'targetDate'>) =>
     phase === 'fabrication' ? `Due by ${longDay(stage.targetDate)}` : range(stage.startDate, stage.targetDate);
+
+/** Egress (pull-out): the event's last day, or a custom project's last day of the run. */
+const egressDate = (project: Project) => project.endDate || project.eventDate;
+const egressNote = (project: Project) =>
+    project.requestType === 'custom' ? 'the last day of the run. Set automatically.' : 'after the event ends. Set automatically.';
 
 const isOpen = (project: Project) => executionStatus(project) === null && !['Completed', 'Cancelled'].includes(project.statusName ?? '');
 
@@ -68,7 +88,7 @@ export default function ExecutionStep({ project, usingSample, setUpHeads, phaseK
     }
 
     if (!isOpen(project)) {
-        return <p className="rounded-xl border border-black/10 bg-white p-4 text-sm text-ink-soft">{TITLE[phaseKey]} was not scheduled.</p>;
+        return <p className="rounded-xl border border-black/10 bg-white p-4 text-sm text-ink-soft">{titleOf(phaseKey, scopeOf(project))} was not scheduled.</p>;
     }
 
     return <ScheduleForm project={project} phaseKey={phaseKey} other={other} usingSample={usingSample} heads={setUpHeads} />;
@@ -125,12 +145,12 @@ function StageCard({ project, stage, phaseKey, other, usingSample, heads }: Stag
         <section className="overflow-clip rounded-xl border border-black/10 bg-white">
             <div className="px-4 py-3 sm:px-5">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <h3 className="text-base font-bold text-ink sm:text-lg">{TITLE[phaseKey]}</h3>
+                    <h3 className="text-base font-bold text-ink sm:text-lg">{titleOf(phaseKey, scopeOf(project))}</h3>
                     <Pill tone={status.tone}>{status.label}</Pill>
                     {stage.needsReschedule && !stage.completion && <Pill tone="red">Reschedule needed</Pill>}
                     <span className="text-sm text-ink-soft sm:ml-auto">{stageDates(phaseKey, stage)}</span>
                 </div>
-                <p className="text-sm text-ink-soft">{stage.headName ?? `No ${HEAD[phaseKey]}`}</p>
+                <p className="text-sm text-ink-soft">{stage.headName ?? `No ${headOf(phaseKey, scopeOf(project))}`}</p>
             </div>
 
             {stage.needsReschedule && !stage.completion && (
@@ -168,6 +188,7 @@ function StageCard({ project, stage, phaseKey, other, usingSample, heads }: Stag
                     <FileTile kind="Work order · PDF" name={`${wo.code}.pdf`} url={wo.pdfUrl} />
                     <FileTile kind="Instructions" name={wo.instructions?.name ?? 'Not uploaded'} url={wo.instructions?.url ?? null} />
                 </div>
+                {phaseKey === 'installation' && <EgressNote project={project} scope={scopeOf(project)} />}
                 {phaseKey === 'fabrication' && !stage.completion && (
                     <p className="text-sm text-ink-soft">
                         Installation: {other ? `${range(other.startDate, other.targetDate)}${other.headName ? ` · ${other.headName}` : ''}` : 'not scheduled yet. Schedule it in the Installation step.'}
@@ -215,7 +236,7 @@ function StageCard({ project, stage, phaseKey, other, usingSample, heads }: Stag
                         </div>
                     )}
                     {stage.completion.note && <p className="text-sm whitespace-pre-line text-ink">“{stage.completion.note}”</p>}
-                    <PhotoViewer photos={stage.completion.photos} index={photo} onIndex={setPhoto} caption={`${TITLE[phaseKey]} · finished work`} />
+                    <PhotoViewer photos={stage.completion.photos} index={photo} onIndex={setPhoto} caption={`${titleOf(phaseKey, scopeOf(project))} · finished work`} />
                 </div>
             )}
 
@@ -255,46 +276,51 @@ function StageCard({ project, stage, phaseKey, other, usingSample, heads }: Stag
  * The days a stage can be picked on.
  *  - Fabrication: from today (or its start when rescheduled) to the day before installation
  *    starts (when scheduled), at the latest the event's last day.
- *  - Installation: from the day after fabrication is due to the event's last day.
+ *  - Installation: one day, from the day after fabrication is due to the event day (a
+ *    custom project: the first day of the run, so the display is up when it opens).
  */
 function limits(project: Project, phase: PhaseKey, other: Stage | null, current?: Stage) {
     const eventEnd = project.endDate || project.eventDate;
     if (phase === 'fabrication') {
+        // A custom project is set up by the first day of its run, so fabrication is due before it.
+        const runStart = project.requestType === 'custom' ? addDaysISO(project.eventDate, -1) : eventEnd;
         const installStart = other && !other.completion ? addDaysISO(other.startDate, -1) : null;
-        const max = installStart && installStart < eventEnd ? installStart : eventEnd;
+        const max = installStart && installStart < runStart ? installStart : runStart;
         const min = current && current.startDate > today() ? current.startDate : today();
         return { min, max, workFrom: current?.startDate ?? today() };
     }
-    return { min: other ? addDaysISO(other.targetDate, 1) : today(), max: eventEnd, workFrom: '' };
+    const latestSetUp = project.requestType === 'custom' ? project.eventDate : eventEnd;
+    return { min: other ? addDaysISO(other.targetDate, 1) : today(), max: latestSetUp, workFrom: '' };
 }
 
 /* ---------------- Schedule one stage ---------------- */
 
-type Draft = { headId: number | null; startDate: string; targetDate: string; file: File | null };
+type Draft = { headId: number | null; startDate: string; targetDate: string; file: File | null; scope: SiteScope };
 type Errors = Record<string, string>;
 
 function checkDraft(phase: PhaseKey, d: Draft, fileRequired: boolean): Errors {
     const e: Errors = {};
-    if (!d.headId) e.headId = `Assign the ${HEAD[phase]}.`;
+    if (!d.headId) e.headId = `Assign the ${headOf(phase, d.scope)}.`;
     if (phase === 'fabrication') {
         if (!d.targetDate) e.targetDate = 'Choose the due date.';
-    } else if (!d.startDate) e.startDate = 'Choose the set-up days.';
-    else if (!d.targetDate) e.targetDate = 'Choose the last set-up day.';
-    if (fileRequired && !d.file) e.instructions = `Upload the instructions for the ${HEAD[phase]} (PDF or DOCX).`;
+    } else if (!d.startDate) e.startDate = d.scope === 'delivery' ? 'Choose the delivery day.' : 'Choose the set-up day.';
+    if (fileRequired && !d.file) e.instructions = `Upload the instructions for the ${headOf(phase, d.scope)} (PDF or DOCX).`;
     return e;
 }
 
-const payload = (phase: PhaseKey, d: Draft) => ({
+const payload = (phase: PhaseKey, d: Draft, project: Project) => ({
+    // A custom project's site scope goes with its installation.
+    ...(phase === 'installation' && project.requestType === 'custom' ? { scope: d.scope } : {}),
     headId: d.headId,
-    ...(phase === 'installation' ? { startDate: d.startDate } : {}),
-    targetDate: d.targetDate,
+    // Installation is one set-up day.
+    ...(phase === 'installation' ? { startDate: d.startDate, targetDate: d.startDate } : { targetDate: d.targetDate }),
     ...(d.file ? { instructions: d.file } : {}),
 });
 
 type FormProps = { project: Project; phaseKey: PhaseKey; other: Stage | null; usingSample: boolean; heads: SetUpHead[] };
 
 function ScheduleForm({ project, phaseKey, other, usingSample, heads }: FormProps) {
-    const [draft, setDraft] = useState<Draft>({ headId: null, startDate: '', targetDate: '', file: null });
+    const [draft, setDraft] = useState<Draft>({ headId: null, startDate: '', targetDate: '', file: null, scope: scopeOf(project) });
     const [errors, setErrors] = useState<Errors>({});
     const [saving, setSaving] = useState(false);
     const calendars = useHeadCalendars([draft.headId]);
@@ -315,13 +341,13 @@ function ScheduleForm({ project, phaseKey, other, usingSample, heads }: FormProp
         }
         router.post(
             `${PROJECTS_URL}/${project.id}/execution-schedule/${phaseKey}`,
-            { _method: 'put', ...payload(phaseKey, draft) },
+            { _method: 'put', ...payload(phaseKey, draft, project) },
             {
                 forceFormData: true,
                 preserveScroll: true,
                 onStart: () => setSaving(true),
                 onFinish: () => setSaving(false),
-                onSuccess: () => toast.success(`${TITLE[phaseKey]} scheduled. The work order was emailed to the ${HEAD[phaseKey]}.`),
+                onSuccess: () => toast.success(`${titleOf(phaseKey, draft.scope)} scheduled. The work order was emailed to the ${headOf(phaseKey, draft.scope)}.`),
                 onError: (err) => {
                     setErrors(err as Errors);
                     if (err.schedule) toast.error(err.schedule);
@@ -333,9 +359,12 @@ function ScheduleForm({ project, phaseKey, other, usingSample, heads }: FormProp
     return (
         <section className="overflow-clip rounded-xl border border-black/10 bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
-                <h3 className="text-base font-bold text-ink sm:text-lg">Schedule {TITLE[phaseKey].toLowerCase()}</h3>
+                <h3 className="text-base font-bold text-ink sm:text-lg">Schedule {titleOf(phaseKey, draft.scope).toLowerCase()}</h3>
                 <span className="text-sm text-ink-soft">
-                    {phaseKey === 'installation' && other ? `Fabrication due ${formatDate(other.targetDate)} · ` : ''}Event {formatDate(project.eventDate)}
+                    {phaseKey === 'installation' && other ? `Fabrication due ${formatDate(other.targetDate)} · ` : ''}
+                    {project.requestType === 'custom' && project.endDate && project.endDate !== project.eventDate
+                        ? `Runs ${formatDate(project.eventDate)} – ${formatDate(project.endDate)}`
+                        : `Event ${formatDate(project.eventDate)}`}
                 </span>
             </div>
             <div className="border-t border-black/10 px-4 py-4 sm:px-5">
@@ -413,14 +442,44 @@ function StageFields({ idPrefix, phaseKey, draft, onChange, errors, heads, calen
     return (
         <div className="grid gap-4 lg:grid-cols-2">
             <div className="grid content-start gap-4">
-                <Labeled id={`${idPrefix}-head`} label={HEAD[phaseKey]} error={err('headId')}>
+                {phaseKey === 'installation' && project.requestType === 'custom' && (
+                    <fieldset className="grid gap-1.5">
+                        <legend className="mb-1.5 text-sm font-semibold text-ink">
+                            What our team does at the venue <span className="text-red-600">*</span>
+                        </legend>
+                        {SCOPES.map((o) => (
+                            <label
+                                key={o.value}
+                                className={cx(
+                                    'flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm',
+                                    draft.scope === o.value ? 'border-gold bg-gold/5' : 'border-black/15 hover:bg-black/[0.02]',
+                                )}
+                            >
+                                <input
+                                    type="radio"
+                                    name={`${idPrefix}-scope`}
+                                    value={o.value}
+                                    checked={draft.scope === o.value}
+                                    onChange={() => onChange({ scope: o.value })}
+                                    className="mt-1 accent-[#C9A013]"
+                                />
+                                <span>
+                                    <span className="block font-semibold text-ink">{o.label}</span>
+                                    <span className="block text-xs text-ink-soft">{o.hint}</span>
+                                </span>
+                            </label>
+                        ))}
+                        {err('scope') && <p className="text-xs text-red-600">{err('scope')}</p>}
+                    </fieldset>
+                )}
+                <Labeled id={`${idPrefix}-head`} label={headOf(phaseKey, draft.scope)} error={err('headId')}>
                     <select
                         id={`${idPrefix}-head`}
                         value={draft.headId ?? ''}
                         onChange={(e) => onChange({ headId: e.target.value ? Number(e.target.value) : null })}
                         className={cx(selectClass, err('headId') && 'border-red-500')}
                     >
-                        <option value="">Choose the {HEAD[phaseKey].toLowerCase()}…</option>
+                        <option value="">Choose the {headOf(phaseKey, draft.scope).toLowerCase()}…</option>
                         {heads.map((h) => (
                             <option key={h.id} value={h.id}>
                                 {h.name}
@@ -440,7 +499,7 @@ function StageFields({ idPrefix, phaseKey, draft, onChange, errors, heads, calen
 
             <div className="grid content-start gap-1.5">
                 <span className="text-sm font-semibold text-ink">
-                    {fabrication ? 'Due by' : 'Set-up days'} <span className="text-red-600">*</span>
+                    {fabrication ? 'Due by' : draft.scope === 'delivery' ? 'Delivery day' : 'Set-up day'} <span className="text-red-600">*</span>
                 </span>
                 {draft.headId && calendarLoading && !calendar ? (
                     <div className="flex min-h-64 items-center justify-center gap-2 rounded-xl border border-black/15 text-sm text-ink-soft">
@@ -453,7 +512,13 @@ function StageFields({ idPrefix, phaseKey, draft, onChange, errors, heads, calen
                         onChange={(d) => onChange({ targetDate: d })}
                         minDate={lim.min}
                         maxDate={lim.max}
-                        afterMaxText={other && !other.completion ? 'Fabrication must be due before installation starts.' : `Fabrication must be done by the event (${formatDate(lim.max)}).`}
+                        afterMaxText={
+                            other && !other.completion
+                                ? 'Fabrication must be due before installation starts.'
+                                : project.requestType === 'custom'
+                                  ? 'Fabrication must be due before the run starts.'
+                                  : `Fabrication must be done by the event (${formatDate(lim.max)}).`
+                        }
                         tooSoonText="The due date cannot be in the past."
                         disabledDates={[]}
                         markers={markers}
@@ -465,33 +530,34 @@ function StageFields({ idPrefix, phaseKey, draft, onChange, errors, heads, calen
                 ) : (
                     <DatePicker
                         id={`${idPrefix}-dates`}
-                        mode="range"
                         value={draft.startDate}
-                        endValue={draft.targetDate}
-                        onChange={() => {}}
-                        onRangeChange={(start, end) => onChange({ startDate: start, targetDate: end })}
-                        minDays={1}
+                        onChange={(d) => onChange({ startDate: d, targetDate: d })}
                         minDate={lim.min}
                         maxDate={lim.max}
-                        afterMaxText={`Installation must be done by the event (${formatDate(lim.max)}).`}
+                        afterMaxText={
+                            project.requestType === 'custom'
+                                ? `${draft.scope === 'delivery' ? 'Deliver' : 'Set up'} by the first day of the run (${formatDate(lim.max)}).`
+                                : `Installation must be done by the event (${formatDate(lim.max)}).`
+                        }
                         tooSoonText="Installation starts after fabrication is due."
                         disabledDates={[]}
                         markers={markers}
                         markerLabel={first ? `${first}'s other work` : 'Other work'}
                         eventDate={project.eventDate}
-                        hint="Pick the first set-up day, then the last. Pick one day for the event day only."
-                        hasError={Boolean(err('startDate') || err('targetDate'))}
+                        hint={draft.scope === 'delivery' ? 'Pick the delivery day.' : 'Pick the set-up day.'}
+                        hasError={Boolean(err('startDate'))}
                     />
                 )}
                 {(err('startDate') || err('targetDate')) && <p className="text-xs text-red-600">{err('startDate') ?? err('targetDate')}</p>}
+                {!fabrication && <EgressNote project={project} scope={draft.scope} />}
                 {fabrication && draft.targetDate && (
                     <p className="text-xs text-ink-soft">
                         Starts when the work order is sent · {plural(days(lim.workFrom, draft.targetDate) + 1, 'day')} to work
                     </p>
                 )}
-                {!fabrication && draft.startDate && draft.targetDate && (
+                {!fabrication && draft.startDate && (
                     <p className="text-xs text-ink-soft">
-                        {range(draft.startDate, draft.targetDate)} · {plural(days(draft.startDate, draft.targetDate) + 1, 'day')}
+                        {draft.scope === 'delivery' ? 'Delivery' : 'Set-up'} on {longDay(draft.startDate)}
                     </p>
                 )}
                 {overlap.length > 0 && (
@@ -519,7 +585,7 @@ function StageFields({ idPrefix, phaseKey, draft, onChange, errors, heads, calen
 type RescheduleProps = { open: boolean; onClose: () => void; project: Project; stage: Stage; phaseKey: PhaseKey; other: Stage | null; heads: SetUpHead[]; usingSample: boolean };
 
 function RescheduleDialog({ open, onClose, project, stage, phaseKey, other, heads, usingSample }: RescheduleProps) {
-    const initial = (): Draft => ({ headId: stage.headId, startDate: stage.startDate, targetDate: stage.targetDate, file: null });
+    const initial = (): Draft => ({ headId: stage.headId, startDate: stage.startDate, targetDate: stage.targetDate, file: null, scope: scopeOf(project) });
     const [draft, setDraft] = useState<Draft>(initial);
     const [reason, setReason] = useState('');
     const [errors, setErrors] = useState<Errors>({});
@@ -551,7 +617,7 @@ function RescheduleDialog({ open, onClose, project, stage, phaseKey, other, head
         }
         router.post(
             `${PROJECTS_URL}/${project.id}/execution-schedule/${phaseKey}/reschedule`,
-            { _method: 'put', ...payload(phaseKey, draft), reason: reason.trim() },
+            { _method: 'put', ...payload(phaseKey, draft, project), reason: reason.trim() },
             {
                 forceFormData: true,
                 preserveScroll: true,
@@ -559,7 +625,7 @@ function RescheduleDialog({ open, onClose, project, stage, phaseKey, other, head
                 onFinish: () => setSaving(false),
                 onSuccess: () => {
                     onClose();
-                    toast.success(`${TITLE[phaseKey]} rescheduled. The customer was emailed the new dates and the Head the updated work order.`);
+                    toast.success(`${titleOf(phaseKey, draft.scope)} rescheduled. The customer was emailed the new dates and the Head the updated work order.`);
                 },
                 onError: (err) => {
                     setErrors(err as Errors);
@@ -573,7 +639,7 @@ function RescheduleDialog({ open, onClose, project, stage, phaseKey, other, head
         <Dialog open={open} onOpenChange={(o) => !saving && !o && onClose()}>
             <DialogContent className="max-h-[94vh] gap-0 overflow-y-auto p-0 sm:max-w-3xl">
                 <DialogHeader className="border-b border-black/10 px-5 py-4 pr-12 text-left">
-                    <DialogTitle>Reschedule {TITLE[phaseKey].toLowerCase()}</DialogTitle>
+                    <DialogTitle>Reschedule {titleOf(phaseKey, draft.scope).toLowerCase()}</DialogTitle>
                     <DialogDescription>Now {stageDates(phaseKey, stage)}. The Head gets the updated work order and the customer the new dates.</DialogDescription>
                 </DialogHeader>
                 <div className="grid gap-4 px-5 py-4">
@@ -713,7 +779,7 @@ function DoneDialog({ open, onClose, project, phaseKey, usingSample }: { open: b
         <Dialog open={open} onOpenChange={(o) => !o && close()}>
             <DialogContent className="max-h-[92vh] gap-0 overflow-y-auto p-0 sm:max-w-md">
                 <DialogHeader className="border-b border-black/10 px-5 py-4 pr-12 text-left">
-                    <DialogTitle>Mark {TITLE[phaseKey].toLowerCase()} as done</DialogTitle>
+                    <DialogTitle>Mark {titleOf(phaseKey, scopeOf(project)).toLowerCase()} as done</DialogTitle>
                     <DialogDescription>
                         {phaseKey === 'installation'
                             ? 'This completes the project. The customer sees these photos; an unpaid final bill stays flagged on the Projects table.'
@@ -944,5 +1010,26 @@ function FileTile({ kind, name, url }: { kind: string; name: string; url: string
                 )}
             </div>
         </div>
+    );
+}
+
+/** Egress (pull-out): the event's last day, set automatically (not scheduled); none when the client keeps the items. */
+function EgressNote({ project, scope }: { project: Project; scope: SiteScope }) {
+    if (scope !== 'setup_pullout') {
+        return (
+            <p className="flex items-start gap-2 text-xs text-ink-soft">
+                <CircleOff className="mt-0.5 size-3.5 shrink-0" />
+                No egress: {scope === 'delivery' ? 'the items stay with the client.' : 'the decor stays with the client.'}
+            </p>
+        );
+    }
+
+    return (
+        <p className="flex items-start gap-2 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-900">
+            <Truck className="mt-0.5 size-3.5 shrink-0" />
+            <span>
+                <b>Egress (pull-out): {longDay(egressDate(project))}</b>, {egressNote(project)}
+            </span>
+        </p>
     );
 }

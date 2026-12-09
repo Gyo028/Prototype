@@ -373,7 +373,8 @@ class DesignSpecialistProposals
 
             return [
                 'label' => 'Copy from version '.$latest->version_number,
-                'items' => $latest->items->map(fn (DesignProposalItem $i) => self::itemData($i))->values()->all(),
+                // The designer copies only the design and decor lines; the Project Manager adds the logistics.
+                'items' => $latest->items->where('section', '!=', DesignProposalItem::SECTION_LOGISTICS)->map(fn (DesignProposalItem $i) => self::itemData($i))->values()->all(),
             ];
         }
 
@@ -402,7 +403,7 @@ class DesignSpecialistProposals
     /** @return array{name: string, quantity: int, unit: ?string, unitPrice: float} */
     private static function itemData(DesignProposalItem $i): array
     {
-        return ['name' => $i->item_name, 'quantity' => (int) $i->quantity, 'unit' => $i->unit, 'unitPrice' => (float) $i->unit_price];
+        return ['name' => $i->item_name, 'quantity' => (int) $i->quantity, 'unit' => $i->unit, 'unitPrice' => (float) $i->unit_price, 'section' => $i->section ?: DesignProposalItem::SECTION_DECOR];
     }
 
     /**

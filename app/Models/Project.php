@@ -27,6 +27,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property string|null $customer_review_text
  * @property \Illuminate\Support\Carbon|null $customer_reviewed_at
  * @property bool $featured_on_website
+ * @property string $site_scope setup_pullout | setup_only | delivery (custom projects; see siteScope())
  */
 class Project extends Model
 {
@@ -44,6 +45,17 @@ class Project extends Model
 
     protected $primaryKey = 'project_id';
 
+    /** Set up at the venue, then egress (pull-out) on the event's last day. Standard events always. */
+    public const SCOPE_SETUP_PULLOUT = 'setup_pullout';
+
+    /** Set up at the venue; the client keeps the decor, so there is no egress. Custom projects. */
+    public const SCOPE_SETUP_ONLY = 'setup_only';
+
+    /** Drop off the fabricated items: the installation stage is called Delivery, no egress. Custom projects. */
+    public const SCOPE_DELIVERY = 'delivery';
+
+    public const SCOPES = [self::SCOPE_SETUP_PULLOUT, self::SCOPE_SETUP_ONLY, self::SCOPE_DELIVERY];
+
     protected $fillable = [
         'service_request_id',
         'project_manager_id',
@@ -59,6 +71,7 @@ class Project extends Model
         'featured_on_website',
         'status_remarks',
         'status_changed_at',
+        'site_scope',
     ];
 
     protected function casts(): array
@@ -171,5 +184,25 @@ class Project extends Model
     public function expenses(): HasMany
     {
         return $this->hasMany(ProjectExpense::class, 'project_id', 'project_id');
+    }
+
+    /** What the team does at the venue (SCOPES); standard events always set up and pull out. */
+    public function siteScope(): string
+    {
+        $this->loadMissing('serviceRequest');
+
+        return $this->serviceRequest?->isCustom() && in_array($this->site_scope, self::SCOPES, true) ? $this->site_scope : self::SCOPE_SETUP_PULLOUT;
+    }
+
+    /** True when the installation stage is a delivery (custom projects that only drop off items). */
+    public function isDeliveryOnly(): bool
+    {
+        return $this->siteScope() === self::SCOPE_DELIVERY;
+    }
+
+    /** True when there is an egress (pull-out) after the event. */
+    public function hasEgress(): bool
+    {
+        return $this->siteScope() === self::SCOPE_SETUP_PULLOUT;
     }
 }

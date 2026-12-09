@@ -231,7 +231,7 @@ class ProjectRecord
             'title' => 'Quotation',
             'items' => $p->items->map(fn ($i) => [
                 'name' => $i->item_name,
-                'note' => $i->description,
+                'note' => $i->section === 'logistics' ? 'Logistics and venue' : $i->description,
                 'qty' => $i->unit ? "{$i->quantity} {$i->unit}" : (string) $i->quantity,
                 'amount' => $this->peso((float) $i->subtotal),
             ])->values()->all(),

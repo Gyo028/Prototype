@@ -279,6 +279,7 @@ class Contracts
             'quotation' => [
                 'version' => $proposal->version_number,
                 'items' => $proposal->items->sortBy('sort_order')->map(fn ($i) => [
+                    'section' => $i->section ?: 'decor',
                     'name' => $i->item_name,
                     'description' => $i->description,
                     'quantity' => (int) $i->quantity,

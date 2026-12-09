@@ -312,7 +312,11 @@ test('the decision email reads well: first name, headings and our team', functio
     $approved->assertSeeInHtml('Hi Bea,');
     $approved->assertSeeInHtml('our team reviewed your request and approved it');
     $approved->assertSeeInHtml('PRJ-S-26-0019');
-    $approved->assertSeeInHtml('Book my consultation');
+    $approved->assertSeeInHtml('book your consultation');
+    // Customer emails carry no links back to the website.
+    $approved->assertSeeInHtml('open My Projects');
+    $approved->assertDontSeeInHtml('http://localhost/customer');
+    $approved->assertDontSeeInHtml('Button not working');
 
     $rejected = new App\Mail\RequestDecisionMail(
         approved: false, firstName: 'Bea', requestCode: 'REQ-S-26-0024',
@@ -321,7 +325,9 @@ test('the decision email reads well: first name, headings and our team', functio
     );
     $rejected->assertSeeInHtml('Remarks from our team');
     $rejected->assertSeeInHtml('Fully booked.');
-    $rejected->assertDontSeeInHtml('Book my consultation');
+    $rejected->assertDontSeeInHtml('book your consultation');
+    $rejected->assertSeeInHtml('open New Service Request');
+    $rejected->assertDontSeeInHtml('http://localhost/customer');
 });
 
 test('the calendar shows the milestones of approved projects and hides cancelled ones', function () {
@@ -361,4 +367,25 @@ test('the billing and payments page lists only projects that have bills', functi
     $this->actingAs($this->pm)->get(route('project-manager.billing-payments'))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('project-manager/billing-payments')
             ->has('projects', 0));
+});
+test('customer emails say where to find the page instead of linking to the website', function () {
+    $reminder = new App\Mail\CustomerNoticeMail(
+        subjectLine: 'Book your consultation', tone: 'warning', badge: 'Reminder', heading: 'Book your consultation',
+        firstName: 'Bea', intro: 'no consultation is booked yet.', rows: [['Project', 'PRJ-S-26-0019']],
+        buttonText: 'Book my consultation', buttonUrl: 'http://localhost/customer/projects/19', why: 'You got this because you sent a service request.',
+    );
+    $reminder->assertSeeInHtml('Where to find it:');
+    $reminder->assertSeeInHtml('open My Projects');
+    $reminder->assertDontSeeInHtml('http://localhost/customer');
+
+    $bill = new App\Mail\NoticeMail(subjectLine: 'Your bill', heading: 'Your bill', greeting: 'Hi Bea,',
+        buttonText: 'Pay your bill', buttonUrl: 'http://localhost/customer/billing/4');
+    $bill->assertSeeInHtml('open Billing & Payments');
+    $bill->assertDontSeeInHtml('http://localhost/customer');
+
+    // A staff page keeps its button.
+    $staff = new App\Mail\NoticeMail(subjectLine: 'New work', heading: 'New work', greeting: 'Hi Ana,',
+        buttonText: 'Open the project', buttonUrl: 'http://localhost/project-manager/projects/4');
+    $staff->assertSeeInHtml('http://localhost/project-manager/projects/4');
+    $staff->assertDontSeeInHtml('Where to find it:');
 });

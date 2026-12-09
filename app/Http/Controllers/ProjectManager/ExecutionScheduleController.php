@@ -30,8 +30,15 @@ use RuntimeException;
  *    due date. The Head plans the work with the team; the start date is the day the work
  *    order is sent.
  *  - Installation: can be scheduled once fabrication has a due date. The Installation Head,
- *    the instructions, and the set-up days, from the day after fabrication is due to the
- *    event's last day.
+ *    the instructions, and one set-up day, from the day after fabrication is due to the
+ *    event day (standard) or the first day of the run (custom project, so the display is
+ *    up when the run opens).
+ *  - Egress (pull-out) is not scheduled: it is the event's last day, after the event (the
+ *    last day of the run for a custom project), shown on the page, the calendar and the
+ *    Installation Head's work order (egressDate).
+ *  - Site scope (custom projects, chosen with the installation): set up and pull out, set
+ *    up only (no egress) or delivery only (the stage is called Delivery, no egress).
+ *    Standard events always set up and pull out.
  *  - The activity is the project's title. Saving a stage emails its Head the work order
  *    (App\Services\WorkOrders).
  *  - Reschedule: one stage, with a reason; the Head and instructions can change too. The
@@ -54,7 +61,7 @@ class ExecutionScheduleController extends Controller
 
         $fabrication = $execution->current($project, ProjectSchedule::TYPE_FABRICATION);
         $installation = $execution->current($project, ProjectSchedule::TYPE_INSTALLATION);
-        $data = $request->validate(...self::rulesFor($project, $phase, $fabrication, $installation, true));
+        $data = $request->validate(...self::rulesFor($project, $phase, $fabrication, $installation, true, $request->input('scope')));
 
         if ($phase === ProjectSchedule::TYPE_FABRICATION) {
             self::ensureOpen($project, [ProjectStatus::FABRICATING]);
@@ -70,6 +77,7 @@ class ExecutionScheduleController extends Controller
 
         [$start, $end] = self::dates($phase, $data);
         $schedule = DB::transaction(function () use ($data, $project, $phase, $execution, $orders, $request, $start, $end) {
+            self::saveScope($project, $phase, $data);
             $schedule = $execution->schedule($project, $phase, $start, $end, $request->user());
             $schedule->update(['assigned_employee_id' => (int) $data['headId'], 'activity' => self::activity($project)]);
             $orders->storeInstructions($schedule, $request->file('instructions'));
@@ -92,7 +100,7 @@ class ExecutionScheduleController extends Controller
         $fabrication = $execution->current($project, ProjectSchedule::TYPE_FABRICATION);
         $installation = $execution->current($project, ProjectSchedule::TYPE_INSTALLATION);
 
-        [$rules, $messages] = self::rulesFor($project, $phase, $fabrication, $installation, false);
+        [$rules, $messages] = self::rulesFor($project, $phase, $fabrication, $installation, false, $request->input('scope'));
         $data = $request->validate($rules + [
             'reason' => ['required', 'string', 'max:'.ExecutionSchedules::REASON_MAX],
         ], $messages + [
@@ -109,7 +117,8 @@ class ExecutionScheduleController extends Controller
         }
 
         [$start, $end] = self::dates($phase, $data, $current);
-        $new = DB::transaction(function () use ($data, $project, $current, $execution, $orders, $request, $start, $end) {
+        $new = DB::transaction(function () use ($data, $project, $phase, $current, $execution, $orders, $request, $start, $end) {
+            self::saveScope($project, $phase, $data);
             $new = $execution->reschedule($current, $start, $end, $data['reason'], $request->user());
             $new->update(['assigned_employee_id' => (int) $data['headId'], 'activity' => self::activity($project)]);
             $request->hasFile('instructions')
@@ -289,11 +298,12 @@ class ExecutionScheduleController extends Controller
      * The rules and messages for one stage.
      *  - Fabrication: a due date from today, before installation starts (when scheduled)
      *    and by the event's last day.
-     *  - Installation: set-up days after fabrication is due and by the event's last day.
+     *  - Installation: one set-up day after fabrication is due, by the event day (standard)
+     *    or the run's first day (custom project).
      *
      * @return array{0: array<string, mixed>, 1: array<string, string>}
      */
-    private static function rulesFor(Project $project, string $phase, ?ProjectSchedule $fabrication, ?ProjectSchedule $installation, bool $instructionsRequired): array
+    private static function rulesFor(Project $project, string $phase, ?ProjectSchedule $fabrication, ?ProjectSchedule $installation, bool $instructionsRequired, ?string $scope = null): array
     {
         $head = self::PHASES[$phase]['head'];
         $eventEnd = ($project->serviceRequest->end_date ?? $project->serviceRequest->start_date)->toDateString();
@@ -324,29 +334,38 @@ class ExecutionScheduleController extends Controller
                 'after_or_equal:'.Carbon::now(ConsultationScheduler::TIMEZONE)->toDateString(),
                 'before_or_equal:'.$eventEnd,
                 $installStart ? 'before:'.$installStart : null,
+                // A custom project's display is set up by the run's first day, so fabrication is due before it.
+                ! $installStart && $project->serviceRequest->isCustom() ? 'before:'.self::latestSetUpDay($project) : null,
             ]));
             $messages += [
                 'targetDate.required' => 'Choose the due date.',
                 'targetDate.date_format' => 'Choose the due date.',
                 'targetDate.after_or_equal' => 'The due date cannot be in the past.',
                 'targetDate.before_or_equal' => "Fabrication must be done by the event ({$event}).",
-                'targetDate.before' => 'Fabrication must be due before installation starts ('.($installStart ? Carbon::parse($installStart)->format('M j, Y') : '').').',
+                'targetDate.before' => $installStart
+                    ? 'Fabrication must be due before installation starts ('.Carbon::parse($installStart)->format('M j, Y').').'
+                    : 'Fabrication must be due before the run starts ('.Carbon::parse(self::latestSetUpDay($project))->format('M j, Y').').',
             ];
 
             return [$rules, $messages];
         }
 
         $fabricationDue = $day($fabrication, 'end');
-        $rules['startDate'] = array_values(array_filter(['required', 'date_format:Y-m-d', $fabricationDue ? 'after:'.$fabricationDue : null]));
-        $rules['targetDate'] = ['required', 'date_format:Y-m-d', 'after_or_equal:startDate', 'before_or_equal:'.$eventEnd];
+        $latest = self::latestSetUpDay($project);
+        if ($project->serviceRequest->isCustom()) {
+            $rules['scope'] = ['required', 'in:'.implode(',', Project::SCOPES)];
+            $messages['scope.required'] = 'Choose what our team does at the venue.';
+            $messages['scope.in'] = 'Choose what our team does at the venue.';
+        }
+        $what = $project->serviceRequest->isCustom() && $scope === Project::SCOPE_DELIVERY ? 'delivery' : 'set-up';
+        $rules['startDate'] = array_values(array_filter(['required', 'date_format:Y-m-d', $fabricationDue ? 'after:'.$fabricationDue : null, 'before_or_equal:'.$latest]));
         $messages += [
-            'startDate.required' => 'Choose the set-up days.',
-            'startDate.date_format' => 'Choose the set-up days.',
-            'startDate.after' => 'Installation starts after fabrication is due ('.($fabricationDue ? Carbon::parse($fabricationDue)->format('M j, Y') : '').').',
-            'targetDate.required' => 'Choose the last set-up day.',
-            'targetDate.date_format' => 'Choose the last set-up day.',
-            'targetDate.after_or_equal' => 'The last day cannot be before the first.',
-            'targetDate.before_or_equal' => "Installation must be done by the event ({$event}).",
+            'startDate.required' => "Choose the {$what} day.",
+            'startDate.date_format' => "Choose the {$what} day.",
+            'startDate.after' => ucfirst($what === 'delivery' ? 'delivery' : 'installation').' is after fabrication is due ('.($fabricationDue ? Carbon::parse($fabricationDue)->format('M j, Y') : '').').',
+            'startDate.before_or_equal' => $project->serviceRequest->isCustom()
+                ? ($what === 'delivery' ? 'Deliver' : 'Set up').' by the first day of the run ('.Carbon::parse($latest)->format('M j, Y').').'
+                : "Installation must be done by the event ({$event}).",
         ];
 
         return [$rules, $messages];
@@ -368,16 +387,17 @@ class ExecutionScheduleController extends Controller
 
     /**
      * The stage's start and end. Fabrication starts the day its work order is first sent
-     * (today, or the original start when rescheduled) and ends on the due date.
+     * (today, or the original start when rescheduled) and ends on the due date. Installation
+     * is the one set-up day.
      *
      * @return array{0: Carbon, 1: Carbon}
      */
     private static function dates(string $phase, array $data, ?ProjectSchedule $current = null): array
     {
         $tz = ConsultationScheduler::TIMEZONE;
-        $end = Carbon::parse($data['targetDate'], $tz)->endOfDay();
 
         if ($phase === ProjectSchedule::TYPE_FABRICATION) {
+            $end = Carbon::parse($data['targetDate'], $tz)->endOfDay();
             $start = $current
                 ? Carbon::parse($current->start_datetime->toDateString(), $tz)->startOfDay()
                 : Carbon::now($tz)->startOfDay();
@@ -385,7 +405,34 @@ class ExecutionScheduleController extends Controller
             return [$start->gt($end) ? $end->copy()->startOfDay() : $start, $end];
         }
 
-        return [Carbon::parse($data['startDate'], $tz)->startOfDay(), $end];
+        // Installation: one set-up day.
+        $setUp = Carbon::parse($data['startDate'], $tz);
+
+        return [$setUp->copy()->startOfDay(), $setUp->copy()->endOfDay()];
+    }
+
+    /** A custom project's site scope, chosen with the installation; standard events keep the default. */
+    private static function saveScope(Project $project, string $phase, array $data): void
+    {
+        if ($phase === ProjectSchedule::TYPE_INSTALLATION && isset($data['scope']) && $project->serviceRequest->isCustom()) {
+            $project->update(['site_scope' => $data['scope']]);
+        }
+    }
+
+    /** The last day installation can be on: the event day, or a custom project's first day of the run. */
+    public static function latestSetUpDay(Project $project): string
+    {
+        $request = $project->serviceRequest;
+
+        return $request->isCustom() ? $request->start_date->toDateString() : ($request->end_date ?? $request->start_date)->toDateString();
+    }
+
+    /** Egress (pull-out): the event's last day, after the event; a custom project's last day of the run. */
+    public static function egressDate(Project $project): string
+    {
+        $request = $project->serviceRequest;
+
+        return ($request->end_date ?? $request->start_date)->toDateString();
     }
 
     /** @param  list<string>|null  $allowed  the statuses the project must be in */

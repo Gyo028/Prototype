@@ -31,7 +31,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Project Manager > Projects > Consultation: recording the outcome.
  *
- * The customer books the consultation. From its start time, the Project Manager records it:
+ * The customer books the consultation. From its end time, the Project Manager records it:
  *  - Held: a summary, the customer's decision and, unless the project will not proceed,
  *    whether an ocular visit is needed. Standard events always need one; custom projects
  *    choose. The event details stay as requested unless the PM marks them as changed;
@@ -94,9 +94,9 @@ class ConsultationController extends Controller
         $schedule = $held ?? $booked;
         $data = $request->validate(self::rules($request, $serviceRequest, $schedule), self::messages());
 
-        // The outcome can be recorded once the consultation has started.
+        // The outcome can be recorded once the consultation has ended.
         if ($held === null) {
-            self::ensureStarted($booked);
+            self::ensureEnded($booked);
         }
 
         $summary = trim($data['summary']);
@@ -240,18 +240,18 @@ class ConsultationController extends Controller
         return $serviceRequest->isCustom() ? (bool) ($data['ocularVisitRequired'] ?? false) : true;
     }
 
-    /** Recording waits for the booked consultation's start time (Philippine time), unless demo mode is on. */
-    private static function ensureStarted(ProjectSchedule $booked): void
+    /** Recording waits for the booked consultation's end time (Philippine time), unless demo mode is on. */
+    private static function ensureEnded(ProjectSchedule $booked): void
     {
         if (DemoMode::isOn()) {
             return;
         }
 
-        $start = Carbon::parse($booked->start_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE);
+        $end = Carbon::parse($booked->end_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE);
 
-        if ($start->isFuture()) {
+        if ($end->isFuture()) {
             throw ValidationException::withMessages([
-                'outcome' => 'The consultation is on '.$start->format('M j, Y, g:i A').'. Record the outcome once it has started.',
+                'outcome' => 'The consultation ends on '.$end->format('M j, Y, g:i A').'. Record the outcome once it has ended.',
             ]);
         }
     }

@@ -10,7 +10,7 @@ import type { ConsultationData, OcularVisitData, OutcomeFile, RequestDetailsData
 import VenueLink from '@/components/venue-link';
 
 /*
- * Design Specialist > project > Brief: everything needed to make the design, in
+ * Design Specialist > project > Project specifications: everything needed to make the design, in
  * the project's order (Request details, Consultation, Ocular visit). View-only.
  * Each one arrives only when its tab is first opened (see project-page).
  */

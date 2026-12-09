@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
 import { Box, Check, CheckCircle2, ChevronDown, Download, ExternalLink, FileText, History, ListChecks, MessageSquare, Palette } from 'lucide-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Block, BlockHeader, Notice } from '@/components/customer/appointment-parts';
@@ -392,21 +392,33 @@ function QuotationDialog({
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-black/10">
-                            {p.items.map((i) => (
-                                <tr key={i.id} className="align-top">
-                                    <td className="px-3 py-2">
-                                        <span className="block font-semibold text-ink">{i.name}</span>
-                                        {i.description && <span className="block text-xs text-ink-soft">{i.description}</span>}
-                                        <span className="block text-xs text-ink-soft sm:hidden">
-                                            {i.quantity} {i.unit ?? ''} × {peso(i.unitPrice)}
-                                        </span>
-                                    </td>
-                                    <td className="hidden px-3 py-2 text-right whitespace-nowrap sm:table-cell">
-                                        {i.quantity} {i.unit ?? ''}
-                                    </td>
-                                    <td className="hidden px-3 py-2 text-right whitespace-nowrap sm:table-cell">{peso(i.unitPrice)}</td>
-                                    <td className="px-3 py-2 text-right font-semibold whitespace-nowrap text-ink">{peso(i.subtotal)}</td>
-                                </tr>
+                            {p.items.map((i, index) => (
+                                <Fragment key={i.id}>
+                                    {sectionHeading(p.items, index) && (
+                                        <tr className="bg-neutral-50">
+                                            <th
+                                                colSpan={4}
+                                                className="px-3 py-1.5 text-left text-xs font-bold tracking-wide text-gold-dark uppercase"
+                                            >
+                                                {sectionHeading(p.items, index)}
+                                            </th>
+                                        </tr>
+                                    )}
+                                    <tr className="align-top">
+                                        <td className="px-3 py-2">
+                                            <span className="block font-semibold text-ink">{i.name}</span>
+                                            {i.description && <span className="block text-xs text-ink-soft">{i.description}</span>}
+                                            <span className="block text-xs text-ink-soft sm:hidden">
+                                                {i.quantity} {i.unit ?? ''} × {peso(i.unitPrice)}
+                                            </span>
+                                        </td>
+                                        <td className="hidden px-3 py-2 text-right whitespace-nowrap sm:table-cell">
+                                            {i.quantity} {i.unit ?? ''}
+                                        </td>
+                                        <td className="hidden px-3 py-2 text-right whitespace-nowrap sm:table-cell">{peso(i.unitPrice)}</td>
+                                        <td className="px-3 py-2 text-right font-semibold whitespace-nowrap text-ink">{peso(i.subtotal)}</td>
+                                    </tr>
+                                </Fragment>
                             ))}
                         </tbody>
                         <tfoot className="border-t border-black/10">
@@ -508,4 +520,16 @@ function Comments({ text, date }: { text: string; date: string | null }) {
             <p className="mt-0.5 whitespace-pre-line text-ink">{text}</p>
         </div>
     );
+}
+
+/**
+ * The heading to show above a quotation line: "Design and decor" above the first line and
+ * "Logistics and venue" above the first logistics line, only when the quotation has both.
+ */
+function sectionHeading(items: { section?: string | null }[], index: number): string | null {
+    if (!items.some((i) => i.section === 'logistics') || !items.some((i) => i.section !== 'logistics')) return null;
+    const logistics = items[index].section === 'logistics';
+    const previous = index > 0 ? items[index - 1].section === 'logistics' : null;
+    if (previous === logistics) return null;
+    return logistics ? 'Logistics and venue' : 'Design and decor';
 }

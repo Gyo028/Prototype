@@ -74,7 +74,7 @@ export type OcularBooking = {
     ownership: 'own_property' | 'third_party' | null;
     status: 'pending' | 'tentative' | 'confirmed';
     venue: string;
-    recordFrom: string; // ISO date-time: the outcome can be recorded from the start time
+    recordFrom: string; // ISO date-time: the outcome can be recorded from the end time
     recordEarly: boolean; // demo mode: recording is open before the start time
     documents: BookingDocument[]; // third-party venues only
 };
@@ -128,13 +128,32 @@ export type DeadlineCalendar = {
 
 /* ---------- design proposal and quotation ---------- */
 
+/**
+ * The two parts of the quotation: the Design Specialist's design and decor lines, and the
+ * logistics and venue costs the Project Manager adds when finalizing (ingress/egress fee,
+ * setup crew, trucking, overtime). A line without a section is design and decor.
+ */
+export type QuotationSection = 'decor' | 'logistics';
+
+export const QUOTATION_SECTIONS: { key: QuotationSection; label: string }[] = [
+    { key: 'decor', label: 'Design and decor' },
+    { key: 'logistics', label: 'Logistics and venue' },
+];
+
 /** One line of the project quotation. */
 export type QuotationItem = {
     id: string;
+    section?: QuotationSection; // missing = 'decor'
     description: string;
     quantity: number;
+    unit?: string | null; // e.g. pc, set, lot, hour, pax, trip
     unitPrice: number; // pesos
 };
+
+export const sectionOf = (item: { section?: string | null }): QuotationSection => (item.section === 'logistics' ? 'logistics' : 'decor');
+
+/** The lines of one section, in order. */
+export const sectionItems = <T extends { section?: string | null }>(items: T[], section: QuotationSection) => items.filter((i) => sectionOf(i) === section);
 
 export type Quotation = {
     items: QuotationItem[];
@@ -216,6 +235,7 @@ export type ConsultationMeeting = {
     mode: 'Online' | 'Face to face';
     place: string | null; // face to face: where it is held
     link: string | null; // online: the meeting link the Project Manager sent
+    sentAt: string | null; // ISO date-time: when the link was last emailed
 };
 
 /** The booked consultation (sent by the backend only). */
@@ -226,7 +246,8 @@ export type ConsultationBooking = {
     mode: 'online' | 'face_to_face' | null;
     place: string | null;
     link: string | null;
-    recordFrom: string; // ISO date-time: the outcome can be recorded from the start time
+    linkSentAt: string | null; // ISO date-time: when the meeting link was last emailed
+    recordFrom: string; // ISO date-time: the outcome can be recorded from the end time
     recordEarly: boolean; // demo mode: recording is open before the start time
 };
 
@@ -251,7 +272,11 @@ export type EventCalendar = {
 export type ClosedBooking = { id: number; date: string; startTime: string; remarks: string | null };
 
 /** An approved service request plus everything recorded while planning it. */
+/** What the team does at the venue: custom projects choose it with the installation; standard events set up and pull out. */
+export type SiteScope = 'setup_pullout' | 'setup_only' | 'delivery';
+
 export type Project = ProjectRequest & {
+    siteScope?: SiteScope; // sent by the backend
     reservationFee: { amount: number; paid: boolean }; // billed after the consultation, verified in step 2
     ocularVisitAt: string | null; // 'YYYY-MM-DDTHH:mm', booked by the customer
     siteAssessment: SiteAssessment | null;

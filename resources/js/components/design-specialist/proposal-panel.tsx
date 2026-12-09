@@ -161,7 +161,7 @@ function VersionForm({
         setDirty(true);
     }, [useLines]);
 
-    // Unsaved changes: closing the tab or leaving the page asks first (opening a Brief tab or a version doesn't).
+    // Unsaved changes: closing the tab or leaving the page asks first (opening a Project specifications tab or a version doesn't).
     useEffect(() => {
         if (!dirty) return;
         const onUnload = (e: BeforeUnloadEvent) => {
@@ -612,22 +612,26 @@ function VersionForm({
                             The Project Manager will be emailed to review it. You can&apos;t change this version while it is being reviewed.
                         </DialogDescription>
                     </DialogHeader>
-                    <dl className="grid gap-2 rounded-lg border border-black/10 p-3 text-sm">
-                        <div className="flex justify-between gap-3">
-                            <dt className="text-ink-soft">2D design</dt>
-                            <dd className="truncate font-semibold text-ink">{file2d?.name ?? existing2d?.name}</dd>
+                    <dl className="grid min-w-0 gap-2 rounded-lg border border-black/10 p-3 text-sm">
+                        <div className="flex min-w-0 justify-between gap-3">
+                            <dt className="shrink-0 whitespace-nowrap text-ink-soft">2D design</dt>
+                            <dd className="min-w-0 truncate text-right font-semibold text-ink" title={file2d?.name ?? existing2d?.name}>
+                                {file2d?.name ?? existing2d?.name}
+                            </dd>
                         </div>
-                        <div className="flex justify-between gap-3">
-                            <dt className="text-ink-soft">3D visualization</dt>
-                            <dd className="truncate font-semibold text-ink">{file3d?.name ?? existing3d?.name ?? (showLink && link.trim() ? 'Link' : 'None')}</dd>
+                        <div className="flex min-w-0 justify-between gap-3">
+                            <dt className="shrink-0 whitespace-nowrap text-ink-soft">3D visualization</dt>
+                            <dd className="min-w-0 truncate text-right font-semibold text-ink" title={file3d?.name ?? existing3d?.name}>
+                                {file3d?.name ?? existing3d?.name ?? (showLink && link.trim() ? 'Link' : 'None')}
+                            </dd>
                         </div>
-                        <div className="flex justify-between gap-3">
-                            <dt className="text-ink-soft">Note to the PM</dt>
-                            <dd className="truncate font-semibold text-ink">{notes.trim() ? 'Included' : 'None'}</dd>
+                        <div className="flex min-w-0 justify-between gap-3">
+                            <dt className="shrink-0 whitespace-nowrap text-ink-soft">Note to the PM</dt>
+                            <dd className="min-w-0 truncate text-right font-semibold text-ink">{notes.trim() ? 'Included' : 'None'}</dd>
                         </div>
-                        <div className="flex justify-between gap-3 border-t border-black/10 pt-2">
-                            <dt className="text-ink-soft">Quotation total</dt>
-                            <dd className="font-bold text-ink">{peso(total)}</dd>
+                        <div className="flex min-w-0 justify-between gap-3 border-t border-black/10 pt-2">
+                            <dt className="shrink-0 whitespace-nowrap text-ink-soft">Quotation total</dt>
+                            <dd className="shrink-0 font-bold text-ink">{peso(total)}</dd>
                         </div>
                     </dl>
                     <DialogFooter>

@@ -1,6 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 import { Box, ChevronRight, Copy, Download, ExternalLink, FileText, Files, History as HistoryIcon, Maximize2, MessageSquare, Receipt, Search, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { ListPager, pageSlice } from '@/components/customer/list-parts';
 import { peso } from '@/components/customer/project-types';
@@ -454,6 +454,15 @@ function ReviewsTab({ detail: d }: { detail: VersionDetail }) {
 }
 
 function QuotationTab({ detail: d, onUse, useLabel }: { detail: VersionDetail; onUse: ((items: QuoteLine[]) => void) | null; useLabel: string }) {
+    // The Project Manager's logistics lines are shown apart; only the design and decor lines are reused.
+    const decor = d.items.filter((it) => it.section !== 'logistics');
+    const logistics = d.items.filter((it) => it.section === 'logistics');
+    const grouped = logistics.length > 0;
+    const groups = [
+        { label: 'Design and decor', items: decor },
+        { label: 'Logistics and venue (added by the Project Manager)', items: logistics },
+    ].filter((g) => g.items.length > 0);
+
     return (
         <div>
             <div className="overflow-x-auto">
@@ -468,14 +477,25 @@ function QuotationTab({ detail: d, onUse, useLabel }: { detail: VersionDetail; o
                         </tr>
                     </thead>
                     <tbody>
-                        {d.items.map((it, i) => (
-                            <tr key={i} className="border-t border-black/10">
-                                <td className="py-2 text-ink">{it.name}</td>
-                                <td className="py-2 text-ink">{it.quantity}</td>
-                                <td className="py-2 text-ink-soft">{it.unit ?? '—'}</td>
-                                <td className="py-2 text-right whitespace-nowrap text-ink">{peso(it.unitPrice)}</td>
-                                <td className="py-2 text-right whitespace-nowrap text-ink">{peso(it.quantity * it.unitPrice)}</td>
-                            </tr>
+                        {groups.map((g) => (
+                            <Fragment key={g.label}>
+                                {grouped && (
+                                    <tr>
+                                        <th colSpan={5} className="pt-3 pb-1 text-left text-xs font-bold tracking-wide text-gold-dark uppercase">
+                                            {g.label}
+                                        </th>
+                                    </tr>
+                                )}
+                                {g.items.map((it, i) => (
+                                    <tr key={i} className="border-t border-black/10">
+                                        <td className="py-2 text-ink">{it.name}</td>
+                                        <td className="py-2 text-ink">{it.quantity}</td>
+                                        <td className="py-2 text-ink-soft">{it.unit ?? '—'}</td>
+                                        <td className="py-2 text-right whitespace-nowrap text-ink">{peso(it.unitPrice)}</td>
+                                        <td className="py-2 text-right whitespace-nowrap text-ink">{peso(it.quantity * it.unitPrice)}</td>
+                                    </tr>
+                                ))}
+                            </Fragment>
                         ))}
                         <tr className="border-t border-black/15">
                             <td colSpan={4} className="py-3 font-bold text-ink">
@@ -489,7 +509,7 @@ function QuotationTab({ detail: d, onUse, useLabel }: { detail: VersionDetail; o
             <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center">
                 {d.finalizedByPm && <p className="text-xs text-ink-soft">As finalized by the Project Manager when they approved it.</p>}
                 {onUse && (
-                    <OutlineButton className="sm:ml-auto" onClick={() => onUse(d.items)}>
+                    <OutlineButton className="sm:ml-auto" onClick={() => onUse(decor)}>
                         <Copy className="size-4" /> {useLabel}
                     </OutlineButton>
                 )}

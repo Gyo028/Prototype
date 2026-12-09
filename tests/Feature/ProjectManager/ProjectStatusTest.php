@@ -94,7 +94,7 @@ beforeEach(function () {
         'headId' => $this->fabHead->employee_id, 'targetDate' => '2027-01-20', 'instructions' => $brief('fab.pdf'),
     ])->assertSessionHasNoErrors();
     $this->actingAs($this->pm)->put(route('project-manager.projects.execution-schedule', [$this->project, 'installation']), [
-        'headId' => $this->instHead->employee_id, 'startDate' => '2027-02-12', 'targetDate' => '2027-02-13', 'instructions' => $brief('inst.pdf'),
+        'headId' => $this->instHead->employee_id, 'startDate' => '2027-02-13', 'targetDate' => '2027-02-13', 'instructions' => $brief('inst.pdf'),
     ])->assertSessionHasNoErrors();
     Mail::fake(); // only count the emails sent from here on
 });

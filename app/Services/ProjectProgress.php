@@ -112,6 +112,10 @@ class ProjectProgress
 
         foreach ($keys as $i => $key) {
             [$label, $phase, $description] = self::STEPS[$key];
+            // A delivery-only custom project: the installation step is the delivery.
+            if ($key === 'installation' && $project->isDeliveryOnly()) {
+                [$label, $description] = ['Delivery', 'We deliver your items to you.'];
+            }
 
             $state = match (true) {
                 $cancelled && $i === $current => self::CANCELLED,
@@ -551,6 +555,12 @@ class ProjectProgress
 
                 if ($finalBill && ($pay = $this->finalBillAction($project))) {
                     return $pay;
+                }
+
+                if ($project->isDeliveryOnly()) {
+                    return $work
+                        ? $action('Nothing needed from you', 'We deliver your items on '.$this->range($work, true).'.')
+                        : $action('Nothing needed from you', 'Our team will set the delivery date soon.');
                 }
 
                 return $work

@@ -55,18 +55,18 @@ class ProjectController extends Controller
      *   - header: code, design status, title, customer, event date, design deadline, and
      *     a "What to do now" band;
      *   - two tabs: Proposal (the version being prepared, the remarks of a returned
-     *     version, and the version history) and Brief, with sub-tabs Request details,
+     *     version, and the version history) and Project specifications, with sub-tabs Request details,
      *     Consultation and Ocular visit (everything needed to make the design).
      *
      * Only the header and the Proposal tab (with the version history as a table) come with
-     * the page. Each Brief section, and each version's details for its pop-up, is an optional
+     * the page. Each Project specifications section, and each version's details for its pop-up, is an optional
      * prop: the browser asks for it the first time it is opened, so nothing unopened is queried.
      */
     public function show(Request $request, Project $project, DesignSpecialistProposals $proposals): Response
     {
         self::ensureAssigned($request, $project);
 
-        // Each prop loads only what it needs, inside its own function: opening a Brief tab or
+        // Each prop loads only what it needs, inside its own function: opening a Project specifications tab or
         // a version (a partial reload) runs only that prop's queries, not the header's.
         // (The database is remote, so every query is a round trip: keep them few.)
         return Inertia::render('design-specialist/project-show', [
@@ -147,7 +147,7 @@ class ProjectController extends Controller
     }
 
     /**
-     * Brief > Request details: the request as agreed at the consultation, the customer's
+     * Project specifications > Request details: the request as agreed at the consultation, the customer's
      * preliminary layout with the initial quotation, and the reference files.
      *
      * @return array<string, mixed>
@@ -165,7 +165,7 @@ class ProjectController extends Controller
     }
 
     /**
-     * Brief > Consultation: the held consultation and what the Project Manager recorded.
+     * Project specifications > Consultation: the held consultation and what the Project Manager recorded.
      *
      * @return array<string, mixed>|null null until a consultation is recorded
      */
@@ -214,7 +214,7 @@ class ProjectController extends Controller
     }
 
     /**
-     * Brief > Ocular visit: the site assessment recorded after the visit (findings,
+     * Project specifications > Ocular visit: the site assessment recorded after the visit (findings,
      * report, venue photos and other files).
      *
      * @return array<string, mixed>

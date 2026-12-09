@@ -189,19 +189,30 @@ class WorkOrders
 
         return [
             'code' => self::code($project, $type),
-            'phase' => self::PHASES[$type]['title'],
+            // A delivery-only custom project calls the installation stage Delivery.
+            'phase' => $type === ProjectSchedule::TYPE_INSTALLATION && $project->isDeliveryOnly() ? 'Delivery' : self::PHASES[$type]['title'],
             'project' => (string) $project->project_code,
             'title' => CustomerProjectController::titleOf($request),
             'event' => trim(($request->isCustom() ? 'Custom project' : ($request->eventType?->event_type_name ?? 'Event')).' · '.$eventDays
                 .($request->event_start_time ? ' · '.$time($request->event_start_time).' – '.$time($request->event_end_time) : '')),
             'customer' => $request->customer?->full_name ?? 'Customer',
             'venue' => (string) $request->venue,
-            // Fabrication: a due date (the Head plans the work). Installation: the set-up days.
-            'datesLabel' => $type === ProjectSchedule::TYPE_FABRICATION ? 'Due by' : 'Set-up',
+            // Fabrication: a due date (the Head plans the work). Installation: the set-up day,
+            // and the egress (pull-out) on the event's last day.
+            'datesLabel' => match (true) {
+                $type === ProjectSchedule::TYPE_FABRICATION => 'Due by',
+                $project->isDeliveryOnly() => 'Delivery day',
+                default => $schedule->start_datetime->isSameDay($schedule->end_datetime) ? 'Set-up day' : 'Set-up days',
+            },
+            // No egress when the client keeps the decor (set up only) or it is only delivered.
+            'egress' => $type === ProjectSchedule::TYPE_INSTALLATION && $project->hasEgress()
+                ? ($request->end_date ?? $request->start_date)->format('D, M j, Y').($request->isCustom() ? ', the last day of the run' : ', after the event ends')
+                : null,
             'dates' => $type === ProjectSchedule::TYPE_FABRICATION || $schedule->start_datetime->isSameDay($schedule->end_datetime)
                 ? $schedule->end_datetime->format('D, M j, Y')
                 : $schedule->start_datetime->format('D, M j').' – '.$schedule->end_datetime->format('D, M j, Y'),
-            'items' => $design ? $design->items->sortBy('sort_order')->values()->map(fn ($i) => [
+            // What to build and set up: the design and decor lines (not the logistics costs).
+            'items' => $design ? $design->items->where('section', '!=', 'logistics')->sortBy('sort_order')->values()->map(fn ($i) => [
                 'name' => $i->item_name,
                 'description' => $i->description,
                 'quantity' => (int) $i->quantity,
@@ -247,6 +258,7 @@ class WorkOrders
                 'Stage' => $order['phase'],
                 'Sent to' => "{$order['head']} ({$headEmail})",
                 $order['datesLabel'] => $order['dates'],
+            ] + ($order['egress'] ? ['Egress (pull-out)' => $order['egress']] : []) + [
                 'Instructions file' => $order['instructionsFile'],
                 'Sent on' => $order['sentAt'],
             ],

@@ -24,7 +24,8 @@ export type ProjectHeader = {
 
 export type ProposalFile = { id: number; name: string; category: '2d' | '3d' | 'other'; url: string; viewable: boolean };
 
-export type QuoteLine = { name: string; quantity: number; unit: string | null; unitPrice: number };
+/** section: 'logistics' for the costs the Project Manager added when finalizing; missing or 'decor' for design and decor. */
+export type QuoteLine = { name: string; quantity: number; unit: string | null; unitPrice: number; section?: 'decor' | 'logistics' };
 
 export type VersionStateKey = 'pm_review' | 'owner_review' | 'customer_review' | 'revision' | 'approved';
 

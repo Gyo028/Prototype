@@ -41,7 +41,7 @@ import VenueLink from '@/components/venue-link';
  * the details):
  *  - Not booked: waiting for the customer to book.
  *  - Booked: when and how it is held, the meeting link for online consultations, and
- *    "Record outcome", which opens at the consultation's start time.
+ *    "Record outcome", which opens at the consultation's end time.
  *  - Held: the decision as a coloured band, the agreed details (with "Requested: …"
  *    under anything changed), the summary and the notes file. On hold adds
  *    "Record decision", a small pop-up for the customer's final answer.
@@ -253,7 +253,7 @@ function ModeLine({ mode, place }: { mode: 'online' | 'face_to_face' | null | un
 /* ---------------- Booked ---------------- */
 
 function BookedCard({ project, booking, onRecord, children }: { project: Project; booking: ConsultationBooking | null; onRecord: () => void; children: ReactNode }) {
-    // Recording opens at the start time. The server checks it too.
+    // Recording opens at the end time. The server checks it too.
     const opensAt = booking ? new Date(booking.recordFrom) : null;
     const started = !opensAt || Date.now() >= opensAt.getTime();
     const canRecord = started || booking!.recordEarly;
@@ -283,7 +283,7 @@ function BookedCard({ project, booking, onRecord, children }: { project: Project
 
             {booking?.mode === 'online' && (
                 <div className="border-t border-black/10 px-4 py-3.5 sm:px-5">
-                    <MeetingLinkForm projectId={project.id} link={booking.link} />
+                    <MeetingLinkForm projectId={project.id} link={booking.link} sentAt={booking.linkSentAt} />
                 </div>
             )}
 
@@ -291,7 +291,7 @@ function BookedCard({ project, booking, onRecord, children }: { project: Project
                 <p className="flex-1 text-sm text-ink-soft">
                     {canRecord
                         ? "After the meeting, record what was agreed and the customer's decision."
-                        : `You can record the outcome from ${formatDateTime(booking!.recordFrom)}, when the consultation starts.`}
+                        : `You can record the outcome from ${formatDateTime(booking!.recordFrom)}, when the consultation ends.`}
                 </p>
                 <button
                     type="button"

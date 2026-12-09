@@ -339,9 +339,11 @@ class BillingController extends Controller
                     'title' => 'Approved quotation',
                     'source' => 'From your contract, design proposal version '.($quotation['version'] ?? 1),
                     'items' => collect($quotation['items'] ?? [])->map(fn (array $i) => [
+                        'section' => $i['section'] ?? 'decor',
                         'name' => $i['name'],
                         'note' => $i['description'] ?? null,
                         'quantity' => (int) $i['quantity'],
+                        'unit' => $i['unit'] ?? null,
                         'unitPrice' => (float) $i['unitPrice'],
                         'subtotal' => (float) $i['subtotal'],
                     ])->values(),

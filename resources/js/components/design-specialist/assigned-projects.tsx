@@ -141,7 +141,7 @@ export default function AssignedProjects({ items, employeeMissing }: Props) {
         <div className="mx-auto w-full max-w-[1150px]">
             <PageHeader
                 title="Assigned Projects"
-                description="Projects the Project Manager assigned to you. Open one to see its brief and submit or revise the design proposal."
+                description="Projects the Project Manager assigned to you. Open one to see its project specifications and submit or revise the design proposal."
             />
 
             {employeeMissing && (

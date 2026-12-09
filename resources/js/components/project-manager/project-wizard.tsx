@@ -72,6 +72,10 @@ const PART_TITLES: Record<PartKey, string> = {
     completed: 'Completed',
 };
 
+/** A delivery-only custom project calls its installation step Delivery. */
+const isDelivery = (project: Project) => project.requestType === 'custom' && project.siteScope === 'delivery';
+const stepTitle = (key: string, title: string, delivery: boolean) => (delivery && key === 'installation' ? 'Delivery' : title);
+
 /** Parts connected to the backend. With real data, any other part shows a notice instead of a form. */
 const CONNECTED_PARTS: PartKey[] = ['consultation', 'reservationFee', 'siteAssessment', 'designAssignment', 'designProposal', 'contract', 'payments', 'fabrication', 'installation'];
 
@@ -164,7 +168,13 @@ export default function ProjectWizard({ project: serverProject, specialists, set
     /** A part of the selected step: shown only once the part before it is complete. */
     const part = (key: PartKey, before: PartKey | null, content: ReactNode) => (
         <div key={key} className="border-b border-black/10 pb-6 last:border-0 last:pb-0">
-            {before && !isStepComplete(project, before) ? <LockedPart title={PART_TITLES[key]} after={PART_TITLES[before]} /> : !usingSample && !CONNECTED_PARTS.includes(key) ? <NotConnected title={PART_TITLES[key]} /> : content}
+            {before && !isStepComplete(project, before) ? (
+                <LockedPart title={stepTitle(key, PART_TITLES[key], isDelivery(project))} after={stepTitle(before, PART_TITLES[before], isDelivery(project))} />
+            ) : !usingSample && !CONNECTED_PARTS.includes(key) ? (
+                <NotConnected title={stepTitle(key, PART_TITLES[key], isDelivery(project))} />
+            ) : (
+                content
+            )}
         </div>
     );
 
@@ -275,8 +285,8 @@ export default function ProjectWizard({ project: serverProject, specialists, set
                 )}
 
                 <div className="border-b border-black/10 bg-black/[0.015]">
-                    <StepStrip states={states} selected={selected} notProceeding={notProceeding} onSelect={setSelected} />
-                    <StepRow states={states} selected={selected} notProceeding={notProceeding} onSelect={setSelected} />
+                    <StepStrip states={states} selected={selected} notProceeding={notProceeding} onSelect={setSelected} delivery={isDelivery(project)} />
+                    <StepRow states={states} selected={selected} notProceeding={notProceeding} onSelect={setSelected} delivery={isDelivery(project)} />
                 </div>
 
                 {/* The selected step */}
@@ -337,7 +347,7 @@ export default function ProjectWizard({ project: serverProject, specialists, set
                     {canGoNext && (
                         <div className="mt-6 flex justify-end border-t border-black/10 pt-4">
                             <GoldButton onClick={() => setSelected(nextStep.key)}>
-                                Next: {nextStep.title} <ArrowRight className="size-4" />
+                                Next: {stepTitle(nextStep.key, nextStep.title, isDelivery(project))} <ArrowRight className="size-4" />
                             </GoldButton>
                         </div>
                     )}
@@ -413,7 +423,7 @@ function StatusBand({
         title = 'Project completed';
         detail = 'Every step is done.';
     } else if (active) {
-        const partTitle = part ? PART_TITLES[part] : active.title;
+        const partTitle = stepTitle(part ?? active.key, part ? PART_TITLES[part] : active.title, isDelivery(project));
         label = yourTurn ? 'What to do now' : 'Where things stand';
         title = yourTurn ? partTitle : `Waiting · ${partTitle}`;
         detail = reason ?? 'Open the step below to continue.';
@@ -424,9 +434,9 @@ function StatusBand({
             {viewing && active ? (
                 <button type="button" onClick={onBack} className="group flex min-w-0 flex-1 items-center justify-between gap-3 text-left">
                     <span className="min-w-0">
-                        <span className="block text-[11px] font-bold tracking-wide text-ink-soft uppercase">You&apos;re viewing {viewing.title}</span>
+                        <span className="block text-[11px] font-bold tracking-wide text-ink-soft uppercase">You&apos;re viewing {stepTitle(viewing.key, viewing.title, isDelivery(project))}</span>
                         <span className="block text-sm text-ink-soft">
-                            Now at: <span className="font-bold text-ink group-hover:underline">{active.title}</span>
+                            Now at: <span className="font-bold text-ink group-hover:underline">{stepTitle(active.key, active.title, isDelivery(project))}</span>
                             {yourTurn && part && <span className="text-ink"> · {PART_TITLES[part]}</span>}
                         </span>
                     </span>
@@ -452,12 +462,12 @@ const PHASES: { label: string; keys: StepKey[] }[] = [
     { label: 'Closing', keys: ['completed'] },
 ];
 
-type StepsProps = { states: Record<StepKey, StepState>; selected: StepKey; notProceeding: boolean; onSelect: (k: StepKey) => void };
+type StepsProps = { states: Record<StepKey, StepState>; selected: StepKey; notProceeding: boolean; onSelect: (k: StepKey) => void; delivery: boolean };
 
 const openable = (state: StepState, key: StepKey, notProceeding: boolean) => canOpen(state, key) && !(state === 'closed' && notProceeding);
 
 /** Medium screens and up: the steps in a row, grouped by phase. */
-function StepRow({ states, selected, notProceeding, onSelect }: StepsProps) {
+function StepRow({ states, selected, notProceeding, onSelect, delivery }: StepsProps) {
     const columns = { gridTemplateColumns: `repeat(${STEPS.length}, minmax(0, 1fr))` };
     const passed = (key: StepKey | undefined) => key !== undefined && (states[key] === 'done' || states[key] === 'skipped');
 
@@ -501,7 +511,7 @@ function StepRow({ states, selected, notProceeding, onSelect }: StepsProps) {
                                 )}
                             >
                                 <StepIcon state={state} number={i + 1} />
-                                <span className={cx('text-xs leading-tight font-bold lg:text-sm', open ? 'text-ink' : 'text-ink-soft/70')}>{step.title}</span>
+                                <span className={cx('text-xs leading-tight font-bold lg:text-sm', open ? 'text-ink' : 'text-ink-soft/70')}>{stepTitle(step.key, step.title, delivery)}</span>
                                 <span className="text-[11px] leading-tight text-ink-soft">{stateLabel[state]}</span>
                             </button>
                         </li>
@@ -513,7 +523,7 @@ function StepRow({ states, selected, notProceeding, onSelect }: StepsProps) {
 }
 
 /** Phones: the steps as a scrollable row that keeps the selected step in view. */
-function StepStrip({ states, selected, notProceeding, onSelect }: StepsProps) {
+function StepStrip({ states, selected, notProceeding, onSelect, delivery }: StepsProps) {
     const navRef = useRef<HTMLElement>(null);
 
     useEffect(() => {
@@ -536,12 +546,12 @@ function StepStrip({ states, selected, notProceeding, onSelect }: StepsProps) {
                                 type="button"
                                 disabled={!open}
                                 aria-pressed={active}
-                                aria-label={`${i + 1}. ${step.title} (${stateLabel[state]})`}
+                                aria-label={`${i + 1}. ${stepTitle(step.key, step.title, delivery)} (${stateLabel[state]})`}
                                 onClick={() => onSelect(step.key)}
                                 className={cx('flex flex-col items-center gap-1 rounded-lg px-1.5 py-1', active && 'bg-gold/15', !open && 'cursor-not-allowed')}
                             >
                                 <StepIcon state={state} number={i + 1} />
-                                <span className={cx('text-[11px] font-semibold whitespace-nowrap', active ? 'text-ink' : 'text-ink-soft')}>{step.title}</span>
+                                <span className={cx('text-[11px] font-semibold whitespace-nowrap', active ? 'text-ink' : 'text-ink-soft')}>{stepTitle(step.key, step.title, delivery)}</span>
                             </button>
                             {i < STEPS.length - 1 && <span aria-hidden className="h-0.5 w-3 bg-black/10" />}
                         </li>

@@ -132,7 +132,18 @@
             </tr>
         </thead>
         <tbody>
-            @foreach ($c['quotation']['items'] as $item)
+            @php
+                // Design and decor, then Logistics and venue; headings only when both have lines.
+                $sections = collect(['decor' => 'Design and decor', 'logistics' => 'Logistics and venue'])
+                    ->map(fn ($label, $key) => ['label' => $label, 'items' => collect($c['quotation']['items'])->filter(fn ($it) => ($it['section'] ?? 'decor') === $key)->values()])
+                    ->filter(fn ($s) => $s['items']->isNotEmpty());
+                $grouped = $sections->count() > 1;
+            @endphp
+            @foreach ($sections as $section)
+                @if ($grouped)
+                    <tr><td colspan="4" style="padding-top: 8px; font-weight: bold; font-size: 8pt; text-transform: uppercase; color: #8b6914;">{{ $section['label'] }}</td></tr>
+                @endif
+            @foreach ($section['items'] as $item)
                 <tr>
                     <td>
                         <span class="bold">{{ $item['name'] }}</span>
@@ -144,6 +155,10 @@
                     <td class="right">{{ $peso($item['unitPrice']) }}</td>
                     <td class="right">{{ $peso($item['subtotal']) }}</td>
                 </tr>
+            @endforeach
+                @if ($grouped)
+                    <tr><td colspan="3" class="right muted">{{ $section['label'] }} subtotal</td><td class="right">{{ $peso($section['items']->sum('subtotal')) }}</td></tr>
+                @endif
             @endforeach
         </tbody>
         <tfoot>

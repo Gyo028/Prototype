@@ -9,9 +9,10 @@ use Illuminate\Mail\Mailables\Envelope;
 
 /**
  * The customer's email when their service request is approved or rejected
- * (ProjectManager\ServiceRequestController). Approved: the new project's details, a
- * button to book the consultation and what comes after. Rejected: our team's remarks
- * and a button to send a new request. Uses the branded layout (mail.layout).
+ * (ProjectManager\ServiceRequestController). Approved: the new project's details, where
+ * to book the consultation and what comes after. Rejected: our team's remarks and where
+ * to send a new request. Customer emails carry no links back to the website, so the
+ * button fields only record the page it points to. Uses the branded layout (mail.layout).
  */
 class RequestDecisionMail extends Mailable
 {

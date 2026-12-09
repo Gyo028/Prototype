@@ -42,7 +42,7 @@ import VenueLink from '@/components/venue-link';
  *  - Not booked: waiting for the customer to book.
  *  - Booked: when, whose venue and where. At a rented or third-party venue, the two site
  *    access documents side by side with Confirm documents and Request re-upload. Reschedule
- *    moves the visit to a free slot. Record site assessment opens at the visit's start time.
+ *    moves the visit to a free slot. Record site assessment opens at the visit's end time.
  *  - Held: the notes beside the report, then the venue photos (opening the photo viewer).
  * Earlier bookings that were closed fold up at the bottom.
  */
@@ -338,7 +338,7 @@ function BookedCard({ project, booking, onRecord, children }: { project: Project
                 <p className="flex-1 text-sm text-ink-soft">
                     {canRecord
                         ? 'After the visit, upload the report and the venue photos for the designer.'
-                        : `You can record the site assessment from ${formatDateTime(booking.recordFrom)}, when the visit starts.`}
+                        : `You can record the site assessment from ${formatDateTime(booking.recordFrom)}, when the visit ends.`}
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:flex">
                     <button

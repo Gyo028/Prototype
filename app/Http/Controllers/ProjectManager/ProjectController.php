@@ -234,7 +234,8 @@ class ProjectController extends Controller
             'disputes' => self::disputes($p),
             // Every bill as a card linking to its page in Billing & Payments.
             'billCards' => app(ProjectManagerBilling::class)->cards($p->billings),
-            // Fabrication and Installation
+            // Fabrication and Installation; what the team does at the venue (custom projects choose it).
+            'siteScope' => $p->siteScope(),
             'execution' => ExecutionScheduleController::page($p, app(ExecutionSchedules::class)),
             'statusUpdates' => ProjectStatusController::page($p),
         ]);
@@ -391,14 +392,17 @@ class ProjectController extends Controller
                 ->map(fn (DesignProposalFile $f) => ['name' => $f->file_name, 'url' => $url($f), 'category' => self::FILE_CATEGORIES[$f->file_category] ?? 'Other'])
                 ->all(),
             'externalLink' => $d->external_link,
-            // The designer's lines; the Project Manager edits them when approving (no discount).
+            // The designer's lines; the Project Manager edits them when approving (no discount),
+            // and adds the Logistics and venue lines.
             'quotation' => $d->items->isEmpty() ? null : [
                 'items' => $d->items->map(fn (DesignProposalItem $i) => [
                     'id' => 'item-'.$i->item_id,
+                    'section' => $i->section ?: DesignProposalItem::SECTION_DECOR,
                     'description' => $i->item_name,
                     'quantity' => (int) $i->quantity,
+                    'unit' => $i->unit,
                     'unitPrice' => (float) $i->unit_price,
-                ])->values()->all(),
+                ])->concat($status === 'Submitted' ? self::carriedLogistics($d) : [])->values()->all(),
                 'discount' => 0,
             ],
             'review' => $review,
@@ -525,7 +529,7 @@ class ProjectController extends Controller
             'ownership' => $s->venue_ownership, // own_property | third_party on older bookings, else null
             'status' => $s->schedule_status, // pending (waiting for the PM) | confirmed
             'venue' => (string) $p->serviceRequest->venue,
-            'recordFrom' => Carbon::parse($s->start_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE)->toIso8601String(),
+            'recordFrom' => Carbon::parse($s->end_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE)->toIso8601String(),
             'recordEarly' => DemoMode::isOn(),
             // Optional for every visit: both slots, with the file when the customer sent one.
             'documents' => collect(SiteAccessDocument::TYPES)->map(function (string $label, string $type) use ($p, $current) {
@@ -739,6 +743,41 @@ class ProjectController extends Controller
         return [$notes, $additional, $reason];
     }
 
+    /**
+     * A new version comes from the designer without logistics lines: while it waits for the
+     * Project Manager, the Logistics and venue lines of the last version the PM approved are
+     * offered again (as new lines), so the ingress/egress fee and the rest are not retyped.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function carriedLogistics(DesignProposal $d): array
+    {
+        if ($d->items->contains('section', DesignProposalItem::SECTION_LOGISTICS)) {
+            return [];
+        }
+
+        $previous = DesignProposal::query()
+            ->where('project_id', $d->project_id)
+            ->where('version_number', '<', $d->version_number)
+            ->where('pm_review_decision', DesignProposal::APPROVED)
+            ->orderByDesc('version_number')
+            ->first();
+
+        if ($previous === null) {
+            return [];
+        }
+
+        return $previous->items()->where('section', DesignProposalItem::SECTION_LOGISTICS)->get()
+            ->map(fn (DesignProposalItem $i) => [
+                'id' => 'carried-'.$i->item_id,
+                'section' => DesignProposalItem::SECTION_LOGISTICS,
+                'description' => $i->item_name,
+                'quantity' => (int) $i->quantity,
+                'unit' => $i->unit,
+                'unitPrice' => (float) $i->unit_price,
+            ])->values()->all();
+    }
+
     /** @return Collection<int, ProjectSchedule> newest first */
     private static function ofType(Collection $schedules, string $type): Collection
     {
@@ -762,8 +801,9 @@ class ProjectController extends Controller
             'mode' => $s->meeting_mode, // online | face_to_face
             'place' => $s->meeting_place ?: null,
             'link' => $s->meeting_link ?: null,
-            // Recording opens at the start time (Philippine time); the page compares it with the clock.
-            'recordFrom' => Carbon::parse($s->start_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE)->toIso8601String(),
+            'linkSentAt' => $s->meeting_link_sent_at?->toIso8601String(),
+            // Recording opens at the end time (Philippine time); the page compares it with the clock.
+            'recordFrom' => Carbon::parse($s->end_datetime->format('Y-m-d H:i:s'), ConsultationScheduler::TIMEZONE)->toIso8601String(),
             // Demo mode lets the outcome be recorded before the start time.
             'recordEarly' => DemoMode::isOn(),
         ];

@@ -1,4 +1,4 @@
-{{-- A short customer email (App\Mail\CustomerNoticeMail): badge, heading, one paragraph, details, one button. --}}
+{{-- A short customer email (App\Mail\CustomerNoticeMail): badge, heading, one paragraph, details, and where to find it (no links back to the website). --}}
 @extends('mail.layout')
 
 @php
@@ -35,14 +35,8 @@
         </table>
     @endif
 
-    <table role="presentation" cellpadding="0" cellspacing="0">
-        <tr>
-            <td style="border-radius:8px; background-color:#C9A013;">
-                <a href="{{ $buttonUrl }}" style="display:inline-block; padding:11px 20px; font-size:14px; font-weight:bold; color:#FFFFFF; text-decoration:none; border-radius:8px;">{{ $buttonText }}</a>
-            </td>
-        </tr>
-    </table>
-    <p style="margin:18px 0 0; font-size:12px; line-height:18px; color:#666666;">Button not working? Open: <a href="{{ $buttonUrl }}" style="color:#8B6914; word-break:break-all;">{{ $buttonUrl }}</a></p>
+    @php($where = \App\Mail\WhereToFind::forUrl($buttonUrl) ?? 'sign in to your account.')
+    <p style="margin:0; padding:10px 14px; background-color:#FAF7EE; border-left:3px solid #C9A013; font-size:14px; line-height:21px; color:#333333;"><b>Where to find it:</b> {{ $where }}</p>
 @endsection
 
 @section('footer')

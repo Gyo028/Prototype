@@ -204,7 +204,7 @@ class ServiceRequestController extends Controller
                 ? route('customer.projects.show', $project)
                 : route('customer.new-request'),
             remarks: $approved ? null : $serviceRequest->pm_remarks,
-        ));
+        ), $serviceRequest->customer);
     }
 
     /** Shows a reference file in the browser, or downloads it with ?download=1. */

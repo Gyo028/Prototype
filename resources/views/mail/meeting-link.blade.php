@@ -6,8 +6,8 @@
         <tr>
             <td style="padding:24px;">
                 <p style="margin:0; font-size:12px; letter-spacing:1px; color:#b8901a; text-transform:uppercase;">{{ config('app.name') }}</p>
-                <h1 style="margin:8px 0 4px; font-size:20px;">Your online consultation</h1>
-                <p style="margin:0 0 16px; font-size:14px; color:#555;">Hi {{ $meeting['customer'] }}, here is the link to your online consultation for project {{ $meeting['project'] }}.</p>
+                <h1 style="margin:8px 0 4px; font-size:20px;">{{ ! empty($meeting['changed']) ? 'Your new consultation link' : 'Your online consultation' }}</h1>
+                <p style="margin:0 0 16px; font-size:14px; color:#555;">Hi {{ $meeting['customer'] }}, here is the link to your online consultation for project {{ $meeting['project'] }}.@if (! empty($meeting['changed'])) It replaces the link we sent before, so use this one.@endif</p>
 
                 <p style="margin:0 0 6px; font-size:14px;"><b>When:</b> {{ $meeting['when'] }}</p>
                 <p style="margin:0 0 20px; font-size:14px; word-break:break-all;"><b>Link:</b> <a href="{{ $meeting['link'] }}" style="color:#b8901a;">{{ $meeting['link'] }}</a></p>

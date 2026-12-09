@@ -35,6 +35,7 @@ class QuotationPdf
             'eventDate' => $request?->start_date?->format('F j, Y') ?? '—',
             'venue' => $request?->venue ?? '—',
             'items' => $proposal->items->sortBy('sort_order')->values()->map(fn ($i) => [
+                'section' => $i->section ?: 'decor',
                 'name' => $i->item_name,
                 'description' => $i->description,
                 'quantity' => (int) $i->quantity,

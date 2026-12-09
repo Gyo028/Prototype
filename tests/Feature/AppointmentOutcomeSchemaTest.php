@@ -92,6 +92,7 @@ test('the design proposal tables have the agreed columns', function () {
     ]);
     expect(Schema::getColumnListing('design_proposal_items'))->toEqualCanonicalizing([
         'item_id', 'design_proposal_id', 'item_name', 'description', 'quantity', 'unit', 'unit_price', 'subtotal', 'sort_order',
+        'section', // decor | logistics (Dec 9)
     ]);
 });
 

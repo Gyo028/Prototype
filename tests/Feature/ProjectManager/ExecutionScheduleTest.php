@@ -263,19 +263,86 @@ test('fabrication can be scheduled once the contract is verified, and only once'
 
 /* ---------- Installation ---------- */
 
-test('installation can be scheduled once fabrication has a due date, for set-up days after it and by the event', function () {
+test('installation can be scheduled once fabrication has a due date, for one set-up day after it and by the event', function () {
     exSave($this, 'installation', exInst($this))->assertSessionHasErrors('schedule');
 
     exSave($this, 'fabrication', exFab($this));
     exSave($this, 'installation', exInst($this, ['startDate' => '2027-01-20']))->assertSessionHasErrors('startDate'); // the due day itself
-    exSave($this, 'installation', exInst($this, ['targetDate' => '2027-03-08']))->assertSessionHasErrors('targetDate'); // after the event
-    exSave($this, 'installation', exInst($this, ['startDate' => '2027-03-07', 'targetDate' => '2027-03-07']))->assertSessionHasNoErrors(); // the event day only
+    exSave($this, 'installation', exInst($this, ['startDate' => '2027-03-08']))->assertSessionHasErrors('startDate'); // after the event
+    exSave($this, 'installation', exInst($this, ['startDate' => '2027-03-07', 'targetDate' => '2027-03-09']))->assertSessionHasNoErrors(); // one day: the last day sent is ignored
 
     $inst = exCurrent($this, ProjectSchedule::TYPE_INSTALLATION);
     expect($inst->start_datetime->toDateString())->toBe('2027-03-07')
         ->and($inst->end_datetime->toDateString())->toBe('2027-03-07')
         ->and($inst->work_order_sent_at)->not->toBeNull();
-    Mail::assertSent(WorkOrderMail::class, fn (WorkOrderMail $m) => $m->hasTo('jun@example.com') && $m->order['datesLabel'] === 'Set-up' && $m->order['dates'] === 'Sun, Mar 7, 2027');
+    Mail::assertSent(WorkOrderMail::class, fn (WorkOrderMail $m) => $m->hasTo('jun@example.com')
+        && $m->order['datesLabel'] === 'Set-up day' && $m->order['dates'] === 'Sun, Mar 7, 2027'
+        && $m->order['egress'] === 'Sun, Mar 7, 2027, after the event ends');
+});
+
+/** Turns the test project into a custom project that runs Mar 1 – Mar 7, 2027 (a mall display). */
+function exCustom($test): void
+{
+    $test->project->serviceRequest->update([
+        'request_type' => ServiceRequest::TYPE_CUSTOM, 'event_type_id' => null, 'project_title' => 'Summer mall display',
+        'start_date' => '2027-03-01', 'end_date' => '2027-03-07', 'event_start_time' => null, 'event_end_time' => null, 'guest_count' => null,
+    ]);
+    $test->project->unsetRelation('serviceRequest');
+}
+
+test('a custom project is set up by the first day of its run; egress is its last day', function () {
+    exCustom($this);
+
+    exSave($this, 'fabrication', exFab($this, ['targetDate' => '2027-03-01']))->assertSessionHasErrors('targetDate'); // due before the run starts
+    exSave($this, 'fabrication', exFab($this))->assertSessionHasNoErrors();
+    exSave($this, 'installation', exInst($this, ['startDate' => '2027-02-28']))->assertSessionHasErrors('scope'); // a custom project chooses its scope
+    exSave($this, 'installation', exInst($this, ['startDate' => '2027-03-02', 'scope' => 'setup_pullout']))->assertSessionHasErrors('startDate'); // after the run opened
+    exSave($this, 'installation', exInst($this, ['startDate' => '2027-02-28', 'scope' => 'setup_pullout']))->assertSessionHasNoErrors();
+
+    Mail::assertSent(WorkOrderMail::class, fn (WorkOrderMail $m) => $m->order['phase'] === 'Installation'
+        && $m->order['dates'] === 'Sun, Feb 28, 2027'
+        && $m->order['egress'] === 'Sun, Mar 7, 2027, the last day of the run');
+});
+
+test('a custom project that is only delivered: the stage is Delivery, with no egress', function () {
+    exCustom($this);
+    exSave($this, 'fabrication', exFab($this))->assertSessionHasNoErrors();
+    exSave($this, 'installation', exInst($this, ['startDate' => '2027-02-26', 'scope' => 'delivery']))->assertSessionHasNoErrors();
+
+    expect($this->project->refresh()->site_scope)->toBe('delivery');
+    Mail::assertSent(WorkOrderMail::class, fn (WorkOrderMail $m) => $m->order['phase'] === 'Delivery'
+        && $m->order['datesLabel'] === 'Delivery day'
+        && $m->order['egress'] === null);
+
+    $page = $this->actingAs($this->pm)->get(route('project-manager.projects.show', $this->project));
+    $page->assertInertia(fn (Assert $p) => $p->where('project.siteScope', 'delivery'));
+
+    // The calendar shows the delivery and no egress.
+    $milestones = [];
+    $this->actingAs($this->pm)->get(route('project-manager.calendar').'?month=2027-02')
+        ->assertInertia(function (Assert $p) use (&$milestones) {
+            $all = $p->toArray();
+            $milestones = ($all['props'] ?? $all)['milestones'];
+        });
+    $types = collect($milestones)->pluck('type');
+    expect($types)->toContain('delivery')->not->toContain('installation')->not->toContain('egress');
+});
+
+test('set up only keeps the installation but drops the egress; standard events ignore the scope', function () {
+    exCustom($this);
+    exSave($this, 'fabrication', exFab($this))->assertSessionHasNoErrors();
+    exSave($this, 'installation', exInst($this, ['startDate' => '2027-02-26', 'scope' => 'setup_only']))->assertSessionHasNoErrors();
+
+    Mail::assertSent(WorkOrderMail::class, fn (WorkOrderMail $m) => $m->order['phase'] === 'Installation'
+        && $m->order['datesLabel'] === 'Set-up day'
+        && $m->order['egress'] === null);
+});
+
+test('a standard event always sets up and pulls out', function () {
+    $this->project->update(['site_scope' => 'delivery']);
+
+    expect($this->project->refresh()->siteScope())->toBe('setup_pullout')
+        ->and($this->project->hasEgress())->toBeTrue();
 });
 
 test('a Head without an email: the stage is saved, and the work order can be resent later', function () {
@@ -339,8 +406,8 @@ test('rescheduling installation can replace the instructions file, and stays by 
     expect(exCurrent($this, ProjectSchedule::TYPE_INSTALLATION)->instructions_file_name)->toBe('New-brief.pdf');
 
     exReschedule($this, 'installation', [
-        'headId' => $this->instHead->employee_id, 'startDate' => '2027-03-07', 'targetDate' => '2027-03-08', 'reason' => 'Later.',
-    ])->assertSessionHasErrors('targetDate');
+        'headId' => $this->instHead->employee_id, 'startDate' => '2027-03-08', 'targetDate' => '2027-03-08', 'reason' => 'Later.',
+    ])->assertSessionHasErrors('startDate');
 });
 
 test('a finished stage cannot be rescheduled', function () {

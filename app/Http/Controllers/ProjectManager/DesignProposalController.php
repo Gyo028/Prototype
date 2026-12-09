@@ -5,6 +5,7 @@ namespace App\Http\Controllers\ProjectManager;
 use App\Http\Controllers\Controller;
 use App\Models\DesignProposal;
 use App\Models\DesignProposalFile;
+use App\Models\DesignProposalItem;
 use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Services\DesignDeadlines;
@@ -23,7 +24,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * Project Manager > Projects > Proposal: reviewing the version the Design Specialist submitted.
  *  - Approve: the Project Manager finalizes the quotation lines (each needs a name, a
- *    quantity and a price; no discount). The Owner reviews it next and is emailed.
+ *    quantity and a price; no discount). The lines come in two sections: Design and decor
+ *    (the designer's lines, which the PM can adjust) and Logistics and venue (setup costs
+ *    the PM adds from the ocular visit, such as the ingress/egress fee; may be empty).
+ *    The Owner reviews it next and is emailed.
  *  - Return for revision: remarks and the next version's deadline are required; the
  *    Design Specialist is emailed both.
  * After the Owner approves, the customer reviews it (DesignProposals).
@@ -47,14 +51,19 @@ class DesignProposalController extends Controller
 
             foreach ($lines as $i => $line) {
                 $values = [
+                    'section' => $line['section'],
                     'item_name' => $line['name'],
                     'quantity' => $line['quantity'],
                     'unit_price' => $line['unitPrice'],
                     'subtotal' => $line['subtotal'],
                     'sort_order' => $i + 1,
                 ];
+                // A line sent without a unit keeps the one it has.
+                if ($line['unit'] !== false) {
+                    $values['unit'] = $line['unit'];
+                }
 
-                // A line the designer wrote keeps its description and unit; a new line has none.
+                // A line the designer wrote keeps its description; a new line has none.
                 if ($line['itemId'] !== null && $existing->has($line['itemId'])) {
                     $existing[$line['itemId']]->update($values);
                     $kept[] = $line['itemId'];
@@ -166,6 +175,8 @@ class DesignProposalController extends Controller
             'quotation.items' => ['required', 'array', 'min:1', 'max:100'],
             'quotation.items.*.id' => ['nullable', 'string', 'max:60'],
             'quotation.items.*.description' => ['required', 'string', 'max:150'],
+            'quotation.items.*.section' => ['nullable', 'string', 'in:'.implode(',', DesignProposalItem::SECTIONS)],
+            'quotation.items.*.unit' => ['nullable', 'string', 'max:20'],
             'quotation.items.*.quantity' => ['required', 'integer', 'min:1', 'max:100000'],
             'quotation.items.*.unitPrice' => ['required', 'numeric', 'gt:0', 'max:'.self::MAX_AMOUNT],
         ], [
@@ -173,6 +184,8 @@ class DesignProposalController extends Controller
             'quotation.items.min' => 'Add at least one line to the quotation.',
             'quotation.items.*.description.required' => 'Every line needs a description.',
             'quotation.items.*.description.max' => 'A line description can be up to 150 characters.',
+            'quotation.items.*.section.in' => 'Every line must be in Design and decor or Logistics and venue.',
+            'quotation.items.*.unit.max' => 'A unit can be up to 20 characters.',
             'quotation.items.*.quantity.*' => 'Every line needs a quantity of at least 1.',
             'quotation.items.*.unitPrice.*' => 'Every line needs a price.',
         ]);
@@ -186,9 +199,13 @@ class DesignProposalController extends Controller
             $price = round((float) $item['unitPrice'], 2);
             $id = preg_match('/^item-(\d+)$/', (string) ($item['id'] ?? ''), $m) ? (int) $m[1] : null;
 
+            $unit = trim((string) ($item['unit'] ?? ''));
+
             return [
                 'itemId' => $id,
+                'section' => ($item['section'] ?? null) === DesignProposalItem::SECTION_LOGISTICS ? DesignProposalItem::SECTION_LOGISTICS : DesignProposalItem::SECTION_DECOR,
                 'name' => trim((string) $item['description']),
+                'unit' => ! array_key_exists('unit', $item) ? false : ($unit === '' ? null : $unit),
                 'quantity' => $quantity,
                 'unitPrice' => $price,
                 'subtotal' => round($quantity * $price, 2),
@@ -203,7 +220,12 @@ class DesignProposalController extends Controller
             throw ValidationException::withMessages(['quotation' => 'The quotation total is too large.']);
         }
 
-        return $lines->values()->all();
+        if (! $lines->contains('section', DesignProposalItem::SECTION_DECOR)) {
+            throw ValidationException::withMessages(['quotation' => 'The quotation is incomplete: Design and decor needs at least one line.']);
+        }
+
+        // Design and decor first, then Logistics and venue, each in the order given.
+        return $lines->sortBy(fn ($l, $i) => [$l['section'] === DesignProposalItem::SECTION_LOGISTICS ? 1 : 0, $i])->values()->all();
     }
 
     private static function clean(?string $text): ?string

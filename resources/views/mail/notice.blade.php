@@ -21,7 +21,11 @@
                     </table>
                 @endif
 
-                @if ($buttonText && $buttonUrl)
+                @php($where = $buttonUrl ? \App\Mail\WhereToFind::forUrl($buttonUrl) : null)
+                @if ($where)
+                    {{-- Customer emails carry no links back to the website. --}}
+                    <p style="margin:20px 0 0; padding:10px 14px; background:#faf7ee; border-left:3px solid #b8901a; font-size:14px; line-height:1.5;"><b>Where to find it:</b> {{ $where }}</p>
+                @elseif ($buttonText && $buttonUrl)
                     <p style="margin:20px 0 0;"><a href="{{ $buttonUrl }}" style="display:inline-block; padding:10px 18px; background:#b8901a; color:#ffffff; text-decoration:none; border-radius:8px; font-size:14px; font-weight:bold;">{{ $buttonText }}</a></p>
                 @endif
 

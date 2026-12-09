@@ -247,7 +247,8 @@ class ProjectManagerLists
 
         $booked = $consultations->first(fn (ProjectSchedule $s) => in_array($s->schedule_status, ProjectSchedule::ACTIVE_STATUSES, true));
         if ($booked) {
-            if ($booked->start_datetime->lte($this->now)) {
+            // The outcome can be recorded once the consultation has ended.
+            if ($booked->end_datetime->lte($this->now)) {
                 return $todo('Record the consultation outcome');
             }
             if ($booked->meeting_mode === ProjectSchedule::MODE_ONLINE && blank($booked->meeting_link)) {
@@ -288,7 +289,8 @@ class ProjectManagerLists
         if ($current->contains(fn (SiteAccessDocument $d) => $d->status === SiteAccessDocument::STATUS_SUBMITTED)) {
             return $todo('Review the site access documents');
         }
-        if ($visit->start_datetime->lte($this->now)) {
+        // The site assessment can be recorded once the visit has ended.
+        if ($visit->end_datetime->lte($this->now)) {
             return $todo('Record the site assessment');
         }
 

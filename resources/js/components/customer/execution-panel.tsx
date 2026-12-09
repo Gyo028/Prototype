@@ -65,7 +65,7 @@ export default function ExecutionPanel({ kind, execution }: Props) {
             {/* Status, dates and the progress line. */}
             <div className="p-4 sm:p-5">
                 <div className="mb-3 flex items-center justify-between gap-3">
-                    <h3 className="font-bold text-ink">{TITLE[kind]}</h3>
+                    <h3 className="font-bold text-ink">{kind === 'installation' && execution.installation.delivery ? 'Delivery' : TITLE[kind]}</h3>
                     <StatePill stage={stage} />
                 </div>
                 <dl className={cx('grid grid-cols-2 gap-3 text-sm', kind === 'installation' && 'sm:grid-cols-3')}>

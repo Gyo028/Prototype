@@ -14,10 +14,10 @@ import { Skeleton } from '@/components/ui/skeleton';
  * Design Specialist > Assigned Projects > one project
  *  - header: code, design status, title, customer, event date and design deadline, then
  *    the "What to do now" band (gold when it's the Design Specialist's turn);
- *  - two tabs: Proposal (the work) and Brief (everything needed to make the design), with
- *    the Brief's sub-tabs Request details, Consultation and Ocular visit, in project order.
+ *  - two tabs: Proposal (the work) and Project specifications (everything needed to make the design), with
+ *    the Project specifications tab's sub-tabs Request details, Consultation and Ocular visit, in project order.
  *
- * Only the header and the Proposal tab come with the page. Each Brief sub-tab is an optional
+ * Only the header and the Proposal tab come with the page. Each Project specifications sub-tab is an optional
  * prop that is fetched the first time the tab opens (a skeleton until then) and kept after
  * that, so a tab nobody opens is never queried. The open tab is kept in the address
  * (?tab=brief&section=ocular), so a refresh reopens it; the same goes for a version's
@@ -75,13 +75,13 @@ function toAddress(tab: Tab, section: Section) {
 
 export default function ProjectPage({ project, proposal, copyFrom, requestDetails, consultation, ocularVisit }: Props) {
     const initial = fromAddress();
-    // Opens on Proposal when it's the Design Specialist's turn, otherwise on the Brief.
+    // Opens on Proposal when it's the Design Specialist's turn, otherwise on the Project specifications.
     const [tab, setTab] = useState<Tab>(initial.tab ?? (project.design.needsAction ? 'proposal' : 'brief'));
     const [section, setSection] = useState<Section>(initial.section ?? 'request');
     const [loaded, setLoaded] = useState<Loaded>({});
     const [loading, setLoading] = useState<Section | null>(null);
 
-    // Keep each Brief part once it arrives (a later visit, such as saving a draft, doesn't resend them).
+    // Keep each Project specifications part once it arrives (a later visit, such as saving a draft, doesn't resend them).
     useEffect(() => {
         setLoaded((l) => ({
             ...l,
@@ -94,7 +94,7 @@ export default function ProjectPage({ project, proposal, copyFrom, requestDetail
     const propOf = (s: Section) => SECTIONS.find((x) => x.key === s)!.prop;
     const isLoaded = (s: Section) => loaded[propOf(s)] !== undefined;
 
-    // Fetch the open Brief part the first time it's shown.
+    // Fetch the open Project specifications part the first time it's shown.
     useEffect(() => {
         if (tab !== 'brief' || isLoaded(section) || loading === section) return;
 
@@ -131,18 +131,18 @@ export default function ProjectPage({ project, proposal, copyFrom, requestDetail
                         Proposal
                     </TabButton>
                     <TabButton active={tab === 'brief'} onClick={() => openTab('brief')} icon={ClipboardList}>
-                        Brief
+                        Project specifications
                     </TabButton>
                 </div>
 
                 <div className="min-w-0 border-t border-black/10 p-4 sm:p-5 lg:p-6">
-                    {/* Hidden, not removed, on the Brief tab: unsaved edits to the version survive a look at the Brief. */}
+                    {/* Hidden, not removed, on the Project specifications tab: unsaved edits to the version survive a look at the Project specifications. */}
                     <div hidden={tab !== 'proposal'}>
                         <ProposalPanel projectId={project.id} proposal={proposal} copyFrom={copyFrom} />
                     </div>
                     {tab === 'brief' && (
                         <div className="grid gap-4">
-                            <div role="tablist" aria-label="Brief" className="flex flex-wrap gap-2">
+                            <div role="tablist" aria-label="Project specifications" className="flex flex-wrap gap-2">
                                 {SECTIONS.map((s) => (
                                     <button
                                         key={s.key}
@@ -229,7 +229,7 @@ function WhatToDo({ project, proposal }: { project: ProjectHeader; proposal: Pro
                     'What to do now',
                     proposal.draft
                         ? 'Finish version 1 and submit it for the Project Manager’s review.'
-                        : 'Read the Brief, then prepare version 1: upload the 2D design and fill in the quotation, and submit it for the Project Manager’s review.',
+                        : 'Read the project specifications, then prepare version 1: upload the 2D design and fill in the quotation, and submit it for the Project Manager’s review.',
                     AlertCircle,
                     'gold',
                 ];
@@ -323,7 +323,7 @@ function TabButton({
     );
 }
 
-/** Grey placeholder shaped like a Brief part, while it loads. */
+/** Grey placeholder shaped like a Project specifications part, while it loads. */
 function BriefSkeleton() {
     return (
         <div className="grid gap-4" aria-busy="true" aria-label="Loading">

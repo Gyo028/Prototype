@@ -24,7 +24,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 /*
  * The Project Manager's ocular visit step:
  *  - Recording the site assessment: the report (required), venue photos and notes; it
- *    opens at the visit's start time. A visit that did not happen is closed instead.
+ *    opens at the visit's end time. A visit that did not happen is closed instead.
  *  - The site access documents of a rented venue: Confirm documents, or Request re-upload.
  *  - Moving the visit to another free slot.
  *  - The customer is emailed at each of these.
@@ -185,6 +185,18 @@ test('the assessment cannot be recorded before the visit', function () {
     expect($this->visit->refresh()->outcome)->toBeNull();
 });
 
+test('the assessment cannot be recorded while the visit is still going', function () {
+    // Started an hour ago, ends in an hour.
+    $this->visit->update([
+        'start_datetime' => now('Asia/Manila')->subHour()->format('Y-m-d H:i:s'),
+        'end_datetime' => now('Asia/Manila')->addHour()->format('Y-m-d H:i:s'),
+    ]);
+
+    saSave($this, ['report' => saReport()])->assertSessionHasErrors('visit');
+
+    expect($this->visit->refresh()->outcome)->toBeNull();
+});
+
 test('with demo mode on, the assessment can be recorded before the visit', function () {
     DemoMode::set(true);
     $this->visit->update([
@@ -250,7 +262,8 @@ test('the booked visit comes with its documents side by side and when it can be 
     expect($booking['date'])->toBe(now()->subDay()->toDateString())
         ->and($booking['startTime'])->toBe('09:00')
         ->and($booking['status'])->toBe('pending')
-        ->and($booking['recordFrom'])->toStartWith(now()->subDay()->toDateString().'T09:00:00')
+        // Recording opens when the visit ends (9:00 to 11:00).
+        ->and($booking['recordFrom'])->toStartWith(now()->subDay()->toDateString().'T11:00:00')
         ->and(collect($booking['documents'])->pluck('type')->all())->toBe(array_keys(SiteAccessDocument::TYPES))
         ->and($booking['documents'][0]['file']['status'])->toBe('submitted')
         ->and($booking['documents'][1]['file'])->toBeNull();

@@ -222,7 +222,7 @@ export type DesignProposalVersion = {
     version: number;
     submittedAt: string | null;
     quotationAmount: number;
-    items: { id: number; name: string; description: string | null; quantity: number; unit: string | null; unitPrice: number; subtotal: number }[];
+    items: { id: number; section?: 'decor' | 'logistics'; name: string; description: string | null; quantity: number; unit: string | null; unitPrice: number; subtotal: number }[];
     designFiles: DesignFile[]; // 2D design proposal
     visualizationFiles: DesignFile[]; // optional 3D output
     otherFiles: DesignFile[];
@@ -269,7 +269,7 @@ export type ExecutionStage = {
 
 export type ExecutionInfo = {
     fabrication: ExecutionStage;
-    installation: ExecutionStage & { event: { date: string; endDate: string; venue: string } };
+    installation: ExecutionStage & { delivery?: boolean; event: { date: string; endDate: string; venue: string } };
 };
 
 /* ---------------- Billing & Payments ---------------- */

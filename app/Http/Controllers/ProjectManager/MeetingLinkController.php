@@ -16,17 +16,25 @@ use Throwable;
  * The meeting link of an online consultation. When the customer books an online
  * consultation, the Project Manager pastes the meeting link (e.g. Google Meet) and sends it.
  * The link is saved on the booking (project_schedules.meeting_link) and emailed to the
- * customer; it is not required before recording the outcome, and it can be changed and
- * sent again.
+ * customer; it is not required before recording the outcome.
+ *
+ * Once sent, the link is guarded against a second email going out by accident:
+ *   - a changed link is sent only when it differs from the one already sent;
+ *   - the same link is sent again only when asked for on purpose (resend);
+ *   - nothing is sent again within a minute of the last email (a double click).
  */
 class MeetingLinkController extends Controller
 {
     public const LINK_MAX = 500;
 
+    /** Seconds after an email before the link can be emailed again. */
+    public const RESEND_WAIT = 60;
+
     public function send(Request $request, Project $project): RedirectResponse
     {
         $data = $request->validate([
             'link' => ['required', 'url:https', 'max:'.self::LINK_MAX],
+            'resend' => ['sometimes', 'boolean'],
         ], [
             'link.required' => 'Paste the meeting link.',
             'link.url' => 'Enter a valid meeting link that starts with https://.',
@@ -51,6 +59,18 @@ class MeetingLinkController extends Controller
         }
 
         $link = trim($data['link']);
+        $resend = (bool) ($data['resend'] ?? false);
+        $previous = $booking->meeting_link ?: null;
+
+        if ($previous !== null && $link === $previous && ! $resend) {
+            throw ValidationException::withMessages(['link' => 'This is the same link you already sent.']);
+        }
+        if ($resend && $link !== $previous) {
+            throw ValidationException::withMessages(['link' => 'The link was changed. Send it as a new link instead.']);
+        }
+        if ($booking->meeting_link_sent_at !== null && $booking->meeting_link_sent_at->gt(now()->subSeconds(self::RESEND_WAIT))) {
+            throw ValidationException::withMessages(['link' => 'The link was just emailed. Wait a minute before sending it again.']);
+        }
 
         // Emailed first; saved only once the email went out.
         try {
@@ -59,6 +79,7 @@ class MeetingLinkController extends Controller
                 'project' => (string) $project->project_code,
                 'when' => $booking->start_datetime->format('l, M j, Y g:i A'),
                 'link' => $link,
+                'changed' => $previous !== null && $link !== $previous,
                 'manager' => $project->projectManager?->full_name ?? 'Project Manager',
             ]));
         } catch (Throwable $e) {
@@ -66,7 +87,7 @@ class MeetingLinkController extends Controller
             throw ValidationException::withMessages(['link' => 'The email could not be sent. Check the mail settings and try again.']);
         }
 
-        $booking->update(['meeting_link' => $link]);
+        $booking->update(['meeting_link' => $link, 'meeting_link_sent_at' => now()]);
 
         return back();
     }
@@ -74,7 +95,7 @@ class MeetingLinkController extends Controller
     /**
      * How and where the booked consultation is held, for the consultation step.
      *
-     * @return array{mode: string, place: string|null, link: string|null}
+     * @return array{mode: string, place: string|null, link: string|null, sentAt: string|null}
      */
     public static function page(ProjectSchedule $booking): array
     {
@@ -82,6 +103,7 @@ class MeetingLinkController extends Controller
             'mode' => $booking->meeting_mode === ProjectSchedule::MODE_ONLINE ? 'Online' : 'Face to face',
             'place' => $booking->meeting_place ?: null, // face to face only
             'link' => $booking->meeting_link ?: null,
+            'sentAt' => $booking->meeting_link_sent_at?->toIso8601String(),
         ];
     }
 }

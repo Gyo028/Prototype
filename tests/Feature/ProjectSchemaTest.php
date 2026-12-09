@@ -25,6 +25,7 @@ test('the project tables follow the ERD column names', function () {
         'project_code', // "PRJ-S-26-0001"
         'status_remarks', 'status_changed_at', // added for PM status changes
         'design_deadline', // added for the Design Specialist's Assigned Projects (Dec 4)
+        'site_scope', // set up and pull out | set up only | delivery (Dec 9)
     ]);
     expect(Schema::getColumnListing('project_schedules'))->toEqualCanonicalizing([
         'schedule_id', 'project_id', 'schedule_type', 'start_datetime', 'end_datetime', 'schedule_status', 'remarks',
@@ -34,6 +35,7 @@ test('the project tables follow the ERD column names', function () {
         'meeting_place', // added for face-to-face consultations (where to meet)
         'assigned_employee_id', 'activity', 'work_order_instructions', 'work_order_sent_at', // added for work orders (Backlog #33)
         'meeting_link', // added for online meeting links
+        'meeting_link_sent_at', // when the meeting link was last emailed (Dec 9)
         'instructions_file_name', 'instructions_file_path', 'work_order_pdf_path', // added for work order files
         'needs_reschedule', // added for moving the event date
     ]);

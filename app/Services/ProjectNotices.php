@@ -6,6 +6,7 @@ use App\Http\Controllers\Customer\RequestController as CustomerRequestController
 use App\Mail\NoticeMail;
 use App\Enums\Role;
 use App\Models\Billing;
+use App\Models\Customer;
 use App\Models\DesignProposal;
 use App\Models\EventDateChange;
 use App\Models\ProjectSchedule;
@@ -15,13 +16,15 @@ use Carbon\CarbonInterface;
 use Illuminate\Mail\Mailable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
+use Inertia\Inertia;
 use Throwable;
 
 /**
  * Sends the Project Manager side's email notices.
  * A notice is sent after the action is saved, and a failed email never undoes the action:
- * it is logged in storage/logs/laravel.log instead. The work order email is different:
- * there the email is the action, so it must succeed first.
+ * it is logged in storage/logs/laravel.log, and the staff member who did the action is
+ * warned on screen (the "mailWarning" flash) so they can reach the person another way.
+ * The work order email is different: there the email is the action, so it must succeed first.
  */
 class ProjectNotices
 {
@@ -29,13 +32,21 @@ class ProjectNotices
     public static function toCustomer(Project $project, NoticeMail $mail): bool
     {
         $project->loadMissing('serviceRequest.customer.user');
+        $customer = $project->serviceRequest?->customer;
 
-        return self::send($project->serviceRequest?->customer?->user?->email, $mail);
+        return self::send($customer?->user?->email, $mail, $customer);
     }
 
-    public static function send(?string $email, Mailable $mail): bool
+    /**
+     * Sends one email. Returns false when nothing was sent; the staff member on screen is
+     * then warned. Pass the customer when the email is theirs, so the warning gives their
+     * contact details.
+     */
+    public static function send(?string $email, Mailable $mail, ?Customer $customer = null): bool
     {
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            self::warn($mail, null, $customer);
+
             return false;
         }
 
@@ -45,9 +56,39 @@ class ProjectNotices
             return true;
         } catch (Throwable $e) {
             report($e);
+            self::warn($mail, $email, $customer);
 
             return false;
         }
+    }
+
+    /**
+     * Tells the staff member who did the action that its email did not go out. Only on a
+     * staff request: scheduled reminders have no one to tell (they stay in the log), and
+     * customers never see staff warnings.
+     */
+    private static function warn(Mailable $mail, ?string $email, ?Customer $customer): void
+    {
+        $user = request()->user();
+        if (! request()->hasSession() || $user === null || $user->role === Role::Customer) {
+            return;
+        }
+
+        $subject = method_exists($mail, 'envelope') ? (string) $mail->envelope()->subject : '';
+        $what = $subject !== '' ? "The email \u{201C}{$subject}\u{201D}" : 'The email';
+
+        if ($customer !== null) {
+            $reach = array_values(array_filter([$email, $customer->contact_number]));
+            $description = ($email === null ? 'The customer has no email address on file, so nothing was sent.' : "{$what} couldn't be sent.")
+                .' They can still see the update in their account.'
+                .($reach ? ' You can reach them at '.implode(' or ', $reach).'.' : '');
+            $title = "Saved, but the customer wasn't emailed";
+        } else {
+            $description = $email === null ? 'There is no email address on file, so nothing was sent.' : "{$what} to {$email} couldn't be sent.";
+            $title = "Saved, but the email wasn't sent";
+        }
+
+        Inertia::flash('mailWarning', ['title' => $title, 'description' => $description]);
     }
 
     /** "₱12,500.00" */
@@ -351,7 +392,7 @@ class ProjectNotices
     public static function phaseRescheduled(Project $project, string $phase, CarbonInterface $start, CarbonInterface $end, string $reason): void
     {
         $project->loadMissing('serviceRequest.customer');
-        $title = $phase === ProjectSchedule::TYPE_INSTALLATION ? 'Installation' : 'Fabrication';
+        $title = $phase === ProjectSchedule::TYPE_INSTALLATION ? ($project->isDeliveryOnly() ? 'Delivery' : 'Installation') : 'Fabrication';
 
         self::toCustomer($project, new NoticeMail(
             subjectLine: "{$title} rescheduled · {$project->project_code}",
@@ -377,7 +418,7 @@ class ProjectNotices
     public static function deadlineReminder(ProjectSchedule $schedule): bool
     {
         $head = $schedule->assignedEmployee;
-        $title = $schedule->schedule_type === ProjectSchedule::TYPE_INSTALLATION ? 'Installation' : 'Fabrication';
+        $title = $schedule->schedule_type === ProjectSchedule::TYPE_INSTALLATION ? ($schedule->project->isDeliveryOnly() ? 'Delivery' : 'Installation') : 'Fabrication';
         $code = (string) $schedule->project->project_code;
 
         return self::send($head?->email, new NoticeMail(

@@ -209,7 +209,9 @@ test('the calendar shows every milestone of the month, without cancelled booking
     $byType = collect($props['milestones'])->groupBy('type')->map->count()->all();
 
     expect($props['month'])->toBe($month->format('Y-m'))
-        ->and($byType)->toBe(['consultation' => 1, 'ocular' => 1, 'fabrication' => 1, 'installation' => 1, 'event' => 1])
+        // Egress (pull-out) shows on the event's last day once installation is scheduled.
+        ->and($byType)->toBe(['consultation' => 1, 'ocular' => 1, 'fabrication' => 1, 'installation' => 1, 'event' => 1, 'egress' => 1])
+        ->and(collect($props['milestones'])->firstWhere('type', 'egress')['startDate'])->toBe($month->copy()->addDays(14)->toDateString())
         ->and(collect($props['milestones'])->firstWhere('type', 'consultation')['time'])->toBe('10:00')
         ->and(collect($props['milestones'])->firstWhere('type', 'fabrication')['endDate'])->toBe($month->copy()->addDays(12)->toDateString());
 

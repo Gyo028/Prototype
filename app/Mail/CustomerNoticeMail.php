@@ -9,7 +9,8 @@ use Illuminate\Mail\Mailables\Envelope;
 
 /**
  * A short email to the customer in the branded layout (mail.layout): a coloured badge,
- * a heading, one paragraph, the project's details and one button. Used for the
+ * a heading, one paragraph, the project's details and where to find it after signing in
+ * (WhereToFind; customer emails carry no links back to the website). Used for the
  * consultation reminder and cancellations (ConsultationDeadlines).
  */
 class CustomerNoticeMail extends Mailable

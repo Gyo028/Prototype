@@ -13,6 +13,12 @@ export type FlashToast = {
     message: string;
 };
 
+/** A saved action whose email did not go out (ProjectNotices). */
+export type FlashMailWarning = {
+    title: string;
+    description: string;
+};
+
 export type AuthLayoutProps = {
     children?: ReactNode;
     name?: string;

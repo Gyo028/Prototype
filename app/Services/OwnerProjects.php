@@ -209,8 +209,10 @@ class OwnerProjects
             'quotation' => [
                 'items' => $d->items->map(fn ($i) => [
                     'id' => 'item-'.$i->item_id,
+                    'section' => $i->section ?: 'decor',
                     'description' => $i->item_name,
                     'quantity' => (int) $i->quantity,
+                    'unit' => $i->unit,
                     'unitPrice' => (float) $i->unit_price,
                 ])->values()->all(),
                 'discount' => 0,

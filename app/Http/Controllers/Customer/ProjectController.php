@@ -413,6 +413,8 @@ class ProjectController extends Controller
         return [
             'fabrication' => $stage(ProjectSchedule::TYPE_FABRICATION),
             'installation' => $stage(ProjectSchedule::TYPE_INSTALLATION) + [
+                // A delivery-only custom project: the stage is the delivery of the items.
+                'delivery' => $project->isDeliveryOnly(),
                 'event' => [
                     'date' => $request->start_date->toDateString(),
                     'endDate' => $request->end_date->toDateString(),
@@ -542,6 +544,7 @@ class ProjectController extends Controller
             'quotationAmount' => (float) $p->quotation_amount,
             'items' => $p->items->map(fn ($i) => [
                 'id' => $i->item_id,
+                'section' => $i->section ?: 'decor',
                 'name' => $i->item_name,
                 'description' => $i->description,
                 'quantity' => $i->quantity,

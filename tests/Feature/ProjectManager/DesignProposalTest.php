@@ -177,6 +177,47 @@ test('approving saves the finalized quotation and the decision; the Owner review
         ->and($page['review']['reviewedBy'])->toBe('Paolo Reyes');
 });
 
+test('the PM adds logistics and venue lines when finalizing; they come after the design and decor lines', function () {
+    $lines = array_map(fn ($l) => $l + ['section' => 'decor'], dpLines($this->proposal));
+    $lines[0]['unit'] = 'lot';
+    // Sent first on purpose: the logistics lines are still saved after the decor lines.
+    array_unshift($lines, ['id' => 'item-new-1', 'section' => 'logistics', 'description' => 'Venue ingress/egress fee', 'quantity' => 1, 'unit' => 'lot', 'unitPrice' => 5000]);
+    $lines[] = ['id' => 'item-new-2', 'section' => 'logistics', 'description' => 'Trucking', 'quantity' => 2, 'unit' => 'trip', 'unitPrice' => 3500];
+
+    dpDecide($this, 'approve', ['quotation' => ['items' => $lines, 'discount' => 0]])->assertSessionHasNoErrors();
+
+    $items = $this->proposal->refresh()->items()->get();
+    expect($items->pluck('section')->all())->toBe(['decor', 'decor', 'logistics', 'logistics'])
+        ->and($items->pluck('item_name')->all())->toBe(['Stage backdrop', 'Flower arch', 'Venue ingress/egress fee', 'Trucking'])
+        ->and($items->pluck('unit')->all())->toBe(['lot', 'pc', 'lot', 'trip']) // a unit left out keeps its own
+        ->and((float) $this->proposal->quotation_amount)->toBe(162000.0);
+
+    $page = pmDpPage($this)['designProposal'];
+    expect($page['quotation']['items'][2])->toMatchArray(['section' => 'logistics', 'description' => 'Venue ingress/egress fee', 'unit' => 'lot']);
+});
+
+test('the logistics section may be empty, but design and decor needs a line', function () {
+    $logistics = [['id' => 'item-new-1', 'section' => 'logistics', 'description' => 'Trucking', 'quantity' => 1, 'unit' => 'trip', 'unitPrice' => 3500]];
+    dpDecide($this, 'approve', ['quotation' => ['items' => $logistics, 'discount' => 0]])->assertSessionHasErrors('quotation');
+
+    dpDecide($this, 'approve', ['quotation' => ['items' => dpLines($this->proposal), 'discount' => 0]])->assertSessionHasNoErrors();
+    expect($this->proposal->refresh()->items()->where('section', 'logistics')->count())->toBe(0);
+});
+
+test('a new version is offered the logistics lines of the last approved version', function () {
+    $lines = dpLines($this->proposal);
+    $lines[] = ['id' => 'item-new-1', 'section' => 'logistics', 'description' => 'Venue ingress/egress fee', 'quantity' => 1, 'unit' => 'lot', 'unitPrice' => 5000];
+    dpDecide($this, 'approve', ['quotation' => ['items' => $lines, 'discount' => 0]])->assertSessionHasNoErrors();
+    // The customer sent version 1 back; the designer submits version 2.
+    $this->proposal->update(['customer_decision' => DesignProposal::REVISION_REQUESTED]);
+    pmDpProposal($this->project, $this->designer, 2);
+
+    $items = pmDpPage($this)['designProposal']['quotation']['items'];
+    expect($items)->toHaveCount(3)
+        ->and($items[2])->toMatchArray(['section' => 'logistics', 'description' => 'Venue ingress/egress fee', 'unit' => 'lot', 'unitPrice' => 5000.0])
+        ->and($items[2]['id'])->toStartWith('carried-');
+});
+
 test('approving emails the Owner that a proposal is waiting', function () {
     User::factory()->create(['role' => Role::Owner, 'email' => 'owner@example.com']);
 

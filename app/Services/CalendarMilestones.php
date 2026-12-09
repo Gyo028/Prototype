@@ -9,7 +9,8 @@ use Illuminate\Support\Carbon;
 
 /**
  * The milestone dates the Project Manager's and the Owner's calendars show: every
- * project's event, consultation, ocular visit, fabrication and installation. Bookings
+ * project's event, consultation, ocular visit, fabrication and installation, and the
+ * egress (pull-out) on the event's last day once installation is scheduled. Bookings
  * that were cancelled or moved are left out, and so are cancelled projects.
  *
  * Only the requested month (and the days around it that its grid shows) is loaded.
@@ -44,7 +45,8 @@ class CalendarMilestones
         $from = $month->copy()->subDays(7)->toDateString().' 00:00:00';
         $to = $month->copy()->endOfMonth()->addDays(14)->toDateString().' 23:59:59';
 
-        return ProjectSchedule::query()
+        $noEgress = [];
+        $milestones = ProjectSchedule::query()
             ->select(['schedule_id', 'project_id', 'schedule_type', 'schedule_status', 'start_datetime', 'end_datetime'])
             ->whereIn('schedule_type', array_keys(self::TYPES))
             ->where('schedule_status', '!=', ProjectSchedule::STATUS_CANCELLED)
@@ -52,14 +54,21 @@ class CalendarMilestones
             ->where('end_datetime', '>=', $from)
             ->whereHas('project', fn ($q) => $q->where('current_status_id', '!=', ProjectStatus::idFor(ProjectStatus::CANCELLED)))
             ->with([
-                'project:project_id,project_code,service_request_id',
+                'project:project_id,project_code,service_request_id,site_scope',
                 'project.serviceRequest:service_request_id,event_type_id,request_type,project_title',
                 'project.serviceRequest.eventType:event_type_id,event_type_name',
             ])
             ->orderBy('start_datetime')
             ->get()
-            ->map(function (ProjectSchedule $s) {
+            ->map(function (ProjectSchedule $s) use (&$noEgress) {
                 $type = self::TYPES[$s->schedule_type];
+                if (! $s->project->hasEgress()) {
+                    $noEgress[$s->project_id] = true;
+                }
+                // A delivery-only custom project's installation is its delivery.
+                if ($type === 'installation' && $s->project->isDeliveryOnly()) {
+                    $type = 'delivery';
+                }
                 // Appointments have a time; the event and the work phases span whole days.
                 $timed = in_array($type, ['consultation', 'ocular'], true);
 
@@ -74,6 +83,36 @@ class CalendarMilestones
                     'time' => $timed ? $s->start_datetime->format('H:i') : null,
                 ];
             })
+            ->values();
+
+        return $milestones->concat($this->egress($milestones->all(), $noEgress))->values()->all();
+    }
+
+    /**
+     * Egress (pull-out): not a schedule of its own. It is the last day of each shown event
+     * whose project has its installation scheduled, unless the client keeps the decor or it
+     * is only delivered. Its id is the event's, negated.
+     *
+     * @param  list<array<string, mixed>>  $milestones
+     * @param  array<int, true>  $noEgress  projects without egress, by id
+     * @return list<array<string, mixed>>
+     */
+    private function egress(array $milestones, array $noEgress): array
+    {
+        $events = collect($milestones)->where('type', 'event')->reject(fn (array $e) => isset($noEgress[$e['projectId']]));
+        if ($events->isEmpty()) {
+            return [];
+        }
+
+        $installed = ProjectSchedule::query()
+            ->where('schedule_type', ProjectSchedule::TYPE_INSTALLATION)
+            ->where('schedule_status', '!=', ProjectSchedule::STATUS_CANCELLED)
+            ->whereIn('project_id', $events->pluck('projectId')->unique()->all())
+            ->pluck('project_id')
+            ->flip();
+
+        return $events->filter(fn (array $e) => $installed->has($e['projectId']))
+            ->map(fn (array $e) => ['id' => -$e['id'], 'type' => 'egress', 'startDate' => $e['endDate'], 'time' => null] + $e)
             ->values()
             ->all();
     }

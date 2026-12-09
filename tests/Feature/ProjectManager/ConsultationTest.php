@@ -116,16 +116,16 @@ function csPayload(array $overrides = []): array
     ], $overrides);
 }
 
-/** Moves the booked consultation to an hour ago, so its outcome can be recorded. */
+/** Moves the booked consultation to two hours ago (ended an hour ago), so its outcome can be recorded. */
 function csStart($test): void
 {
     $test->booking->update([
-        'start_datetime' => now('Asia/Manila')->subHour()->format('Y-m-d H:i:s'),
-        'end_datetime' => now('Asia/Manila')->format('Y-m-d H:i:s'),
+        'start_datetime' => now('Asia/Manila')->subHours(2)->format('Y-m-d H:i:s'),
+        'end_datetime' => now('Asia/Manila')->subHour()->format('Y-m-d H:i:s'),
     ]);
 }
 
-/** Saves an outcome; the consultation is started first unless $started is false. */
+/** Saves an outcome; the consultation is moved into the past first unless $started is false. */
 function csSave($test, array $payload, bool $started = true)
 {
     if ($started && $test->booking->fresh()?->schedule_status === ProjectSchedule::STATUS_CONFIRMED) {
@@ -295,10 +295,17 @@ test('a consultation cannot be recorded before the customer books it', function 
         ->assertSessionHasErrors('outcome');
 });
 
-test('the outcome can only be recorded once the consultation has started', function () {
+test('the outcome can only be recorded once the consultation has ended', function () {
     // The booking is tomorrow at 10:00.
     csSave($this, csPayload(), started: false)->assertSessionHasErrors('outcome');
     csSave($this, ['outcome' => 'Customer did not attend', 'summary' => 'No show.'], started: false)->assertSessionHasErrors('outcome');
+
+    // Still going: started 30 minutes ago, ends in 30 minutes.
+    $this->booking->update([
+        'start_datetime' => now('Asia/Manila')->subMinutes(30)->format('Y-m-d H:i:s'),
+        'end_datetime' => now('Asia/Manila')->addMinutes(30)->format('Y-m-d H:i:s'),
+    ]);
+    csSave($this, csPayload(), started: false)->assertSessionHasErrors('outcome');
     expect($this->booking->fresh()->schedule_status)->toBe(ProjectSchedule::STATUS_CONFIRMED);
 
     csSave($this, csPayload())->assertSessionHasNoErrors();
@@ -335,7 +342,8 @@ test('the page sends the booking, from when it can be recorded, and the earlier 
         ->assertInertia(fn (Assert $page) => $page
             ->where('project.consultationBooking.startTime', '10:00')
             ->where('project.consultationBooking.mode', 'online')
-            ->where('project.consultationBooking.recordFrom', fn ($at) => str_starts_with($at, now()->addDay()->toDateString().'T10:00:00'))
+            // Recording opens when the consultation ends (10:00 to 11:00).
+            ->where('project.consultationBooking.recordFrom', fn ($at) => str_starts_with($at, now()->addDay()->toDateString().'T11:00:00'))
             ->where('project.consultationHistory.0.remarks', 'Rescheduled: Customer asked to move it.')
             ->where('project.requestId', $this->project->service_request_id));
 });
@@ -518,6 +526,36 @@ test('the meeting link of an online consultation is emailed and saved', function
     $this->actingAs($this->pm)->get(route('project-manager.projects.show', $this->project))
         ->assertInertia(fn (Assert $page) => $page->where('project.consultationMeeting.mode', 'Online')
             ->where('project.consultationMeeting.link', 'https://meet.google.com/abc-defg-hij'));
+});
+
+test('a sent meeting link is not emailed again by accident', function () {
+    Mail::fake();
+    $send = fn (string $link, bool $resend = false) => $this->actingAs($this->pm)
+        ->patch(route('project-manager.projects.consultation.meeting-link', $this->project), ['link' => $link, 'resend' => $resend]);
+
+    $send('https://meet.google.com/abc-defg-hij')->assertSessionHasNoErrors();
+    expect($this->booking->fresh()->meeting_link_sent_at)->not->toBeNull();
+
+    // Within a minute of the email: nothing goes out again, even on purpose.
+    $send('https://meet.google.com/abc-defg-hij', true)->assertSessionHasErrors('link');
+    $this->travel(2)->minutes();
+
+    // The same link is refused unless it is resent on purpose; a resend must keep the link.
+    $send('https://meet.google.com/abc-defg-hij')->assertSessionHasErrors(['link' => 'This is the same link you already sent.']);
+    $send('https://meet.google.com/xyz-pqrs-tuv', true)->assertSessionHasErrors('link');
+    Mail::assertSent(MeetingLinkMail::class, 1);
+
+    $send('https://meet.google.com/abc-defg-hij', true)->assertSessionHasNoErrors();
+    Mail::assertSent(MeetingLinkMail::class, 2);
+    $this->travel(2)->minutes();
+
+    // A changed link replaces the old one, and its email says so.
+    $send('https://meet.google.com/xyz-pqrs-tuv')->assertSessionHasNoErrors();
+    Mail::assertSent(MeetingLinkMail::class, fn (MeetingLinkMail $m) => $m->meeting['link'] === 'https://meet.google.com/xyz-pqrs-tuv' && $m->meeting['changed'] === true);
+    expect($this->booking->fresh()->meeting_link)->toBe('https://meet.google.com/xyz-pqrs-tuv');
+
+    $this->actingAs($this->pm)->get(route('project-manager.projects.show', $this->project))
+        ->assertInertia(fn (Assert $page) => $page->whereType('project.consultationMeeting.sentAt', 'string'));
 });
 
 test('a face-to-face consultation gets no meeting link', function () {

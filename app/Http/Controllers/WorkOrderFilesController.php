@@ -54,7 +54,7 @@ class WorkOrderFilesController extends Controller
                 'version' => $design->version_number,
                 'files' => $design->files->map(fn (DesignProposalFile $f) => ['label' => $label($f), 'name' => $f->file_name] + $links('design', $f->proposal_file_id))->values()->all(),
                 'link' => $design->external_link,
-                'items' => $design->items->sortBy('sort_order')->map(fn ($i) => ['name' => $i->item_name, 'quantity' => (int) $i->quantity, 'unit' => $i->unit])->values()->all(),
+                'items' => $design->items->where('section', '!=', 'logistics')->sortBy('sort_order')->map(fn ($i) => ['name' => $i->item_name, 'quantity' => (int) $i->quantity, 'unit' => $i->unit])->values()->all(),
             ] : null,
             'site' => $replaced ? [] : $orders->siteFiles($schedule)->map(fn (AppointmentOutcomeFile $f) => [
                 'label' => $f->file_type === AppointmentOutcomeFile::TYPE_REPORT ? 'Site assessment report' : 'Venue photo',

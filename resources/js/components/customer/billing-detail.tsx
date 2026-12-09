@@ -13,7 +13,7 @@ import {
     X,
     XCircle,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { BillStatePill } from '@/components/customer/bill-card';
 import BillPaymentPanel from '@/components/customer/bill-payment-panel';
@@ -42,7 +42,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
  * rejected, with remarks and a new due date.
  */
 
-type QuotationItem = { name: string; note: string | null; quantity: number; unitPrice: number | null; subtotal: number | null };
+type QuotationItem = {
+    name: string;
+    note: string | null;
+    quantity: number;
+    unit?: string | null;
+    unitPrice: number | null;
+    subtotal: number | null;
+    section?: 'decor' | 'logistics';
+};
 
 /** What the bill is a share of; null for additional charges. */
 export type BillBasis = {
@@ -343,22 +351,36 @@ function QuotationDialog({
                         </thead>
                         <tbody className="divide-y divide-black/10">
                             {q.items.map((item, i) => (
-                                <tr key={i} className="align-top">
-                                    <td className="px-3 py-2">
-                                        <span className="block font-semibold text-ink">{item.name}</span>
-                                        {item.note && <span className="block text-xs text-ink-soft">{item.note}</span>}
-                                        <span className="block text-xs text-ink-soft sm:hidden">
-                                            {item.quantity} × {item.unitPrice === null ? 'to be priced' : peso(item.unitPrice)}
-                                        </span>
-                                    </td>
-                                    <td className="hidden px-3 py-2 text-right text-ink sm:table-cell">{item.quantity}</td>
-                                    <td className="hidden px-3 py-2 text-right whitespace-nowrap text-ink sm:table-cell">
-                                        {item.unitPrice === null ? '—' : peso(item.unitPrice)}
-                                    </td>
-                                    <td className="px-3 py-2 text-right font-semibold whitespace-nowrap text-ink">
-                                        {item.subtotal === null ? '—' : peso(item.subtotal)}
-                                    </td>
-                                </tr>
+                                <Fragment key={i}>
+                                    {sectionHeading(q.items, i) && (
+                                        <tr className="bg-neutral-50">
+                                            <th
+                                                colSpan={4}
+                                                className="px-3 py-1.5 text-left text-xs font-bold tracking-wide text-gold-dark uppercase"
+                                            >
+                                                {sectionHeading(q.items, i)}
+                                            </th>
+                                        </tr>
+                                    )}
+                                    <tr className="align-top">
+                                        <td className="px-3 py-2">
+                                            <span className="block font-semibold text-ink">{item.name}</span>
+                                            {item.note && <span className="block text-xs text-ink-soft">{item.note}</span>}
+                                            <span className="block text-xs text-ink-soft sm:hidden">
+                                                {item.quantity} {item.unit ?? ''} × {item.unitPrice === null ? 'to be priced' : peso(item.unitPrice)}
+                                            </span>
+                                        </td>
+                                        <td className="hidden px-3 py-2 text-right whitespace-nowrap text-ink sm:table-cell">
+                                            {item.quantity} {item.unit ?? ''}
+                                        </td>
+                                        <td className="hidden px-3 py-2 text-right whitespace-nowrap text-ink sm:table-cell">
+                                            {item.unitPrice === null ? '—' : peso(item.unitPrice)}
+                                        </td>
+                                        <td className="px-3 py-2 text-right font-semibold whitespace-nowrap text-ink">
+                                            {item.subtotal === null ? '—' : peso(item.subtotal)}
+                                        </td>
+                                    </tr>
+                                </Fragment>
                             ))}
                         </tbody>
                         <tfoot className="border-t border-black/10">
@@ -598,4 +620,16 @@ function DisputeDialog({
             </DialogContent>
         </Dialog>
     );
+}
+
+/**
+ * The heading to show above a quotation line: "Design and decor" above the first line and
+ * "Logistics and venue" above the first logistics line, only when the quotation has both.
+ */
+function sectionHeading(items: { section?: string | null }[], index: number): string | null {
+    if (!items.some((i) => i.section === 'logistics') || !items.some((i) => i.section !== 'logistics')) return null;
+    const logistics = items[index].section === 'logistics';
+    const previous = index > 0 ? items[index - 1].section === 'logistics' : null;
+    if (previous === logistics) return null;
+    return logistics ? 'Logistics and venue' : 'Design and decor';
 }
