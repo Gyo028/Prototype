@@ -5,7 +5,6 @@ use App\Models\Billing;
 use App\Models\Contract;
 use App\Models\DesignProposal;
 use App\Models\Employee;
-use App\Models\EmployeePosition;
 use App\Models\Project;
 use App\Models\ProjectSchedule;
 use App\Models\ProjectStatus;
@@ -19,23 +18,9 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 
 /*
- * The defense demo data: the base (Technical Admin, website, catalog), then one custom
- * project per step of the customer's flow, using the staff the Technical Admin created.
+ * The defense demo data: the role accounts (role@example.com), the staff records, the
+ * website and catalog, then one custom project per step of the customer's flow.
  */
-
-function ddStaff(Role $role, string $position, string $first): Employee
-{
-    $user = $role === Role::Customer ? null : User::factory()->create(['role' => $role, 'name' => "{$first} Staff"]);
-
-    return Employee::create([
-        'user_id' => $user?->id,
-        'position_id' => EmployeePosition::where('position_name', $position)->value('position_id'),
-        'first_name' => $first,
-        'last_name' => 'Staff',
-        'contact_number' => '0918'.random_int(1000000, 9999999),
-        'email' => strtolower($first).'@gmail.com',
-    ]);
-}
 
 beforeEach(function () {
     Storage::fake();
@@ -44,20 +29,32 @@ beforeEach(function () {
     $this->seed(DefenseBaseSeeder::class);
 });
 
-test('the demo seeder waits for the staff the Technical Admin creates', function () {
+test('every role gets its example.com account and the staff get employee records', function () {
+    foreach (Role::cases() as $role) {
+        $user = User::query()->where('email', $role->value.'@example.com')->first();
+
+        expect($user)->not->toBeNull()
+            ->and($user->role)->toBe($role)
+            ->and($user->email_verified_at)->not->toBeNull();
+    }
+
+    foreach (['Project Manager', 'Design Specialist', 'Fabrication Head', 'Installation Head'] as $position) {
+        expect(Employee::query()
+            ->where('employee_status', Employee::STATUS_ACTIVE)
+            ->whereHas('position', fn ($q) => $q->where('position_name', $position))
+            ->exists())->toBeTrue();
+    }
+});
+
+test('the demo seeder does not run twice on the same data', function () {
+    $count = ServiceRequest::query()->count();
+
     $this->seed(DefenseDemoSeeder::class);
 
-    expect(ServiceRequest::query()->count())->toBe(0);
+    expect(ServiceRequest::query()->count())->toBe($count);
 });
 
 test('every step is where the demo needs it', function () {
-    ddStaff(Role::ProjectManager, 'Project Manager', 'Paolo');
-    ddStaff(Role::DesignSpecialist, 'Design Specialist', 'Bianca');
-    ddStaff(Role::Customer, 'Fabrication Head', 'Mark');
-    ddStaff(Role::Customer, 'Installation Head', 'Nathan');
-
-    $this->seed(DefenseDemoSeeder::class);
-
     $project = fn (string $title) => Project::query()
         ->whereHas('serviceRequest', fn ($q) => $q->where('project_title', $title))
         ->with(['status', 'schedules', 'billings.payments', 'designProposals', 'contracts'])

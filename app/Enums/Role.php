@@ -32,10 +32,11 @@ enum Role: string
         return match ($this) {
             self::Customer => 'customer.dashboard',
             self::ProjectManager => 'project-manager.dashboard',
-            self::DesignSpecialist => 'design-specialist.projects', // no dashboard: straight to the table (Dec 4)
+            // These roles have no dashboard: they open on their projects table.
+            self::DesignSpecialist => 'design-specialist.projects',
+            self::Bookkeeper => 'bookkeeper.projects',
             self::TechnicalAdmin => 'technical-admin.dashboard',
             self::Owner => 'owner.dashboard',
-            self::Bookkeeper => 'bookkeeper.dashboard',
             default => 'dashboard',
         };
     }

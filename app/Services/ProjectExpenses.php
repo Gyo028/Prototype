@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Storage;
  */
 class ProjectExpenses
 {
-    /** Fields the Bookkeeper can edit, with the names shown in the history. */
+    /** Fields saved from the expense form, with the names shown in the history. */
     public const EDITABLE = [
         'project_id' => 'Project',
         'expense_type' => 'Category',

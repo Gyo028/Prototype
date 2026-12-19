@@ -35,14 +35,14 @@ use Illuminate\Support\Facades\Storage;
  * the request to the completed project, each with its data and files, plus the dates
  * that show as blocked when a standard event is requested live.
  *
- * Run after DefenseBaseSeeder and after the Technical Admin created the staff:
- *   php artisan db:seed --class=DefenseDemoSeeder
+ * DefenseBaseSeeder runs it after seeding the role accounts and the staff records:
+ *   php artisan migrate:fresh --seed --seeder=DefenseBaseSeeder
  *
- * It uses the staff already in the system (one active Project Manager, Design Specialist,
- * Fabrication Head and Installation Head; the Owner is optional), so their real emails get
- * the notices during the demo. Every seeded customer signs in with password "password".
- * Dates are relative to the day it runs: run it the day before or the morning of the
- * defense. It ends with a table of the dates to type in the live wedding demo.
+ * It uses the first active Project Manager, Design Specialist, Fabrication Head and
+ * Installation Head in the system (the Owner is optional). Every seeded customer signs in
+ * with password "password". Dates are relative to the day it runs: run it the day before
+ * or the morning of the defense. It ends with a table of the dates to type in the live
+ * wedding demo.
  * Files come from database/seeders/samples/defense (all marked SAMPLE - FOR DEMO ONLY).
  */
 class DefenseDemoSeeder extends ProjectSeeder
@@ -100,10 +100,9 @@ class DefenseDemoSeeder extends ProjectSeeder
         ]));
 
         if ($missing !== []) {
-            $this->command?->error('Missing in Technical Admin: '.implode(', ', $missing).'.');
-            $this->command?->line('Project Manager and Design Specialist: a login in User Accounts with that role, then a record in Employee Records linked to that login, with the same position.');
-            $this->command?->line('Fabrication Head and Installation Head: a record in Employee Records with that position and an email (no login needed).');
-            $this->command?->line('Every employee record must be active.');
+            $this->command?->error('Missing active staff: '.implode(', ', $missing).'.');
+            $this->command?->line('Run it through DefenseBaseSeeder, which seeds the role accounts and the staff records:');
+            $this->command?->line('php artisan migrate:fresh --seed --seeder=DefenseBaseSeeder');
 
             return;
         }
@@ -126,7 +125,7 @@ class DefenseDemoSeeder extends ProjectSeeder
         $this->command?->info('Live wedding demo: the dates to type');
         $this->command?->table(['Step', 'Use this'], $this->liveInputs);
         if (! User::query()->where('role_id', UserRole::idFor(Role::Owner->value))->exists()) {
-            $this->command?->warn('No Owner account yet: create one in Technical Admin to show the Owner review.');
+            $this->command?->warn('No Owner account: the Owner review cannot be shown.');
         }
     }
 

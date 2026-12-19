@@ -31,6 +31,7 @@ use App\Http\Controllers\Customer\RequestController as CustomerRequestController
 use App\Http\Controllers\Customer\VenueController;
 use App\Http\Controllers\DesignSpecialist;
 use App\Http\Controllers\Bookkeeper\ExpenseController;
+use App\Http\Controllers\Bookkeeper\ProjectController as BookkeeperProjectController;
 use App\Http\Controllers\Bookkeeper\FinancialReportController;
 use App\Http\Controllers\ProjectExpenseRecordController;
 use App\Http\Controllers\ProjectManager\ServiceRequestController as PmServiceRequestController;
@@ -313,15 +314,23 @@ Route::middleware(['auth', 'verified', 'role:bookkeeper'])
     ->prefix('bookkeeper')
     ->name('bookkeeper.')
     ->group(function () {
-        Route::inertia('/', 'bookkeeper/dashboard')->name('dashboard');
+        // No dashboard for this role: it opens on the Projects table.
+        Route::get('/', fn () => to_route('bookkeeper.projects'))->name('dashboard');
 
-        Route::get('/expenses', [ExpenseController::class, 'index'])->name('expenses.index');
-        Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
-        Route::post('/expenses/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
-        Route::patch('/expenses/{expense}/archive', [ExpenseController::class, 'archive'])->name('expenses.archive');
-        Route::patch('/expenses/{expense}/restore', [ExpenseController::class, 'restore'])->name('expenses.restore');
+        Route::get('/projects', [BookkeeperProjectController::class, 'index'])->name('projects');
+        Route::get('/projects/{project}', [BookkeeperProjectController::class, 'show'])->name('projects.show');
+        Route::post('/projects/{project}/expenses', [ExpenseController::class, 'store'])->name('projects.expenses.store');
+        Route::scopeBindings()->group(function () {
+            Route::post('/projects/{project}/expenses/{expense}', [ExpenseController::class, 'update'])->name('projects.expenses.update');
+            Route::patch('/projects/{project}/expenses/{expense}/archive', [ExpenseController::class, 'archive'])->name('projects.expenses.archive');
+            Route::patch('/projects/{project}/expenses/{expense}/restore', [ExpenseController::class, 'restore'])->name('projects.expenses.restore');
+        });
+        Route::get('/payments/{payment}/receipt', [PmPaymentController::class, 'receipt'])->name('payments.receipt');
 
         Route::get('/financial-reports', [FinancialReportController::class, 'index'])->name('financial-reports');
+        Route::get('/financial-reports/export/{format}', [FinancialReportController::class, 'export'])
+            ->whereIn('format', ['pdf', 'xlsx'])
+            ->name('financial-reports.export');
     });
 
 // An expense's receipt and change trail, viewable by the Bookkeeper, Owner and Project Manager.

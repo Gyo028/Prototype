@@ -8,8 +8,9 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * Recording or editing a project expense. The receipt is optional;
- * when sent while editing, it replaces the current one.
+ * Recording or editing a project expense from the project's folder (the project comes
+ * from the route). The receipt is optional; when sent while editing, it replaces the
+ * current one.
  */
 class ExpenseRequest extends FormRequest
 {
@@ -26,7 +27,6 @@ class ExpenseRequest extends FormRequest
         $maxKb = (int) config('expenses.receipt.max_mb', 5) * 1024;
 
         return [
-            'project_id' => ['required', 'integer', Rule::exists('projects', 'project_id')],
             'expense_type' => ['required', Rule::enum(ExpenseType::class)],
             'amount' => ['required', 'numeric', 'min:1', 'max:99999999.99'],
             'expense_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$today],
@@ -39,8 +39,6 @@ class ExpenseRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'project_id.required' => 'Choose the project this expense is for.',
-            'project_id.exists' => 'That project no longer exists.',
             'expense_date.before_or_equal' => 'The date can\'t be in the future.',
             'receipt.max' => 'The receipt must be '.config('expenses.receipt.max_mb', 5).' MB or smaller.',
             'receipt.mimes' => 'The receipt must be a PDF, JPG or PNG file.',
