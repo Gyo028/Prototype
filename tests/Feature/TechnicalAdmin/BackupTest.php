@@ -155,3 +155,21 @@ test('the same failure twice within 15 minutes is notified once', function () {
 
     expect($this->admin->notifications()->count())->toBe(2);
 });
+
+test('Back up now gives pg_dump its own restrict key, a new one each time', function () {
+    $keys = [];
+    Artisan::shouldReceive('call')->twice()->andReturnUsing(function () use (&$keys) {
+        $options = config('database.connections.pgsql_backup.dump.add_extra_option');
+        expect($options)->toStartWith('--schema=public --no-owner --no-privileges')
+            ->toMatch('/--restrict-key=[A-Za-z0-9]{32}$/');
+        preg_match('/--restrict-key=(\w+)/', $options, $m);
+        $keys[] = $m[1];
+
+        return 0;
+    });
+
+    $this->actingAs($this->admin)->post(route('technical-admin.backups.store'));
+    $this->actingAs($this->admin)->post(route('technical-admin.backups.store'));
+
+    expect($keys)->toHaveCount(2)->and($keys[0])->not->toBe($keys[1]);
+});

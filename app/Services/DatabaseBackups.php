@@ -7,6 +7,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Spatie\Backup\BackupDestination\Backup;
 use Spatie\Backup\BackupDestination\BackupDestination;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -114,6 +115,7 @@ class DatabaseBackups
             // Keep going if the page is closed, and allow time for a larger database.
             ignore_user_abort(true);
             set_time_limit(self::MAX_SECONDS);
+            $this->prepareDumpFromWeb();
 
             $exitCode = Artisan::call('backup:run', ['--only-db' => true]);
         } catch (Throwable $e) {
@@ -136,6 +138,34 @@ class DatabaseBackups
             'ok' => true,
             'message' => $newest ? 'Backup completed ('.$this->size((int) $newest->sizeInBytes()).').' : 'Backup completed.',
         ];
+    }
+
+    /**
+     * Prepares pg_dump for a backup started from the page.
+     *
+     * On Windows, pg_dump needs SystemRoot to look up the database's host name and to make
+     * its random "restrict key". The web server's process often lacks it, and the package
+     * starts pg_dump with only the variables that PHP lists in $_SERVER or $_ENV. So the
+     * Windows folder is put back in all three places. pg_dump is also given a fresh restrict
+     * key (alphanumeric, at most 63 characters), so it never has to make one itself.
+     */
+    private function prepareDumpFromWeb(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $folder = getenv('SystemRoot') ?: getenv('windir')
+                ?: ($_SERVER['SystemRoot'] ?? $_SERVER['SYSTEMROOT'] ?? 'C:\\Windows');
+
+            foreach (['SystemRoot', 'windir'] as $name) {
+                $value = getenv($name) ?: $folder;
+                putenv($name.'='.$value);
+                $_SERVER[$name] = $value;
+                $_ENV[$name] = $value;
+            }
+        }
+
+        $key = 'database.connections.pgsql_backup.dump.add_extra_option';
+        $options = (string) preg_replace('/\s*--restrict-key=\S+/', '', (string) config($key));
+        config([$key => trim($options.' --restrict-key='.Str::random(32))]);
     }
 
     /** Streams one backup's zip file, when it belongs to this app's backups. */
