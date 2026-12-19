@@ -9,8 +9,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Owner > Dashboard: cash flow, costs, cash in by bill type, collections and projects by
- * stage for a month, quarter or year (OwnerDashboard).
+ * Owner > Dashboard: cash flow, costs, cash in by bill type and collections for a month,
+ * quarter or year, plus projects by stage and customer feedback (OwnerDashboard).
  *
  * The header and the period picker come with the page; the figures come right after it
  * (deferred), with placeholders while they load. Changing the period reloads only them.
@@ -27,6 +27,7 @@ class DashboardController extends Controller
             'periods' => fn () => $dashboard->periods(),
             'finances' => Inertia::defer(fn () => $dashboard->finances($period)),
             'projectStages' => Inertia::defer(fn () => $dashboard->projects()),
+            'feedback' => Inertia::defer(fn () => $dashboard->feedback(), 'feedback'),
         ]);
     }
 }

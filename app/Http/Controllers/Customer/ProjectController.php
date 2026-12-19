@@ -25,6 +25,7 @@ use App\Services\DesignProposals;
 use App\Services\ExecutionSchedules;
 use App\Services\OcularVisitScheduler;
 use App\Services\ProjectProgress;
+use App\Services\ProjectReviews;
 use App\Services\ReservationFees;
 use App\Services\SiteAccessDocuments;
 use App\Support\PublicWebsite;
@@ -58,6 +59,7 @@ class ProjectController extends Controller
         private Contracts $contracts,
         private Billings $billings,
         private ExecutionSchedules $execution,
+        private ProjectReviews $reviews,
     ) {}
 
     public function index(Request $request): Response
@@ -221,6 +223,8 @@ class ProjectController extends Controller
             'design' => $step(['design'], fn () => $this->designData($project)),
             'contract' => $step(['contract'], fn () => $this->contractData($project)),
             'execution' => $step(['fabrication', 'installation'], fn () => $this->executionData($project)),
+            // The rating and review, on the Completed step (from the project row; no extra query).
+            'review' => fn () => $this->reviews->forCustomer($project),
         ]);
     }
 

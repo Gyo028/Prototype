@@ -1,5 +1,5 @@
 import { Deferred, Link, router } from '@inertiajs/react';
-import { ArrowDownRight, ArrowRight, ArrowUpRight } from 'lucide-react';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Star } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { CashFlowChart, Donut, Meter, StageBars } from './charts';
 import { DASHBOARD_URL, peso } from './types';
 import type {
+    Feedback,
     Finances,
     Period,
     PeriodOption,
@@ -40,6 +41,7 @@ export type DashboardProps = {
     periods: Record<PeriodType, PeriodOption[]>;
     finances?: Finances;
     projectStages?: ProjectStages;
+    feedback?: Feedback;
 };
 
 const PERIOD_TYPES: { value: PeriodType; label: string }[] = [
@@ -64,6 +66,7 @@ export default function OwnerDashboard({
     periods,
     finances,
     projectStages,
+    feedback,
 }: DashboardProps) {
     const [loading, setLoading] = useState(false);
 
@@ -219,7 +222,125 @@ export default function OwnerDashboard({
                     </div>
                 )}
             </Deferred>
+
+            <Deferred
+                data="feedback"
+                fallback={
+                    <div className={card}>
+                        <Skeleton className="h-5 w-40" />
+                        <Skeleton className="mt-5 h-24 w-full" />
+                    </div>
+                }
+            >
+                {() => <FeedbackPanel feedback={feedback!} />}
+            </Deferred>
         </div>
+    );
+}
+
+/* ---------------- Customer feedback ---------------- */
+
+function StarRow({
+    rating,
+    size = 'size-3.5',
+}: {
+    rating: number;
+    size?: string;
+}) {
+    return (
+        <span
+            className="inline-flex gap-0.5"
+            role="img"
+            aria-label={`${rating} out of 5 stars`}
+        >
+            {[1, 2, 3, 4, 5].map((n) => (
+                <Star
+                    key={n}
+                    className={cx(
+                        size,
+                        n <= Math.round(rating)
+                            ? 'fill-gold text-gold'
+                            : 'fill-black/10 text-black/10',
+                    )}
+                    aria-hidden="true"
+                />
+            ))}
+        </span>
+    );
+}
+
+/** All reviews so far (not the picked period): average, 1–5 breakdown and the two latest. */
+function FeedbackPanel({ feedback }: { feedback: Feedback }) {
+    const max = Math.max(1, ...feedback.breakdown.map((b) => b.count));
+
+    return (
+        <section className={card}>
+            <PanelTitle title="Customer feedback" aside="All reviews" />
+            {feedback.count > 0 && (
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+                    <div className="flex items-center gap-5">
+                        <div className="shrink-0 text-center">
+                            <p className="text-ink text-4xl font-bold tabular-nums">
+                                {feedback.average}
+                            </p>
+                            <StarRow
+                                rating={feedback.average ?? 0}
+                                size="size-4"
+                            />
+                            <p className="text-ink-soft mt-1 text-xs">
+                                {feedback.count}{' '}
+                                {feedback.count === 1 ? 'review' : 'reviews'}
+                            </p>
+                        </div>
+                        <ul
+                            className="min-w-0 flex-1 space-y-1.5"
+                            aria-label="Reviews by star rating"
+                        >
+                            {feedback.breakdown.map((b) => (
+                                <li
+                                    key={b.stars}
+                                    className="text-ink-soft grid grid-cols-[14px_minmax(0,1fr)_24px] items-center gap-2 text-xs"
+                                >
+                                    <span>{b.stars}</span>
+                                    <span className="h-2 overflow-hidden rounded-full bg-black/[0.06]">
+                                        <span
+                                            className="bg-gold block h-full rounded-full"
+                                            style={{
+                                                width: `${(b.count / max) * 100}%`,
+                                            }}
+                                        />
+                                    </span>
+                                    <span className="text-ink text-right font-semibold tabular-nums">
+                                        {b.count}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                    <ul className="divide-y divide-black/10 border-t border-black/10 md:border-t-0">
+                        {feedback.latest.map((r) => (
+                            <li key={r.projectId} className="py-2.5 first:pt-0">
+                                <div className="flex flex-wrap items-center gap-x-2 text-sm">
+                                    <Link
+                                        href={`/owner/projects/${r.projectId}`}
+                                        className="text-ink font-semibold hover:underline"
+                                    >
+                                        {r.title}
+                                    </Link>
+                                    <StarRow rating={r.rating} />
+                                </div>
+                                <p className="text-ink-soft mt-0.5 line-clamp-2 text-sm">
+                                    {r.text
+                                        ? `“${r.text}”`
+                                        : 'No written review'}
+                                </p>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+            <Statement>{feedback.statement}</Statement>
+        </section>
     );
 }
 

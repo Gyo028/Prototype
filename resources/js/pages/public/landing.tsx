@@ -6,6 +6,7 @@ import LandingFooter from '@/components/public/landing/landing-footer';
 import LandingNav from '@/components/public/landing/landing-nav';
 import ServicesSection from '@/components/public/landing/services-section';
 import TestimonialsSection from '@/components/public/landing/testimonials-section';
+import type { FeaturedReview } from '@/components/public/landing/testimonials-section';
 import WorksSection from '@/components/public/landing/works-section';
 import type { CarouselPhoto, ServiceCard, SitePhoto } from '@/lib/public-site';
 
@@ -14,9 +15,11 @@ type LandingProps = {
     about: { paragraphs: string[]; photos: SitePhoto[] };
     services: ServiceCard[];
     carousel: CarouselPhoto[];
+    /** Featured customer reviews; empty keeps the default testimonials. */
+    testimonials?: FeaturedReview[];
 };
 
-export default function Landing({ hero, about, services, carousel }: LandingProps) {
+export default function Landing({ hero, about, services, carousel, testimonials = [] }: LandingProps) {
     return (
         <div className="min-h-screen bg-white font-sans text-black [&_h1]:font-heading [&_h2]:font-heading [&_h3]:font-heading">
             <Head title="Gr3at A's Events Styling & Services">
@@ -35,7 +38,7 @@ export default function Landing({ hero, about, services, carousel }: LandingProp
                 <AboutSection paragraphs={about.paragraphs} photos={about.photos} />
                 <ServicesSection services={services} />
                 <WorksSection works={carousel} />
-                <TestimonialsSection />
+                <TestimonialsSection featured={testimonials} />
             </main>
 
             <LandingFooter />

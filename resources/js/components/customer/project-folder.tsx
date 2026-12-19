@@ -32,6 +32,8 @@ import ConsultationPanel from '@/components/customer/consultation-panel';
 import ContractPanel from '@/components/customer/contract-panel';
 import DesignProposalPanel from '@/components/customer/design-proposal-panel';
 import ExecutionPanel from '@/components/customer/execution-panel';
+import ReviewPanel from '@/components/customer/review-panel';
+import type { ReviewInfo } from '@/components/customer/review-panel';
 import OcularVisitPanel from '@/components/customer/ocular-visit-panel';
 import { PHASE_LABELS, formatDay, fromISO, peso, statusText, statusTone } from '@/components/customer/project-types';
 import type {
@@ -98,6 +100,8 @@ type Props = {
     execution?: ExecutionInfo;
     availableSlots?: Record<string, string[]>;
     rules?: ConsultationRules;
+    /** The rating and review; null until the project is completed. */
+    review?: ReviewInfo | null;
 };
 
 const STATE_LABEL: Record<Step['state'], string> = {
@@ -123,6 +127,7 @@ export default function ProjectFolder({
     execution,
     availableSlots,
     rules,
+    review,
 }: Props) {
     const [selected, setSelected] = useState<StepKey>(currentStep);
     const containerRef = useRef<HTMLElement>(null);
@@ -280,6 +285,11 @@ export default function ProjectFolder({
                         <Deferred data="execution" fallback={<StepSkeleton />}>
                             {() => <ExecutionPanel kind={step.key as 'fabrication' | 'installation'} execution={execution!} />}
                         </Deferred>
+                    ) : step.key === 'completed' && review ? (
+                        <div className="space-y-4">
+                            <StepBody step={step} />
+                            <ReviewPanel projectId={project.id} review={review} />
+                        </div>
                     ) : (
                         <StepBody step={step} />
                     )}

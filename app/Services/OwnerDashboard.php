@@ -38,6 +38,7 @@ class OwnerDashboard
         private readonly FinancialReports $reports,
         private readonly Billings $billings,
         private readonly OwnerDashboardStatements $statements,
+        private readonly ProjectReviews $reviews,
     ) {}
 
     /**
@@ -193,6 +194,22 @@ class OwnerDashboard
             'ongoing' => (int) $ongoing,
             'completed' => $byStage['Completed'],
             'statement' => $this->statements->projects($stages),
+        ];
+    }
+
+    /**
+     * Customer feedback for the panel: all reviews so far, not the picked period (one month
+     * often has only one or two reviews).
+     *
+     * @return array<string, mixed>
+     */
+    public function feedback(): array
+    {
+        $summary = $this->reviews->summary();
+
+        return [
+            ...$summary,
+            'statement' => $this->statements->feedback($summary['count'], $summary['average'], $summary['breakdown']),
         ];
     }
 

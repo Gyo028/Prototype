@@ -17,6 +17,7 @@ use App\Http\Controllers\TechnicalAdmin\DesignThemeController;
 use App\Http\Controllers\TechnicalAdmin\LayoutAssetController;
 use App\Http\Controllers\TechnicalAdmin\DashboardController;
 use App\Http\Controllers\TechnicalAdmin\DemoModeController;
+use App\Http\Controllers\Customer\ReviewController as CustomerReviewController;
 use App\Http\Controllers\Customer\ServiceRequestController;
 use App\Http\Controllers\Customer\ProjectController as CustomerProjectController;
 use App\Http\Controllers\Customer\BillingController as CustomerBillingController;
@@ -56,6 +57,7 @@ use App\Http\Controllers\ProjectManager\ExecutionScheduleController as PmExecuti
 use App\Http\Controllers\ProjectManager\CalendarController as PmCalendarController;
 use App\Http\Controllers\ProjectManager\BillingController as PmBillingController;
 use App\Http\Controllers\ProjectManager\DashboardController as PmDashboardController;
+use App\Http\Controllers\ProjectManager\ReviewController as PmReviewController;
 use App\Http\Controllers\ProjectManager\MeetingLinkController as PmMeetingLinkController;
 use App\Http\Controllers\ProjectManager\WorkOrderController as PmWorkOrderController;
 use App\Http\Controllers\PublicSiteController;
@@ -179,6 +181,8 @@ Route::middleware(['auth', 'verified', 'role:customer'])
         Route::get('requests/{serviceRequest}/summary', [CustomerRequestController::class, 'summary'])->name('requests.summary');
         Route::get('requests/{serviceRequest}/files/{file}', [CustomerRequestController::class, 'file'])->name('requests.files.show');
         Route::get('projects/{project}', [CustomerProjectController::class, 'show'])->name('projects.show');
+        // Rate and review a completed project
+        Route::post('projects/{project}/review', [CustomerReviewController::class, 'store'])->name('projects.review.store');
         Route::post('projects/{project}/consultation', [ConsultationController::class, 'store'])->name('projects.consultation.store');
         Route::patch('projects/{project}/consultation/reschedule', [ConsultationController::class, 'reschedule'])->name('projects.consultation.reschedule');
         Route::patch('projects/{project}/consultation/cancel', [ConsultationController::class, 'cancel'])->name('projects.consultation.cancel');
@@ -276,6 +280,9 @@ Route::middleware(['auth', 'verified', 'role:project_manager'])
         Route::get('billing-payments/bills/{billing}', [PmBillingController::class, 'show'])->name('billing-payments.bill');
         // The calendar of every project's milestones
         Route::get('calendar', [PmCalendarController::class, 'index'])->name('calendar');
+        // Customer reviews, and featuring them on the website
+        Route::get('reviews', [PmReviewController::class, 'index'])->name('reviews');
+        Route::patch('reviews/{project}/feature', [PmReviewController::class, 'feature'])->name('reviews.feature');
     });
 
 Route::middleware(['auth', 'verified', 'role:design_specialist'])

@@ -1,5 +1,7 @@
 import { Star } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 import { cn } from '@/lib/utils';
 
@@ -12,7 +14,17 @@ type Review = {
     avatarColor: string;
 };
 
-const reviews: Review[] = [
+/** A featured customer review, from the server. */
+export type FeaturedReview = { name: string; role: string; quote: string; rating: number };
+
+/** Avatar colours for featured reviews, in turn. */
+const AVATAR_COLORS = ['bg-[#B8946A]', 'bg-[#8B6914]', 'bg-[#A0826D]', 'bg-[#6B5B4B]'];
+
+/** Quotes longer than this get "Read more" (the card shows 4 lines). */
+const LONG_QUOTE = 160;
+
+/** Shown until reviews are featured from Project Manager > Reviews. */
+const defaultReviews: Review[] = [
     {
         name: 'Jessica Tan',
         role: 'Corporate Event Client',
@@ -83,15 +95,22 @@ function Avatar({ review }: { review: Review }) {
     );
 }
 
-function ReviewCard({ review }: { review: Review }) {
+function ReviewCard({ review, onReadMore }: { review: Review; onReadMore: () => void }) {
     return (
         <article className="relative flex h-full flex-col rounded-2xl bg-white px-6 pt-9 pb-5 text-center shadow-[0_6px_18px_-8px_rgba(120,90,40,0.25)] transition-shadow duration-500 hover:shadow-[0_0_26px_rgba(201,167,124,0.45)]">
             <Avatar review={review} />
             <p className="text-base font-semibold text-[#111111]">{review.name}</p>
             <p className="text-xs text-neutral-500">{review.role}</p>
-            <p className={`${quoteSerif} mt-3 flex-1 text-[13px] leading-[1.45] text-[#111111] italic`}>
-                &ldquo;{review.quote}&rdquo;
-            </p>
+            <div className="mt-3 flex-1">
+                <p className={`${quoteSerif} line-clamp-4 text-[13px] leading-[1.45] text-[#111111] italic`}>
+                    &ldquo;{review.quote}&rdquo;
+                </p>
+                {review.quote.length > LONG_QUOTE && (
+                    <button type="button" onClick={onReadMore} className="mt-1 text-xs font-semibold text-[#8B6914] hover:underline">
+                        Read more
+                    </button>
+                )}
+            </div>
             <Stars rating={review.rating} />
         </article>
     );
@@ -101,13 +120,16 @@ const COPIES = 6;
 const SPEED = 40; 
 const RESUME_DELAY = 2500; 
 
-export default function TestimonialsSection() {
+export default function TestimonialsSection({ featured = [] }: { featured?: FeaturedReview[] }) {
+    const reviews: Review[] =
+        featured.length > 0 ? featured.map((r, i) => ({ ...r, avatarColor: AVATAR_COLORS[i % AVATAR_COLORS.length] })) : defaultReviews;
+    const [reading, setReading] = useState<Review | null>(null);
     const scrollerRef = useRef<HTMLDivElement>(null);
     const ui = useRef({ hovering: false, dragging: false, resumeAt: 0, dragStartX: 0, dragStartScroll: 0 });
     const copyWidth = useRef(0);
 
     const items = Array.from({ length: COPIES }, (_, copy) =>
-        reviews.map((review) => ({ review, copy, key: `${copy}-${review.name}` })),
+        reviews.map((review, i) => ({ review, copy, key: `${copy}-${i}-${review.name}` })),
     ).flat();
 
     const pause = (ms = RESUME_DELAY) => {
@@ -199,6 +221,8 @@ export default function TestimonialsSection() {
                     }}
                     onPointerDown={(e) => {
                         if (e.pointerType !== 'mouse' || e.button !== 0) return;
+                        // Buttons inside the cards (Read more) keep their click.
+                        if ((e.target as HTMLElement).closest('button')) return;
                         const u = ui.current;
                         u.dragging = true;
                         u.dragStartX = e.clientX;
@@ -223,12 +247,29 @@ export default function TestimonialsSection() {
                     <div className="flex w-max">
                         {items.map(({ review, copy, key }) => (
                             <div key={key} className="w-[300px] shrink-0 pr-5 sm:w-[340px]" aria-hidden={copy > 0 ? true : undefined}>
-                                <ReviewCard review={review} />
+                                <ReviewCard review={review} onReadMore={() => setReading(review)} />
                             </div>
                         ))}
                     </div>
                 </div>
             </div>
+
+            <Dialog open={reading !== null} onOpenChange={(o) => !o && setReading(null)}>
+                <DialogContent className="max-w-md">
+                    {reading && (
+                        <>
+                            <DialogHeader>
+                                <DialogTitle>{reading.name}</DialogTitle>
+                                <DialogDescription>{reading.role}</DialogDescription>
+                            </DialogHeader>
+                            <Stars rating={reading.rating} />
+                            <p className={`${quoteSerif} text-sm leading-relaxed whitespace-pre-line text-[#111111] italic`}>
+                                &ldquo;{reading.quote}&rdquo;
+                            </p>
+                        </>
+                    )}
+                </DialogContent>
+            </Dialog>
         </section>
     );
 }

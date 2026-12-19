@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ProjectReviews;
 use App\Support\PublicWebsite;
 use App\Support\WebsiteDefaults;
 use Inertia\Inertia;
@@ -14,7 +15,10 @@ use Inertia\Response;
  */
 class PublicSiteController extends Controller
 {
-    public function __construct(private readonly PublicWebsite $site) {}
+    public function __construct(
+        private readonly PublicWebsite $site,
+        private readonly ProjectReviews $reviews,
+    ) {}
 
     public function landing(): Response
     {
@@ -23,6 +27,8 @@ class PublicSiteController extends Controller
             'about' => $this->site->about(),
             'services' => $this->site->serviceCards(),
             'carousel' => $this->site->carousel(),
+            // Featured customer reviews (cached); empty keeps the default testimonials.
+            'testimonials' => $this->reviews->forWebsite(),
         ]);
     }
 

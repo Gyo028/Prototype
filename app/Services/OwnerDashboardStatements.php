@@ -225,6 +225,35 @@ class OwnerDashboardStatements
         return implode(' ', $sentences);
     }
 
+    /**
+     * Customer reviews so far: how many, the average and how many gave 5 stars.
+     *
+     * @param  list<array{stars: int, count: int}>  $breakdown
+     */
+    public function feedback(int $count, ?float $average, array $breakdown): string
+    {
+        if ($count === 0 || $average === null) {
+            return 'No customer reviews yet.';
+        }
+
+        $five = array_column($breakdown, 'count', 'stars')[5] ?? 0;
+        $first = $count === 1
+            ? '1 customer has left a review, rating us '.$this->stars($average).' out of 5.'
+            : $count.' customers have left a review, with an average rating of '.$this->stars($average).' out of 5.';
+
+        if ($count === 1) {
+            return $first;
+        }
+
+        $second = match (true) {
+            $five === $count => 'All of them gave 5 stars.',
+            $five === 0 => 'None of them gave 5 stars yet.',
+            default => $five.' of them gave 5 stars.',
+        };
+
+        return $first.' '.$second;
+    }
+
     /* ---------------- wording helpers ---------------- */
 
     /** ", up 16% from November 2026", or nothing when there is nothing to compare with. */
@@ -284,6 +313,12 @@ class OwnerDashboardStatements
         $pos = strrpos($item, ' ');
 
         return substr($item, 0, $pos).' made up'.substr($item, $pos);
+    }
+
+    /** "4.6", or "5" for a whole number. */
+    private function stars(float $average): string
+    {
+        return rtrim(rtrim(number_format($average, 1), '0'), '.');
     }
 
     private function count(int $n, string $noun): string

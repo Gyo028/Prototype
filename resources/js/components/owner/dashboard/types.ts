@@ -59,6 +59,20 @@ export type ProjectStages = {
     statement: string;
 };
 
+export type Feedback = {
+    count: number;
+    average: number | null;
+    breakdown: { stars: number; count: number }[];
+    latest: {
+        projectId: number;
+        title: string;
+        rating: number;
+        text: string | null;
+        reviewedAt: string | null;
+    }[];
+    statement: string;
+};
+
 export const DASHBOARD_URL = '/owner';
 
 /** "₱412,500", or "₱412,500.50" when there are centavos. Same as the statements. */

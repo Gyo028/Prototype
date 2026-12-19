@@ -119,6 +119,10 @@ export const termsAndConditions: LegalDocument = {
                     type: 'p',
                     text: `Users agree to use these features only for their intended purposes and in accordance with applicable laws.`,
                 },
+                {
+                    type: 'p',
+                    text: `By submitting a rating and review, you allow GR3AT A's to display it on the E-VenturePro website, together with your first name, the initial of your last name, and the type of event. You may ask us to remove a displayed review at any time.`,
+                },
             ],
         },
         {
@@ -645,6 +649,11 @@ export const privacyPolicy: LegalDocument = {
                 {
                     type: 'p',
                     text: `Relevant project details may be shared with assigned fabrication and installation personnel when necessary to perform their responsibilities, such as receiving project work orders and installation schedules.`,
+                },
+                { type: 'sub', text: `6.5. Customer Reviews on the Website` },
+                {
+                    type: 'p',
+                    text: `Ratings and reviews you submit for completed projects may be shown publicly on our website as customer testimonials, with your first name, the initial of your last name, and your event type. No other personal information is shown with them.`,
                 },
                 {
                     type: 'p',

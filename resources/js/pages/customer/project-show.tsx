@@ -1,5 +1,6 @@
 import { Head } from '@inertiajs/react';
 import ProjectFolder from '@/components/customer/project-folder';
+import type { ReviewInfo } from '@/components/customer/review-panel';
 import type {
     ConsultationInfo,
     ConsultationRules,
@@ -33,6 +34,7 @@ type Props = {
     execution?: ExecutionInfo;
     availableSlots?: Record<string, string[]>;
     rules?: ConsultationRules;
+    review?: ReviewInfo | null;
 };
 
 export default function ProjectShow(props: Props) {
