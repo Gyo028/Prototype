@@ -13,6 +13,7 @@ use App\Services\ConsultationScheduler;
 use App\Services\Contracts;
 use App\Services\ProjectManagerBilling;
 use App\Services\ProjectNotices;
+use App\Services\StaffNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -67,6 +68,7 @@ class PaymentController extends Controller
         }
 
         self::sendConfirmation($project, $billing->fresh(), $payment->fresh());
+        app(StaffNotifier::class)->paymentReceived($billing->fresh(), $payment->fresh());
 
         return back();
     }
@@ -165,7 +167,11 @@ class PaymentController extends Controller
             $contracts->startFabricationIfReady($project);
         }
 
-        self::sendConfirmation($project, $billing->fresh(), $billing->payments()->latest('payment_id')->first());
+        $recorded = $billing->payments()->latest('payment_id')->first();
+        self::sendConfirmation($project, $billing->fresh(), $recorded);
+        if ($recorded) {
+            app(StaffNotifier::class)->paymentReceived($billing->fresh(), $recorded);
+        }
 
         return back();
     }

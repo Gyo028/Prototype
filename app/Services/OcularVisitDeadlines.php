@@ -124,6 +124,8 @@ class OcularVisitDeadlines
                 ->whereIn('schedule_status', ProjectSchedule::ACTIVE_STATUSES)
                 ->update(['schedule_status' => ProjectSchedule::STATUS_CANCELLED, 'remarks' => $remark]);
         });
+
+        app(StaffNotifier::class)->projectClosed($project, false, $remark);
     }
 
     private function cancelledMail(Project $project, string $why): CustomerNoticeMail

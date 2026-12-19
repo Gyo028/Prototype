@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Customer;
 
 use App\Http\Controllers\Controller;
 use App\Models\Project;
+use App\Services\InAppNotifications;
 use App\Services\ProjectReviews;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -47,6 +48,9 @@ class ReviewController extends Controller
         if (! $this->reviews->submit($project, (int) $data['rating'], $data['text'] ?? null)) {
             return back()->withErrors(['rating' => 'You have already sent a review for this project.']);
         }
+
+        $text = trim((string) ($data['text'] ?? ''));
+        app(InAppNotifications::class)->reviewSubmitted($project, (int) $data['rating'], $text !== '');
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Thank you! Your review has been sent.']);
 

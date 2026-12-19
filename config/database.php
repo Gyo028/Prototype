@@ -105,6 +105,27 @@ return [
             ],
         ],
 
+        // Database backups only (config/backup.php): pg_dump needs the Supabase session
+        // connection (port 5432), not the transaction pooler. Defaults to the app's own settings.
+        'pgsql_backup' => [
+            'driver' => 'pgsql',
+            'host' => env('BACKUP_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('BACKUP_DB_PORT', 5432),
+            'database' => env('BACKUP_DB_DATABASE', env('DB_DATABASE', 'postgres')),
+            'username' => env('BACKUP_DB_USERNAME', env('DB_USERNAME', 'postgres')),
+            'password' => env('BACKUP_DB_PASSWORD', env('DB_PASSWORD', '')),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'search_path' => 'public',
+            'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'dump' => [
+                // The folder holding pg_dump when it is not on the PATH (e.g. on Windows).
+                'dump_binary_path' => env('BACKUP_PG_DUMP_PATH', ''),
+                // The app's own tables (public schema), without Supabase's ownership and grants.
+                'add_extra_option' => '--schema=public --no-owner --no-privileges',
+            ],
+        ],
+
         'sqlsrv' => [
             'driver' => 'sqlsrv',
             'url' => env('DB_URL'),

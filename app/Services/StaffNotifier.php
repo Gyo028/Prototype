@@ -38,6 +38,9 @@ use Throwable;
  * as is an archived employee. Emails are queued after the transaction commits, and a
  * failure to queue is reported, never thrown: the customer's action has
  * already been saved and must not fail because of an email.
+ *
+ * Each email also leaves the same notice in the recipient's Notifications (in the app).
+ * The Bookkeeper gets payments received and projects closed, by email and in the app.
  */
 class StaffNotifier
 {
@@ -376,6 +379,69 @@ class StaffNotifier
     }
 
     /* ------------------------------------------------------------------ */
+    /*  Bookkeeper                                                         */
+    /* ------------------------------------------------------------------ */
+
+    /** A payment was verified (QR Ph) or recorded in person (cash or cheque). */
+    public function paymentReceived(Billing $billing, Payment $payment): void
+    {
+        $project = $billing->project;
+        $inPerson = in_array($payment->payment_method, [Payment::METHOD_CASH, Payment::METHOD_CHEQUE], true);
+        $method = match ($payment->payment_method) {
+            Payment::METHOD_CASH => 'Cash',
+            Payment::METHOD_CHEQUE => 'Cheque'.($payment->payment_reference ? ' No. '.$payment->payment_reference : ''),
+            default => 'QR Ph · ref '.$payment->payment_reference,
+        };
+
+        $this->toBookkeepers($project, [
+            'subject' => $inPerson ? 'Payment recorded' : 'Payment verified',
+            'kicker' => 'For your records · Payment',
+            'heading' => 'A payment was received',
+            'intro' => 'a payment for %s was '.($inPerson ? 'recorded by the Project Manager.' : 'verified by the Project Manager.'),
+            'rows' => [
+                ['Bill', $this->billings->title($billing)],
+                ['Amount', $this->peso((float) $payment->amount_paid)],
+                ['Paid with', $method],
+                ['Date paid', $payment->payment_date->format('M j, Y')],
+            ],
+            'button' => 'Open the project',
+        ]);
+    }
+
+    /**
+     * The project was completed or cancelled. A cancelled project is sent only when money
+     * or costs were already recorded for it; otherwise there is nothing to close in the books.
+     */
+    public function projectClosed(Project $project, bool $completed, ?string $remarks = null): void
+    {
+        if (! $completed && ! $this->hasRecords($project)) {
+            return;
+        }
+
+        $this->toBookkeepers($project, [
+            'subject' => $completed ? 'Project completed' : 'Project cancelled',
+            'kicker' => 'For your records · Project',
+            'heading' => $completed ? 'A project was completed' : 'A project was cancelled',
+            'intro' => $completed
+                ? '%s is completed. Its costs can now be closed off.'
+                : '%s was cancelled. No more expenses should be recorded for it.',
+            'rows' => [],
+            'quote' => $remarks,
+            'quoteLabel' => $remarks ? 'Remarks' : null,
+            'button' => 'Open the project',
+        ]);
+    }
+
+    /** True when a verified payment or an active expense exists for the project. */
+    private function hasRecords(Project $project): bool
+    {
+        return Payment::query()->where('status', Payment::STATUS_VERIFIED)
+            ->whereHas('billing', fn ($q) => $q->where('project_id', $project->project_id))
+            ->exists()
+            || $project->expenses()->whereNull('archived_at')->exists();
+    }
+
+    /* ------------------------------------------------------------------ */
     /*  Recipients and sending                                             */
     /* ------------------------------------------------------------------ */
 
@@ -421,6 +487,32 @@ class StaffNotifier
         ));
     }
 
+    /** Every active Bookkeeper, opening the project's folder on their side. */
+    private function toBookkeepers(Project $project, array $m): void
+    {
+        $project->loadMissing('serviceRequest.customer', 'serviceRequest.eventType');
+        $r = $project->serviceRequest;
+        $title = ProjectController::titleOf($r);
+        $code = ProjectController::projectCode($project);
+        $bookkeepers = User::query()
+            ->whereHas('userRole', fn ($q) => $q->where('name', Role::Bookkeeper->value))
+            ->get();
+
+        $this->send($bookkeepers, fn (string $name) => new CustomerActionMail(
+            subjectLine: "{$m['subject']} · {$title}",
+            kicker: $m['kicker'],
+            heading: $m['heading'],
+            intro: sprintf($m['intro'], "{$title} ({$code})"),
+            rows: $m['rows'],
+            quote: $m['quote'] ?? null,
+            quoteLabel: $m['quoteLabel'] ?? null,
+            button: $m['button'],
+            url: url("/bookkeeper/projects/{$project->project_id}"),
+            recipientName: $name,
+            why: "You got this because you're a Bookkeeper.",
+        ));
+    }
+
     /** Active Project Manager accounts. @return Collection<int, User> */
     private function allProjectManagers(): Collection
     {
@@ -441,6 +533,7 @@ class StaffNotifier
     private function send(Collection $users, callable $mail): void
     {
         $sent = [];
+        $inApp = app(InAppNotifications::class);
 
         foreach ($users->filter() as $user) {
             $employee = Employee::query()->where('user_id', $user->id)->first();
@@ -451,6 +544,9 @@ class StaffNotifier
 
             $email = trim((string) ($employee?->email ?: $user->email));
             $name = $employee?->first_name ?: (strtok((string) $user->name, ' ') ?: 'there');
+
+            // The same notice in the app, whether or not the email goes out.
+            $inApp->fromMail($user, $mail($name));
 
             // One email per inbox, even if two accounts share it.
             if ($email === '' || isset($sent[mb_strtolower($email)])) {
@@ -463,6 +559,7 @@ class StaffNotifier
                 Mail::to($email)->queue($mail($name));
             } catch (Throwable $e) {
                 report($e);
+                $inApp->emailFailed((string) $mail($name)->subjectLine, $email);
             }
         }
     }

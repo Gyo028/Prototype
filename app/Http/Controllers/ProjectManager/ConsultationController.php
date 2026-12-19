@@ -14,6 +14,7 @@ use App\Services\ConsultationDeadlines;
 use App\Services\ConsultationScheduler;
 use App\Services\ProjectNotices;
 use App\Services\ReservationFees;
+use App\Services\StaffNotifier;
 use App\Support\DemoMode;
 use App\Support\EventTimes;
 use Carbon\CarbonInterface;
@@ -231,6 +232,7 @@ class ConsultationController extends Controller
             $project->schedules()
                 ->where('schedule_type', ProjectSchedule::TYPE_EVENT)
                 ->update(['schedule_status' => ProjectSchedule::STATUS_CANCELLED]);
+            app(StaffNotifier::class)->projectClosed($project, false, 'The customer chose not to proceed after the consultation.');
         }
     }
 

@@ -28,22 +28,31 @@ use Throwable;
  */
 class ProjectNotices
 {
-    /** The customer of the project, by email. Returns false when nothing was sent. */
+    /**
+     * The customer of the project, by email and in the app (opening the project). Returns
+     * false when the email was not sent.
+     */
     public static function toCustomer(Project $project, NoticeMail $mail): bool
     {
         $project->loadMissing('serviceRequest.customer.user');
         $customer = $project->serviceRequest?->customer;
 
-        return self::send($customer?->user?->email, $mail, $customer);
+        return self::send($customer?->user?->email, $mail, $customer, "/customer/projects/{$project->project_id}");
     }
 
     /**
-     * Sends one email. Returns false when nothing was sent; the staff member on screen is
-     * then warned. Pass the customer when the email is theirs, so the warning gives their
-     * contact details.
+     * Sends one email, and leaves the same notice in the app for the person's account (if
+     * they have one), opening $link when the email has no button. Returns false when the
+     * email was not sent; the staff member on screen is then warned and the Technical
+     * Admins are notified. Pass the customer when the email is theirs, so the warning gives
+     * their contact details.
      */
-    public static function send(?string $email, Mailable $mail, ?Customer $customer = null): bool
+    public static function send(?string $email, Mailable $mail, ?Customer $customer = null, ?string $link = null): bool
     {
+        $inApp = app(InAppNotifications::class);
+        $customer?->loadMissing('user');
+        $inApp->fromMail($customer?->user ?? $inApp->userForEmail($email), $mail, $link);
+
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             self::warn($mail, null, $customer);
 
@@ -57,8 +66,18 @@ class ProjectNotices
         } catch (Throwable $e) {
             report($e);
             self::warn($mail, $email, $customer);
+            $inApp->emailFailed(self::subjectOf($mail), $email);
 
             return false;
+        }
+    }
+
+    private static function subjectOf(Mailable $mail): string
+    {
+        try {
+            return method_exists($mail, 'envelope') ? (string) $mail->envelope()->subject : '';
+        } catch (Throwable) {
+            return '';
         }
     }
 

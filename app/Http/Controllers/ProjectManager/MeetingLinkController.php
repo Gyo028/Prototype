@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Mail\MeetingLinkMail;
 use App\Models\Project;
 use App\Models\ProjectSchedule;
+use App\Services\InAppNotifications;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
@@ -88,6 +89,14 @@ class MeetingLinkController extends Controller
         }
 
         $booking->update(['meeting_link' => $link, 'meeting_link_sent_at' => now()]);
+
+        app(InAppNotifications::class)->notify(
+            $project->serviceRequest->customer->user,
+            $previous !== null && $link !== $previous ? 'Your consultation has a new meeting link' : 'Your consultation meeting link is ready',
+            'Join online on '.$booking->start_datetime->format('l, M j, Y g:i A').'. The link is in your email and on your project page.',
+            "/customer/projects/{$project->project_id}",
+            'schedule',
+        );
 
         return back();
     }

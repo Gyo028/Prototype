@@ -38,7 +38,7 @@ type Props = {
     children: ReactNode;
 };
 
-type SharedProps = { auth?: { user?: { name?: string } } };
+type SharedProps = { auth?: { user?: { name?: string } }; notificationsUnread?: number | null };
 
 export function initials(name: string) {
     return name
@@ -73,7 +73,12 @@ export default function AppShell({ root, items, roleLabel, profileHref, profileI
         return () => window.removeEventListener('scroll', onScroll);
     }, []);
 
-    const sidebar = (onNavigate?: () => void) => <ShellSidebar root={root} items={items} roleLabel={roleLabel} onNavigate={onNavigate} />;
+    // Unread notifications, beside every role's Notifications item.
+    const unread = props.notificationsUnread ?? 0;
+    const withCounts = items.map((item) =>
+        item.href.endsWith('/notifications') ? { ...item, count: unread, countLabel: `${unread} unread ${unread === 1 ? 'notification' : 'notifications'}` } : item,
+    );
+    const sidebar = (onNavigate?: () => void) => <ShellSidebar root={root} items={withCounts} roleLabel={roleLabel} onNavigate={onNavigate} />;
 
     return (
         <div className="flex min-h-svh flex-col bg-neutral-100">

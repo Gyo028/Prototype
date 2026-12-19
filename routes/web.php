@@ -5,6 +5,7 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\GoogleController;
+use App\Http\Controllers\TechnicalAdmin\BackupController;
 use App\Http\Controllers\TechnicalAdmin\UserAccountController;
 use App\Http\Controllers\TechnicalAdmin\EmployeeController;
 use App\Http\Controllers\TechnicalAdmin\FaqController;
@@ -38,6 +39,7 @@ use App\Http\Controllers\ProjectExpenseRecordController;
 use App\Http\Controllers\ProjectManager\ServiceRequestController as PmServiceRequestController;
 use App\Http\Controllers\ProjectManager\ProjectController as PmProjectController;
 use App\Http\Controllers\ProjectManager\ProjectStatusController as PmProjectStatusController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\Owner\CalendarController as OwnerCalendarController;
 use App\Http\Controllers\Owner\DashboardController as OwnerDashboardController;
 use App\Http\Controllers\Owner\DesignProposalController as OwnerDesignProposalController;
@@ -122,6 +124,10 @@ Route::middleware(['auth', 'verified', 'role:technical_admin'])
     ->name('technical-admin.')
     ->group(function () {
         Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+        // Database backups: the list, backing up now, and downloading one
+        Route::get('backups', [BackupController::class, 'index'])->name('backups');
+        Route::post('backups', [BackupController::class, 'store'])->name('backups.store');
+        Route::get('backups/download', [BackupController::class, 'download'])->name('backups.download');
         Route::get('users', [UserAccountController::class, 'index'])->name('users');
         Route::post('users', [UserAccountController::class, 'store'])->name('users.store');
         Route::patch('users/{user}', [UserAccountController::class, 'update'])->name('users.update');
@@ -208,7 +214,7 @@ Route::middleware(['auth', 'verified', 'role:customer'])
         Route::post('billing/{billing}/dispute', [CustomerBillingController::class, 'dispute'])->name('billing.dispute');
         Route::get('billing/{billing}/dispute-proof', [CustomerBillingController::class, 'disputeProof'])->name('billing.dispute-proof');
         Route::get('payments/{payment}/receipt', [CustomerPaymentController::class, 'receipt'])->name('payments.receipt');
-        Route::inertia('notifications', 'shared/notifications')->name('notifications');
+        Route::get('notifications', [NotificationController::class, 'index'])->name('notifications');
         Route::get('profile', [CustomerProfileController::class, 'edit'])->name('profile');
         Route::patch('profile', [CustomerProfileController::class, 'update'])->name('profile.update');
     });
@@ -343,7 +349,7 @@ Route::middleware(['auth', 'verified', 'role:bookkeeper'])
     });
 
 // An expense's receipt and change trail, viewable by the Bookkeeper, Owner and Project Manager.
-// Every staff role: My Profile (from the user in the top bar) and Notifications (coming soon),
+// Every staff role: My Profile (from the user in the top bar) and Notifications,
 // under the role's own section, e.g. /project-manager/profile.
 foreach (['technical_admin', 'project_manager', 'design_specialist', 'owner', 'bookkeeper'] as $staffRole) {
     $section = str_replace('_', '-', $staffRole);
@@ -353,9 +359,20 @@ foreach (['technical_admin', 'project_manager', 'design_specialist', 'owner', 'b
         ->group(function () {
             Route::get('profile', [StaffProfileController::class, 'edit'])->name('profile');
             Route::patch('profile', [StaffProfileController::class, 'update'])->name('profile.update');
-            Route::inertia('notifications', 'shared/notifications')->name('notifications');
+            Route::get('notifications', [NotificationController::class, 'index'])->name('notifications');
         });
 }
+
+// Notification actions, for every signed-in role: each works only on the person's own notifications.
+Route::middleware(['auth', 'verified'])
+    ->prefix('notifications')
+    ->name('notifications.')
+    ->group(function () {
+        Route::get('{notification}/open', [NotificationController::class, 'open'])->whereUuid('notification')->name('open');
+        Route::patch('{notification}/archive', [NotificationController::class, 'archive'])->whereUuid('notification')->name('archive');
+        Route::post('read-all', [NotificationController::class, 'readAll'])->name('read-all');
+        Route::post('archive-read', [NotificationController::class, 'archiveRead'])->name('archive-read');
+    });
 
 Route::middleware(['auth', 'verified', 'role:bookkeeper,owner,project_manager'])
     ->prefix('project-expenses')

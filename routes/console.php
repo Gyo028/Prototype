@@ -62,3 +62,8 @@ Artisan::command('ocular-visits:remind-tomorrow', function (App\Services\OcularV
 Illuminate\Support\Facades\Schedule::command('ocular-visits:cancel-unbooked')->dailyAt('00:20')->timezone('Asia/Manila');
 Illuminate\Support\Facades\Schedule::command('ocular-visits:remind')->dailyAt('08:10')->timezone('Asia/Manila');
 Illuminate\Support\Facades\Schedule::command('ocular-visits:remind-tomorrow')->dailyAt('18:05')->timezone('Asia/Manila');
+
+// Database backups (config/backup.php): clean up old backups, then back up the database,
+// every night. Technical Admin > Backups shows the results.
+Illuminate\Support\Facades\Schedule::command('backup:clean')->dailyAt('01:45')->timezone('Asia/Manila');
+Illuminate\Support\Facades\Schedule::command('backup:run --only-db')->dailyAt('02:00')->timezone('Asia/Manila');

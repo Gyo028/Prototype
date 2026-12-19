@@ -160,6 +160,7 @@ class ReservationFees
                     ->whereIn('schedule_status', ProjectSchedule::ACTIVE_STATUSES)
                     ->update(['schedule_status' => ProjectSchedule::STATUS_CANCELLED, 'remarks' => 'Reservation fee not paid by the due date.']);
             });
+            app(StaffNotifier::class)->projectClosed($bill->project, false, 'Reservation fee not paid by the due date.');
         }
 
         return $bills->count();

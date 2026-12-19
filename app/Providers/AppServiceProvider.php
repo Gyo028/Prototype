@@ -4,22 +4,25 @@ namespace App\Providers;
 
 use App\Models\WebsiteContent;
 use App\Models\WebsiteContentImage;
+use App\Services\DatabaseBackups;
 use App\Support\PublicWebsite;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Foundation\Http\Events\RequestHandled;
-use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Notifications\Events\NotificationSent;
 use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Spatie\Backup\Events\BackupHasFailed;
+use Spatie\Backup\Events\BackupWasSuccessful;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -39,6 +42,17 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
         $this->configureEmails();
         $this->configureWebsiteCache();
+        $this->configureBackupEvents();
+    }
+
+    /**
+     * Database backups (config/backup.php): record each result for Technical Admin >
+     * Backups, and tell the Technical Admins when one fails.
+     */
+    protected function configureBackupEvents(): void
+    {
+        Event::listen(BackupWasSuccessful::class, fn () => app(DatabaseBackups::class)->succeeded());
+        Event::listen(BackupHasFailed::class, fn (BackupHasFailed $event) => app(DatabaseBackups::class)->failed($event->exception->getMessage()));
     }
 
     /**

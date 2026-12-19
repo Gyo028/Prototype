@@ -10,6 +10,7 @@ use App\Services\ConsultationScheduler;
 use App\Services\EventDates;
 use App\Services\ExecutionSchedules;
 use App\Services\ProjectNotices;
+use App\Services\StaffNotifier;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -74,6 +75,7 @@ class ProjectStatusController extends Controller
                 'status_remarks' => isset($data['note']) && trim($data['note']) !== '' ? trim($data['note']) : null,
                 'status_changed_at' => Carbon::now(ConsultationScheduler::TIMEZONE),
             ]);
+            app(StaffNotifier::class)->projectClosed($project, true, $project->status_remarks);
         }
 
         ProjectNotices::phaseDone($project, $phase, $data['note'] ?? null);
@@ -107,6 +109,7 @@ class ProjectStatusController extends Controller
         ]);
 
         ProjectNotices::projectCancelled($project->fresh(), $remarks);
+        app(StaffNotifier::class)->projectClosed($project->fresh(), false, $remarks);
 
         return back();
     }

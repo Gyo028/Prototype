@@ -10,6 +10,7 @@ use App\Models\Project;
 use App\Models\ProjectStatus;
 use App\Services\DesignDeadlines;
 use App\Services\DesignProposals;
+use App\Services\InAppNotifications;
 use App\Services\ProjectNotices;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -55,6 +56,7 @@ class DesignProposalController extends Controller
 
         $proposals->review($proposal, 'owner', true, self::clean($data['remarks'] ?? null));
         ProjectNotices::proposalReadyForCustomer($project, $proposal->fresh());
+        app(InAppNotifications::class)->proposalApprovedByOwner($project, (int) $proposal->version_number);
 
         return back();
     }
@@ -71,6 +73,7 @@ class DesignProposalController extends Controller
         DesignDeadlines::applyAutomatic($project);
 
         ProjectNotices::revisionRequested($project->fresh(), trim($data['remarks']), 'The Owner');
+        app(InAppNotifications::class)->proposalReturnedByOwner($project, trim($data['remarks']));
 
         return back();
     }
