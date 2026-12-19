@@ -181,7 +181,8 @@ Route::middleware(['auth', 'verified', 'role:customer'])
         Route::get('requests/{serviceRequest}/summary', [CustomerRequestController::class, 'summary'])->name('requests.summary');
         Route::get('requests/{serviceRequest}/files/{file}', [CustomerRequestController::class, 'file'])->name('requests.files.show');
         Route::get('projects/{project}', [CustomerProjectController::class, 'show'])->name('projects.show');
-        // Rate and review a completed project
+        // Ratings & Reviews, and rating a completed project
+        Route::get('reviews', [CustomerReviewController::class, 'index'])->name('reviews');
         Route::post('projects/{project}/review', [CustomerReviewController::class, 'store'])->name('projects.review.store');
         Route::post('projects/{project}/consultation', [ConsultationController::class, 'store'])->name('projects.consultation.store');
         Route::patch('projects/{project}/consultation/reschedule', [ConsultationController::class, 'reschedule'])->name('projects.consultation.reschedule');

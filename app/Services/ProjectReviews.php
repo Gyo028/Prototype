@@ -103,6 +103,77 @@ class ProjectReviews
         return $saved === 1;
     }
 
+    /**
+     * The customer's completed projects still waiting for a rating, for the sidebar count.
+     */
+    public function waitingCount(int $userId): int
+    {
+        return Project::query()
+            ->where('current_status_id', ProjectStatus::idFor(ProjectStatus::COMPLETED))
+            ->whereNull('customer_reviewed_at')
+            ->whereHas('serviceRequest.customer', fn ($q) => $q->where('user_id', $userId))
+            ->count();
+    }
+
+    /**
+     * The customer's Ratings & Reviews page: completed projects waiting for a rating, and
+     * one page of the reviews already sent (newest first).
+     *
+     * @return array{waiting: list<array<string, mixed>>, reviewed: array{rows: list<array<string, mixed>>, page: int, pageSize: int, total: int}}
+     */
+    public function forCustomerPage(int $userId, int $page): array
+    {
+        $mine = fn ($q) => $q->whereHas('serviceRequest.customer', fn ($c) => $c->where('user_id', $userId));
+        $columns = ['project_id', 'project_code', 'service_request_id', 'customer_rating', 'customer_review_text', 'customer_reviewed_at'];
+        $relations = [
+            'serviceRequest:service_request_id,customer_id,event_type_id,request_type,project_title,start_date,end_date',
+            'serviceRequest.customer:customer_id,first_name,last_name',
+            'serviceRequest.eventType:event_type_id,event_type_name',
+        ];
+
+        $row = fn (Project $p) => [
+            'projectId' => $p->project_id,
+            'code' => (string) $p->project_code,
+            'title' => CustomerProjectController::titleOf($p->serviceRequest),
+            'startDate' => $p->serviceRequest?->start_date?->toDateString(),
+            'endDate' => $p->serviceRequest?->end_date?->toDateString(),
+            'rating' => $p->customer_rating,
+            'text' => $p->customer_review_text,
+            'reviewedAt' => $p->customer_reviewed_at?->toDateString(),
+        ];
+
+        $waiting = Project::query()
+            ->select($columns)
+            ->tap($mine)
+            ->where('current_status_id', ProjectStatus::idFor(ProjectStatus::COMPLETED))
+            ->whereNull('customer_reviewed_at')
+            ->with($relations)
+            ->orderByDesc('project_id')
+            ->get()
+            ->map($row)
+            ->values()
+            ->all();
+
+        $reviewed = Project::query()
+            ->select($columns)
+            ->tap($mine)
+            ->whereNotNull('customer_reviewed_at')
+            ->with($relations)
+            ->orderByDesc('customer_reviewed_at')
+            ->orderByDesc('project_id')
+            ->paginate(self::PAGE_SIZE, page: $page);
+
+        return [
+            'waiting' => $waiting,
+            'reviewed' => [
+                'rows' => collect($reviewed->items())->map($row)->values()->all(),
+                'page' => $reviewed->currentPage(),
+                'pageSize' => $reviewed->perPage(),
+                'total' => $reviewed->total(),
+            ],
+        ];
+    }
+
     /* ---------------- Project Manager ---------------- */
 
     /**

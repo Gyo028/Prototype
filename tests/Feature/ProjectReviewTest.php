@@ -262,3 +262,60 @@ test('the Owner dashboard summarizes all reviews', function () {
 test('with no reviews the Owner panel says so', function () {
     expect(app(OwnerDashboard::class)->feedback()['statement'])->toBe('No customer reviews yet.');
 });
+
+/* ---------------- Customer > Ratings & Reviews ---------------- */
+
+test('the Ratings & Reviews page lists completed projects to rate and the reviews sent', function () {
+    // A second completed project of the same customer, already reviewed.
+    $customer = Customer::where('user_id', $this->customer->id)->first();
+    $reviewed = Project::create([
+        'service_request_id' => ServiceRequest::create([
+            'customer_id' => $customer->customer_id,
+            'request_type' => ServiceRequest::TYPE_STANDARD,
+            'event_type_id' => EventType::where('event_type_name', 'Birthday')->value('event_type_id'),
+            'request_date' => '2026-05-01',
+            'start_date' => '2026-08-15',
+            'end_date' => '2026-08-15',
+            'event_start_time' => '14:00',
+            'event_end_time' => '22:00',
+            'venue' => 'Function Room, Quezon City',
+            'guest_count' => 80,
+            'budget_min' => 50000,
+            'budget_max' => 100000,
+            'request_status' => ServiceRequest::STATUS_APPROVED,
+        ])->service_request_id,
+        'project_manager_id' => $this->project->project_manager_id,
+        'current_status_id' => ProjectStatus::idFor(ProjectStatus::COMPLETED),
+    ]);
+    rvReview($reviewed, 4, null, '2026-08-20 10:00');
+
+    // Another customer's project and an unfinished one stay out.
+    [, $other] = rvProject('Miguel', 'Cruz', 'Birthday', ProjectStatus::COMPLETED);
+    rvReview($other, 5, 'Great', '2026-12-01 10:00');
+
+    $this->actingAs($this->customer)->get(route('customer.reviews'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('customer/reviews')
+            ->has('waiting', 1)
+            ->where('waiting.0.projectId', $this->project->project_id)
+            ->where('waiting.0.title', "Andrea's Wedding")
+            ->where('waiting.0.startDate', '2026-12-12')
+            ->where('reviewed.total', 1)
+            ->where('reviewed.rows.0.title', "Andrea's Birthday")
+            ->where('reviewed.rows.0.rating', 4)
+            ->where('customerReviewsWaiting', 1));
+});
+
+test('the sidebar count drops once the project is rated', function () {
+    $reviews = app(ProjectReviews::class);
+    expect($reviews->waitingCount($this->customer->id))->toBe(1);
+
+    $this->actingAs($this->customer)->post(rvUrl($this->project), ['rating' => 5]);
+
+    expect($reviews->waitingCount($this->customer->id))->toBe(0);
+});
+
+test('only customers can open the Ratings & Reviews page', function () {
+    $this->actingAs($this->pm)->get(route('customer.reviews'))->assertForbidden();
+});

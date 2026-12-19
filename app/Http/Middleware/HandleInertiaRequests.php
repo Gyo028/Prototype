@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Enums\Role;
 use App\Http\Controllers\Owner\DesignProposalController as OwnerDesignProposalController;
 use App\Models\Customer;
+use App\Services\ProjectReviews;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -51,6 +52,8 @@ class HandleInertiaRequests extends Middleware
                 ? (bool) Customer::query()->where('user_id', $request->user()->id)->first()?->isComplete()
                 : null,
             // Owner only: design proposals waiting for their review (the count beside Projects).
+            // Completed projects the customer hasn't rated yet: the count beside Ratings & Reviews.
+            'customerReviewsWaiting' => fn () => $request->user()?->role === Role::Customer ? app(ProjectReviews::class)->waitingCount((int) $request->user()->id) : null,
             'ownerWaiting' => fn () => $request->user()?->role === Role::Owner ? OwnerDesignProposalController::waitingCount() : null,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

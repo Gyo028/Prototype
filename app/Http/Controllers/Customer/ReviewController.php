@@ -8,14 +8,23 @@ use App\Services\ProjectReviews;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
+use Inertia\Response;
 
 /**
- * The customer's rating and review of a completed project: 1 to 5 stars and an optional
- * written review. A review is final once sent.
+ * The customer's ratings and reviews: the Ratings & Reviews page (completed projects
+ * waiting for a rating, and the reviews sent), and sending a review from a completed
+ * project's Completed step. A review is 1 to 5 stars with optional text, final once sent.
  */
 class ReviewController extends Controller
 {
     public function __construct(private readonly ProjectReviews $reviews) {}
+
+    public function index(Request $request): Response
+    {
+        $page = max(1, (int) $request->query('page', 1));
+
+        return Inertia::render('customer/reviews', $this->reviews->forCustomerPage((int) $request->user()->id, $page));
+    }
 
     public function store(Request $request, Project $project): RedirectResponse
     {

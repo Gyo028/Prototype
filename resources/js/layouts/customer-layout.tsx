@@ -15,10 +15,16 @@ export const customerItems: ShellItem[] = [
 
 /** A red dot on the user in the top bar until My Profile has a contact number (needed before the first request). */
 export default function CustomerLayout({ children }: { children: ReactNode }) {
-    const incomplete = usePage<{ customerProfileComplete?: boolean | null }>().props.customerProfileComplete === false;
+    const props = usePage<{ customerProfileComplete?: boolean | null; customerReviewsWaiting?: number | null }>().props;
+    const incomplete = props.customerProfileComplete === false;
+    // The number beside Ratings & Reviews: completed projects not rated yet.
+    const waiting = props.customerReviewsWaiting ?? 0;
+    const items = customerItems.map((item) =>
+        item.href === '/customer/reviews' ? { ...item, count: waiting, countLabel: `${waiting} waiting for your rating` } : item,
+    );
 
     return (
-        <AppShell root="/customer" items={customerItems} roleLabel="Customer" profileHref="/customer/profile" profileIncomplete={incomplete}>
+        <AppShell root="/customer" items={items} roleLabel="Customer" profileHref="/customer/profile" profileIncomplete={incomplete}>
             {children}
         </AppShell>
     );
