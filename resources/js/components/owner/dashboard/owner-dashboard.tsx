@@ -2,7 +2,13 @@ import { Deferred, Link, router } from '@inertiajs/react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { cx, selectClass } from '@/components/dashboard/ui';
+import {
+    overviewCard as card,
+    PanelTitle,
+    PeriodSwitch,
+    Statement,
+} from '@/components/dashboard/overview';
+import { cx } from '@/components/dashboard/ui';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CashFlowChart, Donut, Meter, StageBars } from './charts';
 import { DASHBOARD_URL, peso } from './types';
@@ -35,9 +41,6 @@ export type DashboardProps = {
     finances?: Finances;
     projectStages?: ProjectStages;
 };
-
-const card =
-    'min-w-0 rounded-2xl border border-black/10 bg-white p-5 shadow-sm md:p-6';
 
 const PERIOD_TYPES: { value: PeriodType; label: string }[] = [
     { value: 'month', label: 'Month' },
@@ -245,53 +248,15 @@ function PeriodPicker({
             },
         );
 
-    const changeType = (type: PeriodType) => {
-        if (type === period.type) return;
-        const first = periods[type][0];
-        if (first) visit(type, first.value);
-    };
-
     return (
-        <div className="flex flex-wrap items-center gap-2">
-            <div
-                role="radiogroup"
-                aria-label="Period type"
-                className="flex gap-1 rounded-lg bg-black/[0.06] p-1"
-            >
-                {PERIOD_TYPES.map((t) => (
-                    <button
-                        key={t.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={period.type === t.value}
-                        onClick={() => changeType(t.value)}
-                        className={cx(
-                            'rounded-md px-3 py-1.5 text-sm font-semibold transition',
-                            period.type === t.value
-                                ? 'bg-white text-ink shadow-sm'
-                                : 'text-ink-soft hover:text-ink',
-                        )}
-                    >
-                        {t.label}
-                    </button>
-                ))}
-            </div>
-            <label htmlFor="dashboard-period" className="sr-only">
-                {PERIOD_TYPES.find((t) => t.value === period.type)?.label}
-            </label>
-            <select
-                id="dashboard-period"
-                value={period.value}
-                onChange={(e) => visit(period.type, e.target.value)}
-                className={cx(selectClass, 'w-56!')}
-            >
-                {periods[period.type].map((o) => (
-                    <option key={o.value} value={o.value}>
-                        {o.label}
-                    </option>
-                ))}
-            </select>
-        </div>
+        <PeriodSwitch
+            types={PERIOD_TYPES}
+            type={period.type}
+            value={period.value}
+            options={periods}
+            onChange={visit}
+            selectId="dashboard-period"
+        />
     );
 }
 
@@ -412,23 +377,6 @@ function Change({
 }
 
 /* ---------------- Parts ---------------- */
-
-function PanelTitle({ title, aside }: { title: string; aside?: ReactNode }) {
-    return (
-        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-ink text-lg font-bold">{title}</h2>
-            {aside && <div className="text-ink-soft text-xs">{aside}</div>}
-        </div>
-    );
-}
-
-function Statement({ children }: { children: ReactNode }) {
-    return (
-        <p className="text-ink-soft mt-5 border-t border-black/10 pt-4 text-sm leading-relaxed">
-            {children}
-        </p>
-    );
-}
 
 /** "Jul – Dec 2026", or "Jan – Dec 2026" for a year. */
 function trendRange(finances: Finances) {

@@ -1,12 +1,13 @@
 import { Head } from '@inertiajs/react';
-import ComingSoon from '@/components/dashboard/coming-soon';
+import PmDashboard from '@/components/project-manager/dashboard/pm-dashboard';
+import type { PmDashboardProps } from '@/components/project-manager/dashboard/pm-dashboard';
 import ProjectManagerLayout from '@/layouts/project-manager-layout';
 
-export default function Dashboard() {
+export default function Dashboard(props: PmDashboardProps) {
     return (
         <ProjectManagerLayout>
-            <Head title="Project Manager Dashboard" />
-            <ComingSoon title="Project Manager Dashboard" description="An overview of the business. Coming soon." />
+            <Head title="Dashboard" />
+            <PmDashboard {...props} />
         </ProjectManagerLayout>
     );
 }
