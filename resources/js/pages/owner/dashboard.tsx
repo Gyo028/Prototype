@@ -1,12 +1,13 @@
 import { Head } from '@inertiajs/react';
-import ComingSoon from '@/components/dashboard/coming-soon';
+import OwnerDashboard from '@/components/owner/dashboard/owner-dashboard';
+import type { DashboardProps } from '@/components/owner/dashboard/owner-dashboard';
 import OwnerLayout from '@/layouts/owner-layout';
 
-export default function Dashboard() {
+export default function Dashboard(props: DashboardProps) {
     return (
         <OwnerLayout>
-            <Head title="Owner Dashboard" />
-            <ComingSoon title="Owner Dashboard" description="An overview of the business. Coming soon." />
+            <Head title="Dashboard" />
+            <OwnerDashboard {...props} />
         </OwnerLayout>
     );
 }

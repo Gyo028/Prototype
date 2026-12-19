@@ -38,6 +38,7 @@ use App\Http\Controllers\ProjectManager\ServiceRequestController as PmServiceReq
 use App\Http\Controllers\ProjectManager\ProjectController as PmProjectController;
 use App\Http\Controllers\ProjectManager\ProjectStatusController as PmProjectStatusController;
 use App\Http\Controllers\Owner\CalendarController as OwnerCalendarController;
+use App\Http\Controllers\Owner\DashboardController as OwnerDashboardController;
 use App\Http\Controllers\Owner\DesignProposalController as OwnerDesignProposalController;
 use App\Http\Controllers\Owner\ProjectController as OwnerProjectController;
 use App\Http\Controllers\ProjectManager\ConsultationController as PmConsultationController;
@@ -294,7 +295,7 @@ Route::middleware(['auth', 'verified', 'role:owner'])
     ->prefix('owner')
     ->name('owner.')
     ->group(function () {
-        Route::inertia('/', 'owner/dashboard')->name('dashboard');
+        Route::get('/', [OwnerDashboardController::class, 'index'])->name('dashboard');
         Route::get('projects', [OwnerProjectController::class, 'index'])->name('projects');
         Route::get('projects/{project}', [OwnerProjectController::class, 'show'])->name('projects.show');
         // "View project details": the original request, read-only, and its files

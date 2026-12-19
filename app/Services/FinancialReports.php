@@ -125,11 +125,8 @@ class FinancialReports
      */
     public function cashFlow(Carbon $start, Carbon $end, ?Project $project): array
     {
-        $payments = Payment::query()
+        $payments = $this->verifiedPayments($start, $end)
             ->select(['payment_id', 'billing_id', 'amount_paid', 'payment_reference', 'payment_date', 'payment_method'])
-            ->where('status', Payment::STATUS_VERIFIED)
-            ->where('payment_date', '>=', $start)
-            ->where('payment_date', '<', $end->copy()->addDay())
             ->when($project, fn ($q) => $q->whereHas('billing', fn ($b) => $b->where('project_id', $project->project_id)))
             ->with([
                 'billing:billing_id,project_id,billing_type',
@@ -278,6 +275,25 @@ class FinancialReports
             ->all();
     }
 
+    /**
+     * The cash flow's cash in: verified payments, by the date the customer paid.
+     * Shared with the Owner's dashboard so both count the same money.
+     */
+    public function verifiedPayments(Carbon $start, Carbon $end): Builder
+    {
+        return Payment::query()
+            ->where('status', Payment::STATUS_VERIFIED)
+            ->where('payment_date', '>=', $start)
+            ->where('payment_date', '<', $end->copy()->addDay());
+    }
+
+    /** The cash flow's cash out: active (not archived) expenses, by their expense date. */
+    public function activeExpenses(Carbon $start, Carbon $end): Builder
+    {
+        return ProjectExpense::active()
+            ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()]);
+    }
+
     /** e.g. "Cash-flow-statement_November-2026_All-projects" */
     public function fileName(string $report, string $periodSlug, ?Project $project): string
     {
@@ -288,9 +304,8 @@ class FinancialReports
 
     private function expenses(Carbon $start, Carbon $end, ?Project $project): Builder
     {
-        return ProjectExpense::active()
+        return $this->activeExpenses($start, $end)
             ->select(['expense_id', 'project_id', 'expense_type', 'amount', 'expense_date', 'description', 'receipt_file_path', 'recorded_by'])
-            ->whereBetween('expense_date', [$start->toDateString(), $end->toDateString()])
             ->when($project, fn ($q) => $q->where('project_id', $project->project_id))
             ->with([
                 'recorder:id,name',

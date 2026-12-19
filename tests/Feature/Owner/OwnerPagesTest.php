@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
- * The Owner's pages: the dashboard (header only), the Projects table with who handles each
+ * The Owner's pages: the dashboard (figures in DashboardTest), the Projects table with who handles each
  * project, the read-only project page in the customer's layout (final details only, the
  * current step first), View project details, and the milestone calendar.
  */
@@ -130,7 +130,7 @@ function opSchedule(Project $p, string $type, string $start, string $end, string
     ]);
 }
 
-test('the dashboard and notifications show their header only for now', function () {
+test('the dashboard and notifications open', function () {
     $this->actingAs($this->owner)->get(route('owner.dashboard'))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component('owner/dashboard')->missing('projects')->missing('waiting'));
     $this->actingAs($this->owner)->get(route('owner.notifications'))->assertOk()
