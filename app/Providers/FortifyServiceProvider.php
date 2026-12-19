@@ -4,12 +4,12 @@ namespace App\Providers;
 
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
+use App\Auth\LoginRateLimiter;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\GoogleController;
 use App\Http\Responses\LoginResponse;
 use App\Http\Responses\LogoutResponse;
 use App\Http\Responses\RegisterResponse;
-use App\Models\User;
 use App\Services\VenuePlaces;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -26,6 +26,7 @@ use Laravel\Fortify\Contracts\RegisterResponse as RegisterResponseContract;
 use Laravel\Fortify\Contracts\TwoFactorLoginResponse as TwoFactorLoginResponseContract;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\LoginRateLimiter as FortifyLoginRateLimiter;
 
 class FortifyServiceProvider extends ServiceProvider
 {
@@ -41,6 +42,8 @@ class FortifyServiceProvider extends ServiceProvider
         $this->app->singleton(TwoFactorLoginResponseContract::class, LoginResponse::class);
         // After logout: the browser's saved pages are cleared, so Back can't show the last account's pages.
         $this->app->singleton(LogoutResponseContract::class, LogoutResponse::class);
+        // Login throttling reuses the account the login check finds (one lookup per login).
+        $this->app->bind(FortifyLoginRateLimiter::class, LoginRateLimiter::class);
     }
 
     /**
@@ -68,12 +71,13 @@ class FortifyServiceProvider extends ServiceProvider
         //
         // With two-factor login on, Fortify asks this twice per login (once to see whether the
         // account uses two-factor, once to log in). The first answer is kept on the request, so
-        // the database and the slow password check run only once.
+        // the slow password check runs only once. The account itself comes from
+        // LoginRateLimiter::account(), which login throttling shares, so it is looked up once.
         Fortify::authenticateUsing(function (Request $request) {
             if ($request->attributes->has('login.user')) {
                 $user = $request->attributes->get('login.user');
             } else {
-                $user = User::where('email', $request->input(Fortify::username()))->first();
+                $user = LoginRateLimiter::account($request);
 
                 if (! $user || ! $user->isActive() || ! Hash::check((string) $request->input('password'), $user->password)) {
                     $user = null;

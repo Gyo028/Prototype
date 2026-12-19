@@ -13,8 +13,8 @@ use OpenSpout\Writer\XLSX\Writer;
  * Builds the downloadable financial reports: a PDF from a template (dompdf) and an Excel
  * workbook (OpenSpout). Both take the figures from FinancialReports.
  *
- * OpenSpout 4 styles with setters and OpenSpout 5 with "with" methods; the style helper
- * below supports both, so the version Composer picks for the PHP version in use works.
+ * Text typed by users (descriptions, references) is written as plain text: OpenSpout would
+ * otherwise turn a value starting with "=" into a live Excel formula.
  */
 class FinancialReportExports
 {
@@ -155,10 +155,10 @@ class FinancialReportExports
     /** @param array<string, mixed> $r */
     private function titleRows(Writer $writer, array $r, string $title): void
     {
-        $writer->addRow(new Row([Cell::fromValue("GR3AT A's · {$title}", $this->style(bold: true, size: 14))]));
-        $writer->addRow(Row::fromValues(["{$r['period']['label']} ({$r['period']['dates']}) · {$r['projectLabel']}"]));
-        $writer->addRow(new Row([Cell::fromValue("Generated {$r['generatedAt']} by {$r['generatedBy']}", $this->style(color: '777777'))]));
-        $writer->addRow(Row::fromValues(['']));
+        $writer->addRow(new Row([$this->cell("GR3AT A's · {$title}", $this->style(bold: true, size: 14))]));
+        $writer->addRow(new Row([$this->cell("{$r['period']['label']} ({$r['period']['dates']}) · {$r['projectLabel']}")]));
+        $writer->addRow(new Row([$this->cell("Generated {$r['generatedAt']} by {$r['generatedBy']}", $this->style(color: '777777'))]));
+        $writer->addRow(new Row([$this->cell('')]));
     }
 
     /** Starts a sheet (the first one already exists) and sets its name and column widths. */
@@ -167,10 +167,8 @@ class FinancialReportExports
         $sheet = $first ? $writer->getCurrentSheet() : $writer->addNewSheetAndMakeItCurrent();
         $sheet->setName($name);
 
-        if (method_exists($sheet, 'setColumnWidth')) {
-            foreach ($widths as $i => $width) {
-                $sheet->setColumnWidth($width, $i + 1);
-            }
+        foreach ($widths as $i => $width) {
+            $sheet->setColumnWidth($width, $i + 1);
         }
     }
 
@@ -179,7 +177,7 @@ class FinancialReportExports
     {
         $style = $this->style(bold: true, color: 'FFFFFF', background: self::GOLD);
 
-        return new Row(array_map(fn ($label) => Cell::fromValue($label, $style), $labels));
+        return new Row(array_map(fn ($label) => $this->cell($label, $style), $labels));
     }
 
     /**
@@ -199,7 +197,7 @@ class FinancialReportExports
                 default => null,
             };
             $value = is_array($value) ? (float) $value['percent'] : ($value ?? '');
-            $cells[] = Cell::fromValue($value, $this->style(bold: $bold, format: $format));
+            $cells[] = $this->cell($value, $this->style(bold: $bold, format: $format));
         }
 
         return new Row($cells);
@@ -210,33 +208,21 @@ class FinancialReportExports
         return new DateTimeImmutable($date);
     }
 
-    /** A cell style, built the way the installed OpenSpout version expects. */
+    /** A cell whose text is never read as a formula. */
+    private function cell(mixed $value, ?Style $style = null): Cell
+    {
+        return Cell::fromValue($value, $style, detectFormulas: false);
+    }
+
     private function style(bool $bold = false, ?string $color = null, ?string $background = null, ?string $format = null, ?int $size = null): Style
     {
-        $style = new Style;
-        $immutable = method_exists($style, 'withFontBold');
-
-        $apply = function (string $setter, string $with, ...$args) use (&$style, $immutable) {
-            $style = $immutable ? $style->{$with}(...$args) : $style->{$setter}(...$args);
-        };
-
-        if ($bold) {
-            $apply('setFontBold', 'withFontBold');
-        }
-        if ($color !== null) {
-            $apply('setFontColor', 'withFontColor', $color);
-        }
-        if ($background !== null) {
-            $apply('setBackgroundColor', 'withBackgroundColor', $background);
-        }
-        if ($format !== null) {
-            $apply('setFormat', 'withFormat', $format);
-        }
-        if ($size !== null) {
-            $apply('setFontSize', 'withFontSize', $size);
-        }
-
-        return $style;
+        return new Style(...array_filter([
+            'fontBold' => $bold,
+            'fontColor' => $color,
+            'backgroundColor' => $background,
+            'format' => $format,
+            'fontSize' => $size,
+        ], fn ($value) => $value !== null));
     }
 
     private function imageDataUri(?string $file): ?string
